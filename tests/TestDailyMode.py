@@ -33,7 +33,7 @@ import utils_story  # noqa: E402,F401
 from ok import TriggerTask  # noqa: E402
 from ok.device.interaction_methods.post_message import PostMessageInteraction  # noqa: E402
 
-from src.en import daily, handlers, skip_tutorial, spend_guard, story, stuck_stop  # noqa: E402
+from src.en import daily, handlers, invest, skip_tutorial, spend_guard, story, stuck_stop  # noqa: E402
 from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 
 START = 1_000.0
@@ -905,6 +905,10 @@ class Daily(unittest.TestCase):
         patcher = mock.patch.object(daily, "UNKNOWN_FOLDER", self.unknown_folder)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Likewise the goal file, which every kept line and every visit's end rewrites.
+        patcher = mock.patch.object(invest, "GOALS_FILE", str(Path(root.name) / "data" / "farm_goals.json"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.task = Task()
 
     def tick(self, seconds=1):
@@ -1552,9 +1556,18 @@ class TestStops(Daily):
             run_pass(self.task.show(SETTINGS, frame))
             self.assertFalse(folder.exists(), elapsed)
             self.tick()
+        on_disk_when_announced = []
+        notification = self.task.notification
+
+        def announcing(message, **kwargs):
+            on_disk_when_announced.append(list(folder.iterdir()) if folder.exists() else [])
+            notification(message, **kwargs)
+
+        self.task.notification = announcing
         self.assertTrue(run_pass(self.task))
         saved = list(folder.iterdir())
         self.assertEqual(1, len(saved), saved)
+        self.assertEqual([saved], on_disk_when_announced)
         self.assertRegex(saved[0].name, r"^\d{4}-\d{2}-\d{2}_\d{6}\.png$")
         self.assertTrue(np.array_equal(frame, cv2.imdecode(np.fromfile(saved[0], np.uint8), cv2.IMREAD_COLOR)))
         self.assertEqual([], self.task.clicks)
@@ -1571,6 +1584,8 @@ class TestStops(Daily):
 
         failures = {
             "encoder": mock.patch.object(daily.cv2, "imencode", return_value=(False, None)),
+            # An array beside the False, which the write would save without the check.
+            "encoder array": mock.patch.object(daily.cv2, "imencode", return_value=(False, np.zeros(8, np.uint8))),
             "folder": mock.patch.object(Path, "mkdir", side_effect=OSError("access denied")),
             "write": mock.patch.object(Path, "write_bytes", partial_write),
         }

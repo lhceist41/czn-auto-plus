@@ -448,12 +448,15 @@ class TestAboutPage(unittest.TestCase):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtWidgets import QApplication
 
-        app = QApplication.instance() or QApplication([])
+        self.qt_app = QApplication.instance() or QApplication([])
         for links in config["links"].values():
             self.assertNotIn("sponsor", links)
         about_tab = import_ui("about.AboutTab", "AboutTab")(config, pyappify_module=types.SimpleNamespace())
-        self.assertIsNotNone(app)
         self.assertEqual(["github", "faq", "share"], list(about_tab.link_buttons))
+
+    def test_the_app_installs_no_sponsor_hook(self):
+        source = (REPO_ROOT / "src" / "globals.py").read_text(encoding="utf-8")
+        self.assertNotIn("sponsor", source.lower())
 
     def test_the_installer_does_not_pack_the_reward_codes(self):
         packed = (REPO_ROOT / "deploy.txt").read_text(encoding="utf-8").split()

@@ -889,7 +889,7 @@ def without(frame, *names):
 
 
 class TestRechargeAether(unittest.TestCase):
-    """The Recharge Aether dialog spends 99 Cells on its Confirm, so it is cancelled on any one of its lines in the band."""
+    """The Recharge Aether dialog spends 99 Cells on its Confirm, so it is cancelled on either of its two text lines in the band."""
 
     def assertCancelled(self, texts):
         task = FakeTask(texts, node_status={})

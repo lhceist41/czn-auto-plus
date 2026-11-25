@@ -595,6 +595,16 @@ class TestNothingChanges(Recording):
         self.assertEqual(2, warning.call_count)
 
 
+class TestResultWords(unittest.TestCase):
+    """The record ends a fight on a result screen by the words `battle` tells one by; `fight_log` cannot import `battle`, so they are written twice."""
+
+    def test_the_won_and_lost_lines_are_battles_result_words_split_by_outcome(self):
+        won, lost = set(fight_log.WON_LINES), set(fight_log.LOST_LINES)
+        self.assertEqual({battle.RESULT_LOOT, *battle.RESULT_ENDS}, won | lost)
+        self.assertIn(battle.RESULT_LOOT, won)
+        self.assertEqual(set(), won & lost)
+
+
 class TestHealthSource(unittest.TestCase):
     """Each enemy's HP is written down with the readers that gave it, and the replay reads it back the same."""
 

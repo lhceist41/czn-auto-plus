@@ -361,6 +361,7 @@ class TestManifestationMap(WalkCase):
         self.assertEqual(NO_PLANET, chaos_entry.NO_PLANET)
 
     def test_another_screen_between_two_fading_maps_starts_the_wait_afresh(self):
+        # The resume prompt's case proves this handler's own branch: in the installed chain `handle_resume_prompt` claims that frame first.
         for label, texts in (("the hub", HUB), ("the detail", DETAIL), ("the detail still drawing its Enter", without(DETAIL, "进入")),
                              ("the drawn map", MAP_BACK), ("the resume prompt over the map", FADING_MAP + RESUME)):
             with self.subTest(label):
@@ -525,8 +526,26 @@ def recording(name, reached):
     return handler
 
 
+def upstream_handlers(module):
+    """Read a vendored mode's handler list afresh from its own source.
+
+    Earlier test modules in the same process run installs on the real lists and never put them back, so the loaded list
+    is the app's only when this module runs alone.
+
+    Args:
+        module: The loaded mode module.
+
+    Returns:
+        The list its source defines, before any install edited it.
+    """
+    fresh = types.ModuleType(module.__name__)
+    fresh.__file__ = module.__file__
+    exec(compile(Path(module.__file__).read_text(encoding="utf-8"), module.__file__, "exec"), vars(fresh))  # noqa: S102
+    return fresh.PAGE_HANDLERS
+
+
 def installed_lists():
-    """Run every handler-list edit the app registers on copies of the real modes, three times over.
+    """Run every handler-list edit the app registers on copies of the real modes as their source defines them, three times over.
 
     Returns:
         Each copied mode's handler names, by module name.
@@ -534,6 +553,8 @@ def installed_lists():
     real = {name: sys.modules[name] for name, _ in handlers.each_list()}
     real.update({name: sys.modules[name] for name in ("utils", "utils_chaos", "utils_sortie", "utils_story", daily.__name__)})
     copies = {name: stand_in(module) for name, module in real.items()}
+    for name in ("utils_chaos", "utils_sortie", "utils_story"):
+        copies[name].PAGE_HANDLERS = upstream_handlers(real[name])
     with mock.patch.dict(sys.modules, copies):
         for _ in range(INSTALLS):
             for install in registered_installs():
@@ -551,12 +572,13 @@ class TestInstall(WalkCase):
     def setUpClass(cls):
         cls.lists = installed_lists()
 
-    def test_chaos_gains_the_walk_once_just_ahead_of_the_close_page_tap(self):
+    def test_chaos_gains_the_walk_once_ahead_of_the_close_page_tap_with_only_the_devour_note_between(self):
         names = self.lists["utils_chaos"]
         for name in WALK:
             self.assertEqual(1, names.count(name))
         start = names.index(WALK[0])
-        self.assertEqual(WALK + [chaos_entry.ANCHOR], names[start:start + len(WALK) + 1])
+        # Battle applies after the walk and puts its note ahead of the same tap; the note always declines the frame.
+        self.assertEqual(WALK + ["handle_devour_text", chaos_entry.ANCHOR], names[start:start + len(WALK) + 2])
         for earlier in ("handle_remote", "stop_when_stuck", "handle_auto_stop", "handle_stuck_log_announcing"):
             with self.subTest(earlier):
                 self.assertLess(names.index(earlier), start)
