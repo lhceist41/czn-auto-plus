@@ -579,6 +579,28 @@ POINTS = {
     daily.ESCAPE_BACK: (0.041, 0.046),
     daily.GRAPHICS_CLOSE: (0.932, 0.091),
     daily.UNLOCK_CLOSE: (0.501, 0.937),
+    daily.SIM_ENTRY: (0.874, 0.353),
+    daily.COMBAT_TRAINING: (0.144, 0.690),
+    daily.SIM_TABS["Growth"]: (0.126, 0.167),
+    daily.SIM_TABS["Combatants"]: (0.138, 0.278),
+    daily.SIM_TABS["Partners"]: (0.124, 0.388),
+    daily.SIM_TABS["Potential"]: (0.124, 0.499),
+    daily.SIM_STAGE: (0.783, 0.250),
+    daily.DIFF_RIGHT: (0.880, 0.295),
+    daily.DIFF_LEFT: (0.783, 0.295),
+    daily.LOCKED_CLOSE: (0.501, 0.935),
+    daily.EFF_MINUS: (0.695, 0.830),
+    daily.EFF_PLUS: (0.968, 0.831),
+    daily.SIM_ENTER: (0.723, 0.914),
+    daily.HIGHER_ENTER: (0.664, 0.745),
+    daily.PREP_TICK: (0.403, 0.723),
+    daily.PREP_ENTER: (0.666, 0.831),
+    daily.AUTO: (0.831, 0.054),
+    daily.RESULT_CONFIRM: (0.917, 0.917),
+    daily.RECHARGE_CLOSE: (0.797, 0.133),
+    daily.FORMATION_BACK: (0.042, 0.044),
+    daily.LIST_BACK: (0.042, 0.044),
+    daily.HUB_BACK: (0.042, 0.044),
 }
 # What Daily must never press, by where it sits. Power is the icon's centre in 265 (rows 972-1022 of 1080) and the
 # `End` key label under it in 273. Skip Tutorial is a box over three targets, not a point: `TestTutorial` covers it.
@@ -631,6 +653,7 @@ OWN = (
     daily.handle_daily_tutorial,
     daily.handle_daily_unlock_banner,
     daily.handle_daily_overtime,
+    daily.handle_daily_sim_recharge,
     daily.handle_daily_items_obtained,
     daily.handle_daily_attendance,
     daily.handle_daily_mail,
@@ -660,6 +683,15 @@ OWN = (
     daily.handle_daily_invest_partners,
     daily.handle_daily_invest_map,
     daily.handle_daily_invest_list,
+    daily.handle_daily_sim_higher,
+    daily.handle_daily_sim_locked,
+    daily.handle_daily_sim_prep,
+    daily.handle_daily_sim_result,
+    daily.handle_daily_sim_fight,
+    daily.handle_daily_sim_formation,
+    daily.handle_daily_sim_list,
+    daily.handle_daily_sim_hub,
+    daily.handle_daily_sim_in_entry,
     daily.handle_daily_graphic_settings,
     daily.handle_daily_notice,
     daily.handle_daily_banner,
@@ -1457,11 +1489,12 @@ class TestTutorial(Daily):
         """The Menu, the banner's X, the menu's X and the Graphic Settings' X lie on the pill; Daily's other fixed points do not.
 
         The Mail popup's X lies 0.002 below the outline but inside the box the guard in `skip_tutorial` refuses. The
-        Graphic Settings' X sits on the outline's lower edge, and is pressed only on that page.
+        Graphic Settings' X sits on the outline's lower edge, and is pressed only on that page. A Simulation fight's Auto
+        lies under it too, as the bar's Auto does in every mode.
         """
         left, top, right, bottom = SKIP_TUTORIAL_PILL
         covered = {name for name, point in POINTS.items() if left <= point[0] <= right and top <= point[1] <= bottom}
-        self.assertEqual({daily.MENU, daily.BANNER_CLOSE, daily.MENU_CLOSE, daily.GRAPHICS_CLOSE}, covered)
+        self.assertEqual({daily.MENU, daily.BANNER_CLOSE, daily.MENU_CLOSE, daily.GRAPHICS_CLOSE, daily.AUTO}, covered)
         self.assertEqual(SKIP_TUTORIAL_PILL, skip_tutorial.OUTLINE)
         left, top, right, bottom = skip_tutorial.GUARDED
         guarded = {name for name, point in POINTS.items() if left <= point[0] <= right and top <= point[1] <= bottom}
@@ -1601,7 +1634,9 @@ class TestStops(Daily):
                    daily.SKILL_UPGRADE: 30, daily.HAPPY_DAY_UPGRADE: 30, daily.GUIDE_CLAIM: 15, daily.SCHEDULE_CLAIM: 2, daily.GOAL_CLAIM: 6,
                    daily.MILESTONE_CLAIM: 2, daily.LOG_CLAIM: 2, daily.CATEGORY_CLAIM: 2, daily.CARNIVAL_TAB: 2, daily.CARNIVAL_DAY: 2,
                    daily.CAPTAIN_CLAIM: 6, daily.PROMOTE: 2, daily.LEVEL_UP: 6, daily.AUTO_REGISTER: 8, daily.ACTIVATE: 10,
-                   daily.ESCAPE_BACK: 1, daily.GRAPHICS_CLOSE: 1}
+                   daily.ESCAPE_BACK: 1, daily.GRAPHICS_CLOSE: 1, daily.LOCKED_CLOSE: 2, daily.EFF_MINUS: 10, daily.EFF_PLUS: 10,
+                   daily.SIM_ENTER: 2, daily.HIGHER_ENTER: 1, daily.PREP_TICK: 1, daily.PREP_ENTER: 2, daily.AUTO: 2, daily.RESULT_CONFIRM: 2,
+                   daily.RECHARGE_CLOSE: 1}
         self.assertEqual({target: special.get(target, 3) for target in POINTS}, daily.TAP_LIMITS)
         self.assertEqual(set(POINTS), set(daily.TARGETS))
 

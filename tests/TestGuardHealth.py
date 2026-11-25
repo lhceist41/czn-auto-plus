@@ -93,10 +93,11 @@ PINS = {
     "StoryMode": ("utils_story", dict([
         *spend_pins(("handle_next_step", "handle_close_page"), taps_and_escape=False), STUCK_STOP, LANGUAGE_CHECK])),
     "DailyMode": ("src.en.daily", dict([("Rescue stop (handle_rescue_screen)", ("name", "handle_rescue_screen", None)),
+                                         ("Recharge Aether stop (handle_daily_sim_recharge ahead of handle_daily_sim_formation)", ("before", "handle_daily_sim_recharge", "handle_daily_sim_formation")),
                                          STUCK_STOP])),
 }
 # Daily's Rescue stop is in its own list, so upstream's lists meet it with no install run.
-STATIC = {"DailyMode": ("Rescue stop (handle_rescue_screen)",)}
+STATIC = {"DailyMode": ("Rescue stop (handle_rescue_screen)", "Recharge Aether stop (handle_daily_sim_recharge ahead of handle_daily_sim_formation)")}
 # Each guard module whose install raising refuses a start with every need met: the guard's label and the modes it refuses.
 RAISED = {
     "src.en.spend_guard": ("spend guard", ("ChaosMode", "SortieMode", "StoryMode")),
@@ -303,7 +304,10 @@ def healthy(mode, called, utils, skip=()):
             if need.before is not None:
                 anchors.add(need.before)
     ahead = [handler(name, called, found) for name, found in tags.items() if name not in anchors]
-    return [*ahead, *functions, *(handler(name, called, found) for name, found in tags.items() if name in anchors)]
+    # An anchor no guard needs for itself, as Daily's Simulation formation, still stands behind what must come ahead of it.
+    needed = {need.handler for guard in guard_health.GUARDS for need in guard.needs.get(mode, ())}
+    behind = [handler(name, called, ()) for name in sorted(anchors - needed)]
+    return [*ahead, *functions, *(handler(name, called, found) for name, found in tags.items() if name in anchors), *behind]
 
 
 def from_module(module, install):
@@ -521,7 +525,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 32, "SortieMode": 27, "StoryMode": 8, "DailyMode": 2},
+        self.assertEqual({"ChaosMode": 32, "SortieMode": 27, "StoryMode": 8, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):

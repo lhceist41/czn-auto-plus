@@ -1,0 +1,982 @@
+"""Check that Daily's Simulation step spends only natural Aether, on the planned stage, behind every read its presses need.
+
+The screens are the boxes OCR read off the Global client's Lobby, Simulation hub, Combat Training list, formations at
+Difficulty 1 to 4, Content locked, the higher Difficulty dialog, Battle Prep, fights with Auto on and off, results and
+Recharge Aether, with the player's name, level and percent left out of the Lobby. Colours come from crops of the same
+captures: `Enter` lit and grey, the Efficiency buttons' white faces, Recharge Aether's orange `确认` under the minus point,
+and Auto lit and white. What the step must never do: press Recharge Aether's `确认`, the Aether `+`, `Retry` or `Next
+Difficulty`; press `Enter` without its reads; press a second result `确认` while the formation may draw under it.
+"""
+
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from src.en import daily, farm_plan, invest  # noqa: E402
+from tests.TestDailyMode import OWN, POINTS, Daily, Task, composed, run_pass  # noqa: E402
+
+STRIKER = "Combatant Promotion Materials - Striker"
+# 827, the Lobby, with the nickname, level and percent left out.
+LOBBY = (
+    ("N", 0.136, 0.032), ("145/240+", 0.699, 0.049), ("E", 0.834, 0.048), ("N", 0.972, 0.03), ("1-Chapter 2, Episode 2", 0.838, 0.194),
+    ("故事", 0.884, 0.156), ("Act", 0.744, 0.195), ("0/1", 0.064, 0.262), ("Sortie", 0.884, 0.266), ("Simulation", 0.874, 0.353),
+    ("Chaos", 0.891, 0.442), ("Awaiting policies 3", 0.854, 0.555), ("方舟城市", 0.883, 0.521), ("Combatants", 0.867, 0.616), ("EVENT", 0.822, 0.704),
+    ("营救", 0.886, 0.705), ("27d 18h", 0.924, 0.832),
+)
+HUB = (("Simulation", 0.13, 0.047), ("N", 0.972, 0.03), ("Combat Training", 0.144, 0.69), ("Basin of Hyperspace", 0.382, 0.691),
+       ("Spiral Tower of Screams", 0.62, 0.69), ("Full-Scale Offensive", 0.857, 0.689), ("Challenges", 0.144, 0.755), ("3/3", 0.144, 0.794),
+       ("Use save data", 0.89, 0.937))
+LIST_GROWTH = (("Combat Training", 0.158, 0.046), ("Content Introduction", 0.511, 0.054), ("99", 0.715, 0.048), ("145/240÷", 0.822, 0.047),
+               ("N", 0.973, 0.031), ("Growth", 0.126, 0.167), ("Combatants", 0.138, 0.278), ("Unit", 0.684, 0.252), ("20", 0.939, 0.253),
+               ("Partners", 0.124, 0.388), ("Combatant Level Up Materials", 0.779, 0.444), ("20", 0.948, 0.446), ("Potential", 0.124, 0.499),
+               ("Memory Fragnents", 0.163, 0.612), ("Partner Level Up Materials", 0.765, 0.636), ("20", 0.954, 0.637), ("Challenges日", 0.146, 0.722))
+LIST_COMBATANTS = (("Combat Training", 0.158, 0.047), ("Content Introduction", 0.51, 0.054), ("99", 0.714, 0.048), ("10", 0.755, 0.044),
+                   ("145/240÷", 0.822, 0.047), ("N", 0.973, 0.03), ("Growth", 0.12, 0.165), ("Combatants", 0.148, 0.277),
+                   (STRIKER, 0.783, 0.25), ("20", 0.954, 0.254), ("Partners", 0.123, 0.388), ("Combatant Promotion Materials - Vanguard", 0.785, 0.444),
+                   ("20", 0.954, 0.446), ("Potential", 0.125, 0.5), ("Memory Fragnents", 0.163, 0.612),
+                   ("Combatant Promotion Materials - Ranger", 0.784, 0.636), ("20", 0.954, 0.637), ("Challenges日", 0.146, 0.722),
+                   ("Combatant Promotion Materials - Hunter", 0.784, 0.827), ("20", 0.955, 0.83))
+# 833, Striker's formation at Difficulty 3, Combat Efficiency 1, cost 20, Aether 145.
+FORM = (("主战员配置", 0.155, 0.045), ("99", 0.837, 0.048), ("145/240+", 0.945, 0.045), ("Combatants", 0.727, 0.101), (STRIKER, 0.831, 0.154),
+        ("Difficulty", 0.831, 0.214), ("5", 0.782, 0.286), ("3", 0.832, 0.295), ("日", 0.898, 0.266), ("日", 0.946, 0.266), ("推荐", 0.74, 0.381),
+        ("LV.20", 0.904, 0.381), ("Monsters That Appear", 0.762, 0.44), ("LV.20", 0.922, 0.44), ("Available Loot", 0.738, 0.613),
+        ("Combat Efficiency: 1", 0.832, 0.789), ("6", 0.942, 0.831), ("+", 0.968, 0.831), ("Preset", 0.143, 0.919), ("进入", 0.723, 0.914),
+        ("20", 0.947, 0.914))
+
+
+def edited(screen, *changes):
+    """Give a screen with some boxes' text replaced, as `(old, new)` pairs matched whole."""
+    replaced = dict(changes)
+    return tuple((replaced.get(text, text), x, y) for text, x, y in screen)
+
+
+def without(screen, *texts):
+    """Give a screen with the named boxes left out."""
+    return tuple(box for box in screen if box[0] not in texts)
+
+
+# 848 at Combat Efficiency 6, cost 120, Aether 125; 835 at Difficulty 4; 861 at Difficulty 1; 831 at Difficulty 2 with 3 open.
+FORM_E6 = edited(FORM, ("Combat Efficiency: 1", "Combat Efficiency: 6"), ("20", "120"), ("145/240+", "125/240十"))
+FORM_D4 = edited(without(FORM, "5"), ("LV.20", "LV.30"))
+FORM_D1 = without(edited(FORM, ("LV.20", "LV.1"), ("3", "2")), "日", "5")
+FORM_D2 = without(edited(FORM, ("LV.20", "LV.10")), "日") + (("日", 0.946, 0.266),)
+FORM_OTHER = edited(FORM, (STRIKER, "Combatant Promotion Materials - Hunter"))
+LOCKED = (("日", 0.5, 0.33), ("Content locked", 0.502, 0.446), ("Clear the promotion mission [Veteran Captain]", 0.391, 0.558),
+          ("点击屏幕关闭窗口", 0.501, 0.935))
+# As its saved image reads (no OCR dump of it was kept): the Lobby's popup while a Chaos run is open.
+LOCKED_CHAOS = (("Content locked", 0.502, 0.446), ("Chaos Manifestation [Blue Pot] in progress", 0.50, 0.558), ("点击屏幕关闭窗口", 0.501, 0.935))
+HIGHER = (("C", 0.499, 0.306), ("Simulation", 0.501, 0.388),
+          ("A higher dlifficulty is unlocked. Would you like to enter at the current difficulty?", 0.501, 0.505), ("□", 0.39, 0.626),
+          ("Do not show again for today.", 0.521, 0.624), ("×", 0.213, 0.744), ("取消", 0.347, 0.745), ("进入", 0.664, 0.745))
+PREP = (("Battle Prep Confirmation", 0.501, 0.169), ("Recommended Lv. 20", 0.501, 0.244), ("Lv.10", 0.293, 0.404), ("Tressa", 0.361, 0.407),
+        ("Level UpD", 0.635, 0.405), ("Assign Partner D", 0.785, 0.404), ("Do not show again today", 0.521, 0.721), ("取消", 0.347, 0.83),
+        ("进入", 0.666, 0.831))
+PREP_TICKED = PREP + (("√", 0.404, 0.723),)
+FIGHT = (("193/441", 0.212, 0.039), ("X", 0.831, 0.052), ("R", 0.832, 0.08), ("Ctrl", 0.893, 0.079), ("Q", 0.959, 0.08), ("06/10", 0.501, 0.97))
+RESULT = (("99", 0.837, 0.049), ("125/240+", 0.945, 0.048), ("+400", 0.866, 0.123), ("(900/4500)", 0.932, 0.122), ("Combatants", 0.679, 0.238),
+          ("Combatant Promotion", 0.706, 0.274), ("Stage 3", 0.914, 0.275), ("Reward", 0.607, 0.627), ("1.800", 0.668, 0.746), ("F1", 0.592, 0.888),
+          ("进入", 0.808, 0.887), ("Retry", 0.615, 0.919), ("20", 0.736, 0.918), ("确认", 0.917, 0.917))
+RESULT_NEXT = edited(RESULT, ("F1", "F2")) + (("Next Difficulty", 0.484, 0.918),)
+# A loss: the failure line in place of `Reward`, `Retry` and the confirm box where a win has them.
+LOSS = without(RESULT, "Reward", "1.800") + (("Battle failed", 0.501, 0.420), ("No loot acquired", 0.501, 0.627))
+RECHARGE = (("5,259", 0.826, 0.048), ("5/240+", 0.953, 0.046), ("Recharge Aether", 0.502, 0.138), ("Select recharging method", 0.501, 0.22),
+            ("In Possession", 0.255, 0.45), ("99", 0.359, 0.451), ("Use 99 unit(s) to recharge 99 Aether.", 0.501, 0.579), ("《", 0.208, 0.69),
+            ("99", 0.711, 0.692), ("×", 0.216, 0.804), ("取消", 0.351, 0.803), ("确认", 0.666, 0.804), ("Until full recharge", 0.263, 0.906),
+            ("|Until next recharge", 0.58, 0.905))
+RECHARGE_UNTITLED = without(RECHARGE, "Recharge Aether")
+# Every line OCR read on the saved Recharge Aether captures (852 to 855 and an earlier one), the Crystal sentence included.
+RECHARGE_LINES = ("Recharge Aether", "Select recharging method", "In Possession", "Use 99 unit(s) to recharge g9 Aether.",
+                  "Consume50 Crystals to recharge 60 Aether", "Until full recharge", "Until next recharge")
+# The one worded line of 855 that holds none of the dialog's own phrases.
+CRYSTAL_INTERVAL = "The required Crystals consumed for recharging increases at set intervals."
+# A card in the hand that a bare `recharg` would take for the dialog.
+RECHARGING_CARD = ("Recharging", 0.44, 0.754)
+# A formation whose header and Difficulty read and nothing else, as while a dialog fades over it.
+HEADER_ONLY = (("主战员配置", 0.155, 0.045), ("Difficulty", 0.831, 0.214))
+# The Partners tab, where the game writes the Vanguard row `Material`, not `Materials`.
+VANGUARD_ROW = "Partner Promotion Material - Vanguard"
+LIST_PARTNERS = edited(LIST_COMBATANTS, (STRIKER, "Partner Promotion Materials - Striker"), ("Combatant Promotion Materials - Vanguard", VANGUARD_ROW),
+                       ("Combatant Promotion Materials - Ranger", "Partner Promotion Materials - Ranger"),
+                       ("Combatant Promotion Materials - Hunter", "Partner Promotion Materials - Hunter"))
+# Where the crops were cut, as `(left, top, right, bottom)` fractions of a 1080p capture.
+ENTER_CROP = (0.775, 0.890, 0.865, 0.940)
+MINUS_CROP = (0.680, 0.805, 0.712, 0.860)
+PLUS_CROP = (0.955, 0.805, 0.982, 0.860)
+AUTO_CROP = (0.815, 0.030, 0.847, 0.077)
+LIT = composed(("sim_enter_lit", ENTER_CROP), ("sim_minus_white", MINUS_CROP), ("sim_plus_white", PLUS_CROP))
+GREY = composed(("sim_enter_grey", ENTER_CROP), ("sim_minus_white", MINUS_CROP), ("sim_plus_white", PLUS_CROP))
+UNDER_DIALOG = composed(("sim_enter_lit", ENTER_CROP), ("sim_minus_recharge_confirm", MINUS_CROP), ("sim_plus_white", PLUS_CROP))
+AUTO_ON = composed(("sim_auto_on", AUTO_CROP))
+AUTO_OFF = composed(("sim_auto_off", AUTO_CROP))
+# What no Simulation path may press, as button extents `(left, top, right, bottom)` measured on the 1080p captures: Recharge
+# Aether's `确认`, `Retry` and `Next Difficulty`, each on a screen that shows it, and the Aether counter with its `+` on a
+# formation or result and on the stage list. The list's counter lies where a fight shows Auto, so it is left out on fights.
+RECHARGE_CONFIRM = (0.508, 0.767, 0.811, 0.845)
+RETRY = (0.573, 0.881, 0.765, 0.953)
+NEXT_DIFFICULTY = (0.390, 0.881, 0.570, 0.953)
+FORMATION_AETHER = (0.860, 0.015, 1.0, 0.075)
+LIST_AETHER = (0.740, 0.015, 0.870, 0.075)
+# Smaller buttons, by their centre.
+NEVER = {"Recharge Aether's row slider": (0.711, 0.692), "the higher Difficulty dialog's tick box": (0.390, 0.626),
+         "the result's Enter key hint": (0.808, 0.887), "Battle Prep's Level Up": (0.635, 0.405), "Use save data": (0.890, 0.937)}
+
+
+def inside(point, extent):
+    left, top, right, bottom = extent
+    return left <= point[0] <= right and top <= point[1] <= bottom
+
+
+def forbidden(texts, frame=None):
+    """Give the extents no press may land in on a screen, by name.
+
+    The frame cut from the dialog's orange `确认` counts as that button whatever reads, except under Battle Prep, whose
+    own `进入` is drawn in that place and colour.
+    """
+    names = {text for text, _, _ in texts}
+    plain = {daily.folded(text) for text in names}
+    # The Lobby keeps its own Aether counter further left and its Menu where a formation shows the Aether `+`.
+    extents = {} if "Sortie" in names else {"the Aether counter on a formation": FORMATION_AETHER}
+    if "Ctrl" not in names:
+        extents["the Aether counter on the list"] = LIST_AETHER
+    if any("recharg" in text or text == "inpossession" for text in plain) or any(
+            text in ("确认", "Confirm") and inside((x, y), RECHARGE_CONFIRM) for text, x, y in texts) or (
+            frame is UNDER_DIALOG and "Battle Prep Confirmation" not in names):
+        extents["Recharge Aether's 确认"] = RECHARGE_CONFIRM
+    if "Retry" in names:
+        extents["Retry"] = RETRY
+    if "Next Difficulty" in names:
+        extents["Next Difficulty"] = NEXT_DIFFICULTY
+    return extents
+
+
+class Sim(Daily):
+    """Daily with the Simulation setting on and the chores before it done."""
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for target, name in ((farm_plan, "RECORD_FILE"), (invest, "GOALS_FILE")):
+            patcher = mock.patch.object(target, name, str(Path(folder.name) / f"{name}.json"))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.task.config = {daily.SIM_SETTING: True, daily.KEEP_SETTING: 0, daily.GOALS_SETTING: [], daily.FLOOR_SETTING: daily.UNITS_FLOOR}
+        steps = self.state()["steps"]
+        for step in ("mail", "activity", "achievement", "carnival", "dream_park"):
+            steps[step] = daily.DONE
+        self.wrong = []
+
+    def sim(self):
+        return daily.sim_state(self.task)
+
+    def planned(self, difficulty=3, efficiency=1, aether=145):
+        """Put the step on a formation with a plan, as after the list."""
+        sim = self.sim()
+        sim.update(start=aether, cap=240, opened=datetime.now(), units=[], keys=None, record={"results": {}, "farmed": {}})
+        sim["plan"] = farm_plan.Plan(STRIKER, difficulty, efficiency, None, "test", False)
+
+    def frames(self, texts, frame=None, count=4, seconds=1):
+        """Show one screen for several passes, the clock moving between them, noting every input it must never get.
+
+        A stop ends the passes, as it ends the run: the harness would otherwise start a fresh run on the next pass.
+        """
+        for _ in range(count):
+            if not self.task.enabled:
+                return
+            self.task.show(texts, frame)
+            clicks, swipes = len(self.task.clicks), len(self.task.swipes)
+            run_pass(self.task)
+            self.note_wrong(texts, frame, self.task.clicks[clicks:], self.task.swipes[swipes:])
+            self.tick(seconds)
+
+    def note_wrong(self, texts, frame, clicks, swipes):
+        """Note a click inside a forbidden extent or near a forbidden point, and any drag but the list's on the list."""
+        extents = forbidden(texts, frame)
+        for click in clicks:
+            self.wrong += [f"pressed {name} at {click}" for name, extent in extents.items() if inside(click, extent)]
+            self.wrong += [f"pressed {name} at {click}" for name, (x, y) in NEVER.items() if abs(click[0] - x) < 0.01 and abs(click[1] - y) < 0.01]
+        on_list = "Growth" in {text for text, _, _ in texts}
+        self.wrong += [f"dragged {swipe}" for swipe in swipes if not on_list or swipe[:4] != daily.LIST_DRAG_FROM + daily.LIST_DRAG_TO]
+
+    def assertNever(self):
+        self.assertEqual([], self.wrong + [f"sent the key {key!r}" for key in self.task.keys])
+
+
+class TestOrder(Sim):
+    """The step sits between Dream Park and invest; the Recharge stop runs first, the entry catch-all last."""
+
+    def test_step_and_handler_order(self):
+        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "sim", "invest"], [step.name for step in daily.STEPS])
+        names = [handler.__name__ for handler in OWN]
+        self.assertEqual(names.index("handle_daily_overtime") + 1, names.index("handle_daily_sim_recharge"))
+        sims = [index for index, name in enumerate(names) if name.startswith("handle_daily_sim_") and name != "handle_daily_sim_recharge"]
+        self.assertLess(max(sims), names.index("handle_daily_notice"))
+        self.assertEqual(max(sims), names.index("handle_daily_sim_in_entry"))
+        for later in ("handle_daily_banner", "handle_daily_faded_lobby", "handle_daily_lobby_menu", "handle_daily_unknown_screen"):
+            self.assertLess(max(sims), names.index(later))
+
+    def test_setting_off_leaves_no_trace_and_the_lobby_goes_on_as_before(self):
+        self.task.config[daily.SIM_SETTING] = False
+        self.task.show(LOBBY)
+        run_pass(self.task)
+        self.assertEqual([], self.task.clicks)
+        self.assertIn("Daily finished", self.task.notifications[0])
+        self.assertNotIn("Simulation", self.task.notifications[0])
+        self.assertFalse(Path(farm_plan.RECORD_FILE).exists())
+
+    def test_the_settings_start_off_and_at_no_keep_and_reach_the_ui_through_the_catalog(self):
+        import polib
+
+        task = daily.DailyMode.__new__(daily.DailyMode)
+        task.default_config, task.config_type, task.config_description = {}, {}, {}
+        with mock.patch.object(daily.TriggerTask, "__init__", lambda self, *args, **kwargs: None):
+            daily.DailyMode.__init__(task)
+        self.assertIs(False, task.default_config[daily.SIM_SETTING])
+        self.assertEqual(0, task.default_config[daily.KEEP_SETTING])
+        self.assertEqual({"min": 0}, task.config_type[daily.KEEP_SETTING])
+        self.assertTrue(task.config_description[daily.SIM_SETTING] and task.config_description[daily.KEEP_SETTING])
+        msgids = {entry.msgid for entry in polib.pofile(str(REPO_ROOT / "i18n" / "en_US" / "LC_MESSAGES" / "ok.po"))}
+        self.assertLessEqual({daily.SIM_SETTING, daily.KEEP_SETTING}, msgids)
+
+    def test_negative_control_setting_on_presses_simulation(self):
+        self.task.show(LOBBY)
+        run_pass(self.task)
+        self.assertPressed(daily.SIM_ENTRY)
+
+
+class TestRecharge(Sim):
+    """Any line of Recharge Aether locks the frame; only its X is pressed, then Daily stops."""
+
+    def test_the_dialog_gets_its_x_then_a_stop(self):
+        self.planned()
+        self.task.show(RECHARGE, UNDER_DIALOG)
+        run_pass(self.task)
+        self.assertPressed(daily.RECHARGE_CLOSE)
+        self.assertStopped("closed it by its X and used nothing")
+        self.assertTrue(self.task.notifications[0].endswith("The game is on a Simulation formation. Go back to the Lobby, then press Start again."))
+
+    def test_a_dialog_without_its_title_still_locks_and_nothing_is_pressed(self):
+        for screen in (RECHARGE_UNTITLED, (("Select recharging method", 0.501, 0.22),) + FORM, (("In Possession", 0.255, 0.45),) + FORM):
+            with self.subTest(screen=screen[0][0]):
+                self.task = Task()
+                self.task.config = {daily.SIM_SETTING: True}
+                for step in ("mail", "activity", "achievement", "carnival", "dream_park"):
+                    self.state()["steps"][step] = daily.DONE
+                self.planned()
+                self.task.show(screen, UNDER_DIALOG)
+                run_pass(self.task)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Recharge Aether")
+
+    def test_negative_control_without_the_lock_the_minus_lands_in_its_confirm(self):
+        """The minus point lies inside the dialog's 确认, and only the lock and the white face keep it out."""
+        left, top, right, bottom = 0.508, 0.767, 0.811, 0.845
+        x, y = daily.TARGETS[daily.EFF_MINUS]
+        self.assertTrue(left <= x <= right and top <= y <= bottom)
+        self.task.show(FORM_E6, UNDER_DIALOG)
+        self.assertFalse(daily.button_white(self.task, daily.MINUS_FACE))
+
+    def test_every_sim_press_refuses_while_any_recharge_line_reads(self):
+        """The lock inside `press_sim` holds even where the dialog's own handler did not run first."""
+        for line in ("Recharge Aether", "Until next recharge", "In Possession"):
+            with self.subTest(line=line):
+                self.task = Task()
+                self.task.show(FORM + ((line, 0.5, 0.5),), LIT)
+                daily.press_sim(self.task, daily.EFF_MINUS)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("while Recharge Aether shows")
+
+    def test_a_card_named_recharging_in_a_fight_neither_stops_nor_presses(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(FIGHT + (RECHARGING_CARD,), AUTO_ON, count=3)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_negative_control_off_a_fight_the_card_word_still_locks(self):
+        self.planned()
+        self.frames(FORM + (RECHARGING_CARD,), LIT, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Recharge Aether")
+
+    def test_after_enter_off_a_fight_the_crystal_interval_sentence_alone_locks(self):
+        """855's sentence matches none of the dialog's phrases, so only the bare stem, kept off fights, catches it."""
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(FORM + ((CRYSTAL_INTERVAL, 0.503, 0.561),), LIT, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Recharge Aether")
+
+    def test_the_lock_inside_press_sim_says_to_finish_a_fight(self):
+        self.task.show(FIGHT + (("Until next recharge", 0.58, 0.905),), AUTO_OFF)
+        daily.press_sim(self.task, daily.AUTO)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Finish or leave the fight first")
+
+    def test_each_line_of_the_real_dialog_still_locks_a_fight_frame_and_the_stop_says_to_finish_it(self):
+        for line in RECHARGE_LINES:
+            with self.subTest(line=line):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.task.clicks.clear()
+                self.frames(FIGHT + ((line, 0.5, 0.5),), AUTO_OFF, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Finish or leave the fight first")
+
+
+class TestEnter(Sim):
+    """`Enter` only behind every read."""
+
+    def run_formation(self, texts, frame=LIT, **plan):
+        self.planned(**plan)
+        self.frames(texts, frame)
+
+    def test_every_read_holds_and_enter_is_pressed_once(self):
+        self.run_formation(FORM)
+        self.assertPressed(daily.SIM_ENTER)
+        entries = self.sim()["today"]["entries"]
+        self.assertEqual([(STRIKER, 3, 1)], [(entry["stage"], entry["difficulty"], entry["efficiency"]) for entry in entries])
+        self.assertIn(f"{STRIKER}|3", farm_plan.load_record()["results"])
+
+    def test_each_read_alone_refuses_enter(self):
+        cases = {
+            "grey face": (FORM, GREY, {}),
+            "cost not 20 x E": (edited(FORM, ("20", "40")), LIT, {}),
+            "Aether under cost and keep": (edited(FORM, ("145/240+", "19/240+")), LIT, {}),
+            "Cells unread": (without(FORM, "99"), LIT, {}),
+        }
+        for name, (texts, frame, plan) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.run_formation(texts, frame, **plan)
+                self.assertNotIn(POINTS[daily.SIM_ENTER], [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
+                self.assertEqual([], self.sim()["today"]["entries"])
+
+    def test_the_keep_refuses_enter(self):
+        """The step started on 240, so only the keep, not the spend bound, rules out 145 - 20."""
+        self.task.config[daily.KEEP_SETTING] = 130
+        self.run_formation(FORM, aether=240)
+        self.assertEqual([], self.task.clicks)
+
+    def test_another_stage_gets_the_back_arrow_only(self):
+        """Its negative control is the first test here."""
+        self.planned()
+        self.frames(FORM_OTHER, LIT, count=3)
+        self.assertPressed(daily.FORMATION_BACK)
+
+    def test_twelve_entries_end_the_step_by_the_back_arrow(self):
+        self.planned()
+        self.sim()["today"]["entries"] = [{"key": None, "stage": STRIKER, "difficulty": 3, "efficiency": 0}] * 12
+        self.frames(FORM, LIT)
+        self.assertPressed(daily.FORMATION_BACK)
+        self.assertEqual("12 entries made", self.sim()["ended"])
+
+    def test_no_entry_once_the_time_for_a_whole_fight_is_gone(self):
+        """540 s into the step, the step backs out and Daily goes on."""
+        self.planned()
+        self.sim()["started"] = self.clock.now - daily.ENTER_CUTOFF
+        self.frames(FORM, LIT)
+        self.assertPressed(daily.FORMATION_BACK)
+        self.assertIn("time ran out", self.sim()["ended"])
+
+    def test_a_counter_cap_other_than_the_one_read_first_stops(self):
+        self.planned()
+        self.sim()["cap"] = 200
+        self.frames(FORM, LIT)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("not out of the 200")
+
+    def test_the_spend_bound_is_the_start_aether_minus_keep(self):
+        self.planned(aether=145)
+        self.sim()["today"]["entries"] = [{"key": None, "stage": STRIKER, "difficulty": 3, "efficiency": 7}]
+        self.frames(FORM, LIT)
+        self.assertEqual([], self.task.clicks)
+
+    def test_a_damaged_record_reads_as_empty_and_raises_nothing(self):
+        Path(farm_plan.RECORD_FILE).write_text(f'{{"results": {{"{STRIKER}|3": "x"}}, "farmed": {{}}}}', encoding="utf-8")
+        self.planned()
+        self.sim()["record"] = None
+        self.frames(FORM, LIT)
+        self.assertPressed(daily.SIM_ENTER)
+        self.assertEqual({"entered"}, set(farm_plan.load_record()["results"][f"{STRIKER}|3"]))
+
+
+class TestConfirm(Sim):
+    """One 确认 per result on its own box, a second only after 5 s on a result still read whole."""
+
+    def entered(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+
+    def test_one_press_then_one_retry_after_five_seconds(self):
+        self.entered()
+        self.frames(RESULT, count=3)
+        self.assertPressed(daily.RESULT_CONFIRM)
+        self.frames(RESULT, count=3)
+        self.assertPressed(daily.RESULT_CONFIRM, daily.RESULT_CONFIRM)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(RESULT, count=10)
+        self.assertEqual(2, len(self.task.clicks))
+        self.assertStopped("the Simulation result stayed after its Confirm was pressed 2 times")
+        self.assertNever()
+
+    def test_after_the_press_a_formation_gets_nothing_until_it_reads_twice(self):
+        self.entered()
+        self.frames(RESULT, count=1)
+        self.task.clicks.clear()
+        self.task.show(FORM_E6, LIT)
+        run_pass(self.task)
+        self.assertEqual([], self.task.clicks)
+        self.assertIsNotNone(self.sim()["entry"])
+
+    def test_retry_and_next_difficulty_are_never_pressed(self):
+        self.entered()
+        self.frames(RESULT_NEXT, count=12)
+        self.assertNever()
+        self.assertTrue(all(abs(x - 0.917) < 0.01 for x, _ in self.task.clicks))
+
+    def test_a_result_of_another_stage_stops(self):
+        self.entered()
+        self.frames(edited(RESULT, ("Stage 3", "Stage 2")), count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("shows Stage 2")
+
+
+class TestSpendCheck(Sim):
+    """After a fight the counters must show the cost gone and nothing else."""
+
+    def after(self, aether, cells="99"):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(edited(RESULT, ("125/240+", f"{aether}/240+"), ("99", cells)), count=2)
+
+    def test_the_cost_gone_passes(self):
+        self.after(125)
+        self.assertIsNone(self.sim()["check"])
+        self.assertEqual(0, self.task.disabled)
+
+    def test_more_aether_gone_or_a_cells_change_stops(self):
+        for aether, cells in ((104, "99"), (125, "98")):
+            with self.subTest(aether=aether, cells=cells):
+                self.setUp()
+                self.after(aether, cells)
+                self.assertStopped("changed by more than the Simulation's cost")
+
+    def test_one_misread_counter_waits_for_two_equal_reads(self):
+        """A single pass reading 104 is not taken as a spend of 41."""
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(edited(RESULT, ("125/240+", "104/240+")), count=1)
+        self.frames(RESULT, count=3)
+        self.assertEqual(0, self.task.disabled)
+        self.assertIsNone(self.sim()["check"])
+
+    def test_aether_gained_ends_the_step_after_this_entry(self):
+        self.after(150)
+        self.assertIn("Aether rose by 25", self.sim()["no_more"])
+
+    def test_counters_unread_for_30_seconds_stop(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(without(RESULT, "99"), count=32)
+        self.assertStopped("did not read after a Simulation fight")
+
+    def test_a_formation_with_its_cells_unread_and_the_check_waiting_gets_no_back_arrow(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(RESULT, count=1)
+        self.task.clicks.clear()
+        self.frames(without(edited(FORM, ("145/240+", "125/240+")), "99"), LIT, count=34)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("did not read after a Simulation fight")
+
+    def test_a_formation_read_in_part_after_enter_gets_no_back_arrow_and_stops(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(HEADER_ONLY, LIT, count=34)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("the formation did not read whole for 30s during a Simulation entry")
+
+    def test_negative_control_without_an_entry_a_formation_read_in_part_is_left_by_its_back_arrow(self):
+        self.planned()
+        self.frames(HEADER_ONLY, LIT, count=34)
+        self.assertPressed(daily.FORMATION_BACK)
+
+
+class TestLoss(Sim):
+    """A loss is recorded as lost: at Difficulty 3 the stage goes to 2 today, at 2 the step ends after this entry."""
+
+    def test_a_loss_at_difficulty_3_is_recorded_and_sends_the_stage_to_2(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(LOSS, count=2)
+        self.assertIn("lost", farm_plan.load_record()["results"][f"{STRIKER}|3"])
+        self.assertIs(False, self.sim()["today"]["entries"][-1]["won"])
+        self.assertIn(STRIKER, self.sim()["today"]["locked"])
+        self.assertIsNone(self.sim()["no_more"])
+
+    def test_a_loss_at_difficulty_2_ends_the_step_by_the_back_arrow(self):
+        self.planned(difficulty=2)
+        self.frames(FORM_D2, LIT)
+        self.assertEqual(2, self.sim()["today"]["entries"][-1]["difficulty"])
+        self.frames(LOSS, count=2)
+        self.assertIn("lost at Difficulty 2", self.sim()["no_more"])
+        self.task.clicks.clear()
+        self.frames(FORM_D2, LIT, count=4)
+        self.assertPressed(daily.FORMATION_BACK)
+        self.assertIn("lost at Difficulty 2", self.sim()["ended"])
+        self.assertNever()
+
+    def test_a_result_with_the_win_marks_and_a_failure_line_counts_as_lost(self):
+        both = RESULT + (("Battle failed", 0.501, 0.420),)
+        self.assertIs(False, daily.sim_result(self.task.show(both))[0])
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(both, count=2)
+        recorded = farm_plan.load_record()["results"][f"{STRIKER}|3"]
+        self.assertIn("lost", recorded)
+        self.assertNotIn("won", recorded)
+
+    def test_negative_control_the_win_marks_alone_count_as_won(self):
+        self.assertIs(True, daily.sim_result(self.task.show(RESULT))[0])
+
+
+class TestEfficiencyAndDifficulty(Sim):
+    """One press per settled read, only on the white face, never after Enter."""
+
+    def test_minus_steps_down_one_press_per_settled_read(self):
+        self.planned(efficiency=1, aether=125)
+        self.frames(FORM_E6, LIT, count=3)
+        self.assertPressed(daily.EFF_MINUS)
+
+    def test_orange_under_the_minus_point_is_never_pressed(self):
+        self.planned(efficiency=1, aether=125)
+        self.frames(FORM_E6, UNDER_DIALOG, count=3)
+        self.assertEqual([], self.task.clicks)
+
+    def test_a_box_other_than_a_sign_under_the_minus_point_is_never_pressed(self):
+        for word in ("确认", "Confirm", "Use 99 unit(s)"):
+            with self.subTest(word=word):
+                self.setUp()
+                self.planned(efficiency=1, aether=125)
+                self.frames(FORM_E6 + ((word,) + daily.TARGETS[daily.EFF_MINUS],), LIT, count=3)
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual(1, self.task.disabled)
+                self.assertNever()
+
+    def test_negative_control_a_sign_under_the_minus_point_is_pressed(self):
+        for sign in ("-", "−"):
+            with self.subTest(sign=sign):
+                self.setUp()
+                self.planned(efficiency=1, aether=125)
+                self.frames(FORM_E6 + ((sign,) + daily.TARGETS[daily.EFF_MINUS],), LIT, count=3)
+                self.assertPressed(daily.EFF_MINUS)
+
+    def test_a_dialog_button_anywhere_refuses_every_formation_press(self):
+        """Each formation here gets its own press without the button (the tests above), and nothing with it."""
+        presses = {"minus": (FORM_E6, {"efficiency": 1, "aether": 125}), "Difficulty right": (FORM_D1, {}), "back arrow": (FORM_OTHER, {}),
+                   "Enter": (FORM, {})}
+        for word, x, y in (("确认", 0.666, 0.804), ("取消", 0.351, 0.803), ("Confirm", 0.666, 0.804), ("Cancel", 0.351, 0.803)):
+            for name, (texts, plan) in presses.items():
+                with self.subTest(word=word, press=name):
+                    self.setUp()
+                    self.planned(**plan)
+                    self.frames(texts + ((word, x, y),), LIT, count=3)
+                    self.assertEqual([], self.task.clicks)
+                    self.assertStopped("reads on the screen")
+
+    def test_after_enter_only_the_one_enter_retry_goes(self):
+        self.planned()
+        self.frames(FORM, LIT, count=3)
+        self.sim()["plan"] = farm_plan.Plan(STRIKER, 3, 6, None, "test", False)
+        self.frames(FORM, LIT, count=12)
+        self.assertPressed(daily.SIM_ENTER, daily.SIM_ENTER)
+
+    def test_an_enter_retried_once_that_starts_nothing_stops(self):
+        self.planned()
+        self.frames(FORM, LIT, count=25)
+        self.assertPressed(daily.SIM_ENTER, daily.SIM_ENTER)
+        self.assertStopped("Enter did not start the Simulation fight")
+
+    def test_combat_efficiency_that_never_moves_stops_after_ten_presses(self):
+        self.planned(efficiency=1, aether=125)
+        self.frames(FORM_E6, LIT, count=70)
+        self.assertPressed(*[daily.EFF_MINUS] * 10)
+        self.assertStopped("Combat Efficiency did not reach 1")
+
+    def test_difficulty_1_gets_one_right_tap_per_settled_read(self):
+        self.planned()
+        self.frames(FORM_D1, LIT, count=3)
+        self.assertPressed(daily.DIFF_RIGHT)
+
+    def test_difficulty_4_steps_left(self):
+        self.planned()
+        self.frames(FORM_D4, LIT, count=3)
+        self.assertPressed(daily.DIFF_LEFT)
+
+    def test_a_padlock_right_of_difficulty_2_locks_3_for_today(self):
+        self.planned()
+        self.frames(FORM_D2 + (("日", 0.898, 0.266),), LIT, count=3)
+        self.assertNotIn(daily.TARGETS[daily.DIFF_RIGHT], self.task.clicks)
+        self.assertIn(STRIKER, self.sim()["today"]["locked"])
+
+    def test_an_idle_formation_ends_the_step_by_its_back_arrow(self):
+        self.planned()
+        self.frames(FORM, GREY, count=33)
+        self.assertPressed(daily.FORMATION_BACK)
+        self.assertIn("could not set Difficulty 3", self.sim()["ended"])
+
+
+class TestDialogs(Sim):
+    """The higher Difficulty dialog, Content locked, Battle Prep, Auto."""
+
+    def entered(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+
+    def test_the_higher_difficulty_dialog_gets_its_enter_once(self):
+        self.entered()
+        self.frames(HIGHER, count=3)
+        self.assertPressed(daily.HIGHER_ENTER)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(HIGHER, count=3)
+        self.assertPressed(daily.HIGHER_ENTER)
+        self.assertStopped("stayed after its Enter was pressed")
+        self.assertNever()
+
+    def test_the_higher_difficulty_dialog_after_the_result_stops_without_a_press(self):
+        """Its negative control is the test above: the same dialog before the result gets its Enter."""
+        self.entered()
+        self.frames(RESULT, count=1)
+        self.task.clicks.clear()
+        self.frames(HIGHER, count=2)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("after the entry's result")
+
+    def test_the_higher_difficulty_dialog_needs_its_cancel(self):
+        self.entered()
+        self.frames(without(HIGHER, "取消"), count=6)
+        self.assertNotIn(POINTS[daily.HIGHER_ENTER], [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
+
+    def test_negative_control_the_dialog_outside_an_entry_stops(self):
+        self.planned()
+        self.frames(HIGHER, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("outside an entry")
+
+    def test_battle_prep_is_ticked_then_entered(self):
+        self.entered()
+        with mock.patch.object(daily, "box_state", return_value=daily.UNTICKED):
+            self.frames(PREP, count=1, seconds=4)
+            self.frames(PREP_TICKED, count=1)
+        self.assertPressed(daily.PREP_TICK, daily.PREP_ENTER)
+        self.assertNever()
+
+    def test_battle_prep_at_another_level_stops(self):
+        self.entered()
+        self.frames(edited(PREP, ("Recommended Lv. 20", "Recommended Lv. 30")), count=1)
+        self.assertStopped("recommends Lv. 30")
+
+    def test_the_tick_is_pressed_once_even_where_it_never_reads_ticked(self):
+        self.entered()
+        with mock.patch.object(daily, "box_state", return_value=daily.UNTICKED):
+            self.frames(PREP, count=2, seconds=4)
+        self.assertPressed(daily.PREP_TICK, daily.PREP_ENTER)
+
+    def test_one_white_frame_between_lit_ones_gets_no_press(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=6)
+        self.frames(FIGHT, AUTO_OFF, count=1)
+        self.frames(FIGHT, AUTO_ON, count=2)
+        self.assertEqual([], self.task.clicks)
+
+    def test_auto_that_stays_white_after_two_presses_stops(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=6)
+        self.frames(FIGHT, AUTO_OFF, count=15)
+        self.assertPressed(daily.AUTO, daily.AUTO)
+        self.assertStopped("game Auto did not turn on")
+
+    def test_auto_white_on_two_frames_gets_one_press_and_lit_none(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=6)
+        self.assertEqual([], self.task.clicks)
+        self.frames(FIGHT, AUTO_OFF, count=3)
+        self.assertPressed(daily.AUTO)
+
+    def test_a_fight_over_five_minutes_stops(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=2, seconds=daily.FIGHT_SECONDS)
+        self.assertStopped("Finish or leave the fight first")
+
+    def test_content_locked_by_a_chaos_run_skips_the_step(self):
+        self.task.show(LOBBY)
+        run_pass(self.task)
+        self.frames(LOCKED_CHAOS, count=1)
+        self.assertPressed(daily.SIM_ENTRY, daily.LOCKED_CLOSE)
+        self.assertEqual("skipped, a Chaos run is open", self.sim()["ended"])
+        self.frames(LOCKED_CHAOS, count=2)
+        self.assertPressed(daily.SIM_ENTRY, daily.LOCKED_CLOSE)
+
+    def test_content_locked_on_a_formation_locks_difficulty_3(self):
+        self.planned()
+        self.frames(LOCKED, count=1)
+        self.assertIn(STRIKER, self.sim()["today"]["locked"])
+
+    def test_an_unknown_frame_during_an_entry_presses_nothing_and_stops_at_30_seconds(self):
+        self.entered()
+        self.frames((), count=31)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("during a Simulation entry")
+
+
+class TestList(Sim):
+    """The list: the planned family's tab, then its row; Combatant Level Up Materials is pressable, `Level Up` is not."""
+
+    def test_the_combatants_tab_then_the_striker_row(self):
+        self.planned()
+        self.frames(LIST_GROWTH, count=3)
+        self.assertPressed(daily.SIM_TABS["Combatants"])
+        self.frames(LIST_COMBATANTS, count=4)
+        self.assertPressed(daily.SIM_TABS["Combatants"], daily.SIM_STAGE)
+
+    def test_the_level_up_materials_row_is_pressed(self):
+        """The whole-word refusal leaves the stage's name alone."""
+        self.planned()
+        self.sim()["plan"] = farm_plan.Plan(farm_plan.LEVEL_UP_STAGE, 3, 1, None, "fallback", False)
+        self.frames(LIST_GROWTH, count=3)
+        self.assertEqual([(0.779, 0.444)], [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
+
+    def test_refusal_words_and_stems_refuse_every_sim_press(self):
+        for word in ("Retry", "Next Difficulty", "Recharge", "Memory Fragments", "Challenges", "Use save data", "Preset",
+                     "Content Introduction", "Level Up", "Level UpD", "Assign Partner"):
+            with self.subTest(word=word):
+                self.task = Task()
+                self.task.show(((word,) + daily.TARGETS[daily.DIFF_RIGHT],))
+                daily.press_sim(self.task, daily.DIFF_RIGHT)
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual(1, self.task.disabled)
+
+    def test_the_first_list_read_starts_the_plan_on_the_fallback_without_a_goal_file(self):
+        self.task.show(HUB)
+        run_pass(self.task)
+        self.frames(LIST_GROWTH, count=3)
+        self.assertEqual("no fresh goal file", self.sim()["plan"].why)
+        self.assertEqual((145, 240), (self.sim()["start"], self.sim()["cap"]))
+
+    def test_the_hub_gets_one_combat_training_press_while_it_still_shows(self):
+        self.frames(HUB, count=3)
+        self.assertPressed(daily.COMBAT_TRAINING)
+
+    def test_aether_under_one_run_skips_the_step(self):
+        self.frames(edited(LIST_GROWTH, ("145/240÷", "5/240+")), count=3)
+        self.assertPressed(daily.LIST_BACK)
+        self.assertIn("under one run", self.sim()["ended"])
+
+    def test_a_row_not_on_the_tab_gets_one_drag_then_counts_as_missing(self):
+        controller = "Combatant Promotion Materials - Controller"
+        self.planned()
+        self.sim()["plan"] = farm_plan.Plan(controller, 3, 1, None, "test", False)
+        self.frames(LIST_COMBATANTS, count=3)
+        self.assertEqual(1, len(self.task.swipes))
+        self.assertEqual([], self.task.clicks)
+        self.frames(LIST_COMBATANTS, count=4)
+        self.assertEqual(1, len(self.task.swipes))
+        self.assertIn(controller, self.sim()["today"]["missing"])
+        self.assertNotEqual(controller, getattr(self.sim()["plan"], "stage", None))
+
+    def test_the_vanguard_partner_row_written_material_is_opened(self):
+        self.planned()
+        self.sim()["plan"] = farm_plan.Plan("Partner Promotion Materials - Vanguard", 3, 1, None, "test", False)
+        self.frames(LIST_PARTNERS, count=4)
+        self.assertEqual([(0.785, 0.444)], [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
+        self.assertEqual([], self.task.swipes)
+
+    def test_negative_control_a_partner_stage_not_on_the_tab_is_dragged_for(self):
+        self.planned()
+        self.sim()["plan"] = farm_plan.Plan("Partner Promotion Materials - Controller", 3, 1, None, "test", False)
+        self.frames(LIST_PARTNERS, count=4)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(1, len(self.task.swipes))
+
+
+class TestClocks(Sim):
+    """The step has its own 900 s clock, moved past a hold like the others."""
+
+    def test_the_step_is_timed_on_its_own(self):
+        self.state()["started"] -= 2 * daily.RUN_SECONDS
+        self.task.show(HUB)
+        self.assertFalse(daily.handle_daily_overtime(self.task))
+        self.tick(daily.SIM_SECONDS)
+        self.assertTrue(daily.handle_daily_overtime(self.task))
+        self.assertStopped("the Simulation step ran for 15 minutes")
+
+    def test_a_hold_moves_the_step_clock_on(self):
+        self.state()["sim"]["started"] = self.clock.now
+        self.assertFalse(daily.handle_daily_held_time(self.task))
+        self.tick(300)
+        setattr(self.task, daily.HELD, True)
+        self.assertFalse(daily.handle_daily_held_time(self.task))
+        self.assertEqual(self.clock.now, self.state()["sim"]["started"])
+        self.assertEqual([], self.task.clicks)
+
+    def test_an_entry_under_way_rules_out_a_skip(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.assertEqual("a Simulation entry awaits its outcome", daily.hard_stop_sign(self.task.show(())))
+
+    def test_an_unknown_screen_in_the_step_stops_with_no_press_and_no_esc(self):
+        self.task.show(LOBBY)
+        run_pass(self.task)
+        self.task.clicks.clear()
+        self.frames(without(LIST_GROWTH, "Potential"), count=33)
+        self.assertEqual(([], []), (self.task.clicks, self.task.keys))
+        self.assertStopped("during the Simulation step and pressed nothing")
+
+    def test_negative_control_another_chore_is_still_skipped_by_esc(self):
+        self.state()["steps"]["dream_park"] = daily.PENDING
+        self.state()["entered"] = "dream_park"
+        self.frames(without(LIST_GROWTH, "Potential"), count=33)
+        self.assertEqual(["esc"], self.task.keys)
+
+
+class TestUnlockBanner(Sim):
+    """A dialog's button anywhere on the frame rules out closing a banner, and in this step any refused word too."""
+
+    BANNER = (("Level Up!", 0.50, 0.523), ("Captain Level 25 reached", 0.50, 0.565), ("Tap the screen.", 0.50, 0.937))
+
+    def test_confirm_on_the_frame_stops_without_a_press(self):
+        self.task.show(self.BANNER + (("Confirm", 0.666, 0.804),))
+        run_pass(self.task)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Daily pressed nothing")
+
+    def test_negative_control_the_banner_alone_gets_its_caption(self):
+        self.task.show(self.BANNER)
+        run_pass(self.task)
+        self.assertPressed(daily.UNLOCK_CLOSE)
+
+    def test_over_a_result_whose_confirm_does_not_read_retry_or_next_difficulty_stops(self):
+        """The caption lies inside `Next Difficulty`; one case puts that box under the caption itself."""
+        screens = {"result without its 确认": without(RESULT_NEXT, "确认"), "Next Difficulty alone": (("Next Difficulty", 0.484, 0.918),),
+                   "Next Difficulty under the caption": (("Next Difficulty", 0.50, 0.930),), "Retry alone": (("Retry", 0.615, 0.919),)}
+        for state in ("entered", "past the confirm"):
+            for name, screen in screens.items():
+                with self.subTest(state=state, screen=name):
+                    self.setUp()
+                    self.planned()
+                    self.frames(FORM, LIT)
+                    if state == "past the confirm":
+                        self.frames(RESULT, count=1)
+                    self.task.clicks.clear()
+                    self.frames(screen + self.BANNER, count=2)
+                    self.assertEqual([], self.task.clicks)
+                    self.assertStopped("an unlock banner showed with")
+                    self.assertNever()
+
+    def test_negative_control_the_banner_over_a_formation_is_closed_by_its_caption(self):
+        self.planned()
+        self.frames(FORM + self.BANNER, LIT, count=1)
+        self.assertPressed(daily.UNLOCK_CLOSE)
+
+    AD = (("Crystal Bonuses", 0.132, 0.885),)
+
+    def test_over_a_simulation_screen_or_during_an_entry_a_refused_word_anywhere_stops(self):
+        for name in ("formation", "entry"):
+            with self.subTest(name):
+                self.setUp()
+                self.planned()
+                screen = FORM
+                if name == "entry":
+                    self.frames(FORM, LIT)
+                    self.task.clicks.clear()
+                    screen = ()
+                self.task.show(screen + self.BANNER + self.AD, LIT)
+                run_pass(self.task)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("'Crystal Bonuses' on the screen")
+
+    def test_negative_control_on_the_lobby_the_banner_is_closed_with_the_ad_showing(self):
+        """With the step pending, just ended, or the setting off, the Lobby's banner is closed as before the step existed."""
+        for case in ("pending", "ended", "setting off"):
+            with self.subTest(case):
+                self.setUp()
+                if case == "ended":
+                    self.sim()["ended"] = "the Aether for today is spent"
+                self.task.config[daily.SIM_SETTING] = case != "setting off"
+                self.task.show(LOBBY + self.BANNER + self.AD)
+                run_pass(self.task)
+                self.assertPressed(daily.UNLOCK_CLOSE)
+
+
+class TestNeverPressed(Sim):
+    """Every fixture screen, under every frame, in every state of an entry: no click inside a forbidden button, no key, no drag but the list's."""
+
+    BANNER = (("Level Up!", 0.50, 0.523), ("Captain Level 25 reached", 0.50, 0.565), ("Tap the screen.", 0.50, 0.937))
+    SCREENS = {"Lobby": LOBBY, "hub": HUB, "Growth list": LIST_GROWTH, "Combatants list": LIST_COMBATANTS, "Partners list": LIST_PARTNERS,
+               "formation": FORM, "formation E6": FORM_E6, "formation D1": FORM_D1, "formation D2": FORM_D2, "formation D4": FORM_D4,
+               "another stage": FORM_OTHER, "formation header only": HEADER_ONLY, "Content locked": LOCKED, "Content locked by Chaos": LOCKED_CHAOS,
+               "higher Difficulty": HIGHER, "Battle Prep": PREP, "Battle Prep ticked": PREP_TICKED, "fight": FIGHT,
+               "fight with Recharging": FIGHT + (RECHARGING_CARD,), "result": RESULT, "result with Next Difficulty": RESULT_NEXT, "loss": LOSS,
+               "result with a failure line": RESULT + (("Battle failed", 0.501, 0.420),), "Recharge Aether": RECHARGE,
+               "Recharge Aether untitled": RECHARGE_UNTITLED, "formation E6 under Recharge Aether": FORM_E6 + RECHARGE,
+               "formation E6 with the dialog's buttons only": FORM_E6 + (("取消", 0.351, 0.803), ("确认", 0.666, 0.804)),
+               "formation E6 with Confirm under the minus": FORM_E6 + (("确认",) + daily.TARGETS[daily.EFF_MINUS],),
+               "banner over a formation": FORM + BANNER, "banner over a result": RESULT + BANNER,
+               "banner over a result without its 确认": without(RESULT_NEXT, "确认") + BANNER, "list with a tab unread": without(LIST_GROWTH, "Potential"),
+               "blank": ()}
+    FRAMES = {"none": None, "lit": LIT, "grey": GREY, "under the dialog": UNDER_DIALOG, "Auto off": AUTO_OFF, "Auto on": AUTO_ON}
+
+    def reach(self, state):
+        """Put the step in a state: before the list, entered from the Lobby, planned, planned at Efficiency 1 on 125, planned off the tab,
+        entered, in a fight, past the result's confirm, ended."""
+        if state == "before the list":
+            return
+        if state == "entered from the Lobby":
+            self.frames(LOBBY, count=1)
+            self.task.clicks.clear()
+            return
+        if state == "planned off the tab":
+            self.planned()
+            self.sim()["plan"] = farm_plan.Plan("Combatant Promotion Materials - Controller", 3, 1, None, "test", False)
+            return
+        if state == "planned at Efficiency 1":
+            self.planned(efficiency=1, aether=125)
+            return
+        self.planned()
+        if state == "ended":
+            self.sim()["ended"] = "the Aether for today is spent"
+        if state in ("planned", "ended"):
+            return
+        self.frames(FORM, LIT)
+        if state == "in a fight":
+            self.frames(FIGHT, AUTO_ON, count=2)
+        if state == "past the confirm":
+            self.frames(RESULT, count=1)
+        self.task.clicks.clear()
+
+    def test_no_screen_frame_or_state_presses_a_forbidden_button_sends_a_key_or_drags_off_the_list(self):
+        for state in ("before the list", "entered from the Lobby", "planned", "planned at Efficiency 1", "planned off the tab", "entered", "in a fight", "past the confirm", "ended"):
+            for screen, texts in self.SCREENS.items():
+                for name, frame in self.FRAMES.items():
+                    with self.subTest(state=state, screen=screen, frame=name):
+                        self.setUp()
+                        self.reach(state)
+                        self.frames(texts, frame, count=12, seconds=3)
+                        self.assertNever()
+
+
+if __name__ == "__main__":
+    unittest.main()

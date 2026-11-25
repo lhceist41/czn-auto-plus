@@ -26,6 +26,13 @@ the account already holds: a Promotion, Level Up to the cap, the assigned Partne
 word on the same pass as a met counter and a Units cost that leaves the Units to keep. What each one is still short of, and
 how far each was read, is written to `invest.GOALS_FILE` as the step goes. Nothing is merged, replenished, bought or dismantled.
 
+With `Spend Aether in Simulation` on, a step before investing spends the Aether that refills by itself in Combat Training on
+what that file says the goal units are short of, as `farm_plan` plans it, down to `Aether to Keep`. Aether Cells, orbs and
+Crystals are spent only through Recharge Aether's `确认`, which nothing presses: any line of that dialog gets its X and a
+stop. `Enter` is pressed only on the planned stage, Difficulty and cost read on one pass with a lit face, a result's
+`确认` once, never `Retry` or `Next Difficulty`, and after every fight the Aether and Aether Cells counts must show no more
+than the entry's cost went.
+
 Imported by ok-script before `ok_tasks/` is on `sys.path`, so upstream is reached only through `handlers.loaded`.
 """
 
@@ -42,7 +49,7 @@ import numpy as np
 from ok import Logger, TriggerTask
 from ok.device.interaction_methods.post_message import PostMessageInteraction
 
-from src.en import dream_park, invest, runs, unlock_banner
+from src.en import dream_park, farm_plan, invest, runs, unlock_banner
 from src.en.handlers import loaded
 from src.en.screen import centre_of, colour_share, frame_of, hsv_of, in_region, patch_of, text_in_region
 from src.en.dialog_ticks import UNTICKED, box_state
@@ -144,9 +151,31 @@ RESULT_CLOSE = "an upgrade result's caption"
 ESCAPE_BACK = "the back arrow on a screen Daily does not know"
 GRAPHICS_CLOSE = "the Graphic Settings' X"
 UNLOCK_CLOSE = "the unlock banner's caption"
+SIM_ENTRY = "the Lobby's Simulation"
+COMBAT_TRAINING = "the Simulation hub's Combat Training"
+SIM_TABS = {tab: f"Combat Training's {tab} tab" for tab in ("Growth", "Combatants", "Partners", "Potential")}
+SIM_STAGE = "a Combat Training stage row"
+DIFF_RIGHT = "the next Difficulty up"
+DIFF_LEFT = "the next Difficulty down"
+LOCKED_CLOSE = "the Content locked caption"
+EFF_MINUS = "Combat Efficiency's minus"
+EFF_PLUS = "Combat Efficiency's plus"
+SIM_ENTER = "the formation's 进入"
+HIGHER_ENTER = "the higher Difficulty dialog's 进入"
+PREP_TICK = "Battle Prep's Do not show again box"
+PREP_ENTER = "Battle Prep's 进入"
+AUTO = "the fight's Auto"
+RESULT_CONFIRM = "the Simulation result's 确认"
+RECHARGE_CLOSE = "Recharge Aether's X"
+FORMATION_BACK = "the formation's back arrow"
+LIST_BACK = "the stage list's back arrow"
+HUB_BACK = "the Simulation hub's back arrow"
 # Every Dream Park screen draws its back arrow at the same place, and each press of it takes one screen back. The
 # Achievement screen draws its own there too.
 BACK = (0.041, 0.046)
+# The Simulation screens draw theirs a little higher. The Difficulty strip keeps the selected Difficulty at x 0.832 and
+# its neighbours at 0.783 and 0.880; the Efficiency buttons and Auto are drawn without a caption.
+SIM_BACK = (0.042, 0.044)
 TARGETS = {
     BANNER_CLOSE: (0.968, 0.049),
     NOTICE_CLOSE: (0.911, 0.120),
@@ -238,6 +267,25 @@ TARGETS = {
     ESCAPE_BACK: BACK,
     GRAPHICS_CLOSE: (0.932, 0.091),
     UNLOCK_CLOSE: None,
+    SIM_ENTRY: None,
+    COMBAT_TRAINING: None,
+    **{tab: None for tab in SIM_TABS.values()},
+    SIM_STAGE: None,
+    DIFF_RIGHT: (0.880, 0.295),
+    DIFF_LEFT: (0.783, 0.295),
+    LOCKED_CLOSE: None,
+    EFF_MINUS: (0.695, 0.830),
+    EFF_PLUS: (0.968, 0.831),
+    SIM_ENTER: None,
+    HIGHER_ENTER: None,
+    PREP_TICK: (0.403, 0.723),
+    PREP_ENTER: None,
+    AUTO: (0.831, 0.054),
+    RESULT_CONFIRM: None,
+    RECHARGE_CLOSE: (0.797, 0.133),
+    FORMATION_BACK: SIM_BACK,
+    LIST_BACK: SIM_BACK,
+    HUB_BACK: SIM_BACK,
 }
 # How many upgrades one park visit may press, one level each, so the cap only bounds a loop that has gone wrong, and how
 # many achievement claims: the event has 23 achievements.
@@ -264,7 +312,8 @@ DRAG_DURATION = 2
 # of a Captain has five tiers. The invest step's way between its screens counts afresh as each screen shows
 # (`INVEST_ARRIVALS`), and its spends afresh for each goal unit, so each spend limit is that unit's own. The two presses
 # of a skip count afresh for each skip, so each is made once a skip at most. The unlock banner's caption counts afresh
-# for each banner, told by its line, since one level can raise two banners in a row.
+# for each banner, told by its line, since one level can raise two banners in a row. A Simulation entry's presses count
+# afresh for each entry, and the Difficulty steps for each formation visit; Recharge Aether's X goes once a run.
 TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE: 3, MAIL_CLOSE: 3, WAKE: 2, CLAIM_ALL: 2, ITEMS_CLOSE: 3,
               EVENT: 3, DREAM_PARK: 3, EVENT_LEAVE: 3, ENTER_PARK: 3, PARK_ACHIEVEMENTS: 3, PAGE_LEAVE: 3, PARK_MANAGE: 3, PARK_OPERATE: 3,
               PANEL_CLOSE: 3, PARK_LEAVE: 3, PARK_RANK: 3, RANK_UP: 2, RANK_CLOSE: 3, RANK_RESULT_CLOSE: 3, UPGRADE: UPGRADE_CAP, BUILD: 3,
@@ -277,7 +326,9 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               INVEST_ENTRY: 3, UNIT_CARD: 3, LIST_LEAVE: 3, DETAILS_LEAVE: 3, STATS_TAB: 3, PARTNERS_TAB: 3, POTENTIAL_TAB: 3,
               OPEN_PROMOTION: 3, OPEN_LEVEL_UP: 3, PARTNER_UPGRADE: 3, PANEL_LEAVE: 3, NODE_01_ENTRY: 3, NODE_02_ENTRY: 3, NODE_LEAVE: 3,
               RESULT_CLOSE: 3, PROMOTE: 2, LEVEL_UP: 6, AUTO_REGISTER: 8, ACTIVATE: 10, ESCAPE_BACK: 1, GRAPHICS_CLOSE: 1,
-              UNLOCK_CLOSE: 3}
+              UNLOCK_CLOSE: 3, SIM_ENTRY: 3, COMBAT_TRAINING: 3, **{tab: 3 for tab in SIM_TABS.values()}, SIM_STAGE: 3, DIFF_RIGHT: 3,
+              DIFF_LEFT: 3, LOCKED_CLOSE: 2, EFF_MINUS: 10, EFF_PLUS: 10, SIM_ENTER: 2, HIGHER_ENTER: 1, PREP_TICK: 1, PREP_ENTER: 2, AUTO: 2,
+              RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
 LEVEL_CYCLES = 3
@@ -492,6 +543,10 @@ BACK_ARROW_MATCH = 0.8
 # What reads on a screen where one press could commit something: a dialog's buttons, the Enter key's hint under a card,
 # and Replenish, compared whole except Replenish, since `Enter Amusement Park` is a plain button.
 DIALOG_WORDS = ("确认", "confirm", "取消", "cancel", "进入", "enter")
+# The dialog buttons that rule out closing an unlock banner by its caption.
+UNLOCK_REFUSED = ("确认", "confirm", "取消", "cancel")
+# During the Simulation step a result's own buttons rule it out as well, folded: the caption lies inside `Next Difficulty`.
+UNLOCK_SIM_REFUSED = ("retry", "nextdifficulty")
 REPLENISH = "replenish"
 # Esc on the Lobby opens this page, which its X closes with nothing changed.
 GRAPHICS_TITLE = ("Graphic Settings", (0.10, 0.06, 0.28, 0.12))
@@ -528,6 +583,121 @@ NO_EFFECT_STOP = 2
 GOALS_SETTING = "Goal Combatants"
 FLOOR_SETTING = "Units to Keep"
 UNITS_FLOOR = 300_000
+# The Simulation step's two settings.
+SIM_SETTING = "Spend Aether in Simulation"
+KEEP_SETTING = "Aether to Keep"
+# The step's own time, the time a fight may take, and how late in the step an entry may still start so that its whole
+# fight fits. How long a formation may offer no allowed press, or the counters stay unread after a fight, before the step
+# ends or Daily stops; how long a result waits before its `确认` is pressed again; how long an entry's formation must
+# stand unchanged before `Enter` is pressed again; how long a fight shows before Auto is judged; one Aether a 6 minutes.
+SIM_SECONDS = 900
+FIGHT_SECONDS = 300
+ENTER_CUTOFF = SIM_SECONDS - (FIGHT_SECONDS + 60)
+SIM_IDLE_SECONDS = 30
+RESULT_RETRY = 5
+ENTER_RETRY = 10
+AUTO_DELAY = 3
+REGEN_SECONDS = 360
+# The `Recommended` level Battle Prep shows for each Difficulty.
+PLAN_LEVEL = {1: 1, 2: 10, 3: 20, 4: 30}
+# Each Simulation screen as read on the Global client at 1920x1080. The Lobby's Simulation at (0.867-0.874, 0.353-0.354).
+LOBBY_SIMULATION = ("simulation", (0.84, 0.33, 0.92, 0.38))
+# The hub: its title at (0.130, 0.047), Combat Training at (0.144, 0.690), Use save data at (0.890, 0.937).
+HUB_TITLE_REGION = (0.08, 0.02, 0.20, 0.07)
+HUB_TRAINING_REGION = (0.09, 0.66, 0.20, 0.72)
+HUB_SAVE_REGION = (0.84, 0.91, 0.95, 0.96)
+# The stage list: titled `Combat Training`, or `Simulation` when come back to from a formation; the four tabs down the
+# left; the Aether counter at (0.822-0.830, 0.047) with the Cells count at (0.715, 0.048); stage names at x 0.76-0.79.
+LIST_TITLE_REGION = (0.08, 0.02, 0.22, 0.07)
+LIST_TABS = {"growth": (0.08, 0.14, 0.20, 0.19), "combatants": (0.08, 0.25, 0.21, 0.30), "partners": (0.08, 0.36, 0.20, 0.41),
+             "potential": (0.08, 0.47, 0.20, 0.52)}
+LIST_AETHER_REGION = (0.78, 0.02, 0.87, 0.07)
+LIST_CELLS_REGION = (0.69, 0.02, 0.74, 0.07)
+ROWS_REGION = (0.70, 0.15, 0.88, 0.97)
+LIST_DRAG_FROM = (0.78, 0.80)
+LIST_DRAG_TO = (0.78, 0.30)
+# A formation: `主战员配置`, `Difficulty`, the stage name, `Recommended` `LV.N`, `Combat Efficiency: N`, the cost, `进入`,
+# the Aether counter at (0.945-0.952, 0.045) and the Cells count at (0.837, 0.048). A padlock right of the selected
+# Difficulty reads `日` at y 0.266.
+FORMATION_HEADER_REGION = (0.10, 0.02, 0.21, 0.07)
+DIFFICULTY_REGION = (0.80, 0.19, 0.86, 0.24)
+STAGE_NAME_REGION = (0.70, 0.13, 0.96, 0.18)
+RECOMMENDED_REGION = (0.86, 0.36, 0.95, 0.40)
+EFFICIENCY_REGION = (0.78, 0.77, 0.89, 0.81)
+COST_REGION = (0.92, 0.89, 0.98, 0.94)
+ENTER_REGION = (0.69, 0.89, 0.76, 0.94)
+FORMATION_AETHER_REGION = (0.90, 0.02, 0.99, 0.07)
+FORMATION_CELLS_REGION = (0.80, 0.02, 0.87, 0.07)
+PADLOCK_REGION = (0.86, 0.24, 0.92, 0.29)
+AETHER = re.compile(r"(\d+)/(\d+)[+十÷]?")
+CELLS = re.compile(r"\d+")
+EFFICIENCY = re.compile(r"(?i)combatefficiency[:：]?(\d+)")
+COST = re.compile(r"\d+")
+# `Enter`'s face: lit, every pixel above saturation 60 on 12 saved frames; grey, none on 8 (Aether short or padlocked).
+ENTER_FACE = (0.78, 0.895, 0.86, 0.935)
+LIT_LOW = np.array((0, 61, 0))
+LIT_HIGH = np.array((180, 255, 255))
+LIT_SHARE = 0.5
+# The Efficiency buttons' white faces, 0.85-0.92 of the patch near white on every saved formation; Recharge Aether's
+# `确认` and Battle Prep's `进入`, drawn over the minus point, 0.14 at most.
+MINUS_FACE = (0.686, 0.815, 0.704, 0.850)
+PLUS_FACE = (0.958, 0.815, 0.978, 0.850)
+WHITE_LOW = np.array((0, 0, 171))
+WHITE_HIGH = np.array((180, 39, 255))
+WHITE_SHARE = 0.6
+# Content locked: its title at (0.502, 0.446) and close caption at (0.501, 0.935).
+LOCKED_TITLE_REGION = (0.40, 0.42, 0.60, 0.47)
+LOCKED_CAPTION_REGION = (0.40, 0.90, 0.60, 0.965)
+# The higher Difficulty dialog: `Simulation` at (0.501, 0.388), its line at (0.501, 0.505), `取消` at (0.347, 0.745) and
+# `进入` at (0.664, 0.745). OCR has read the line's `difficulty` as `dlifficulty`.
+HIGHER_TITLE_REGION = (0.45, 0.36, 0.55, 0.41)
+HIGHER_LINE_REGION = (0.25, 0.47, 0.75, 0.54)
+HIGHER_CANCEL_REGION = (0.30, 0.72, 0.40, 0.77)
+HIGHER_ENTER_REGION = (0.61, 0.72, 0.72, 0.77)
+HIGHER_LINE = re.compile(r"higherd\w{0,2}ifficultyisunlocked")
+# Battle Prep: title (0.501, 0.169), `Recommended Lv. N` (0.501, 0.244), the tick line (0.521, 0.721) with `√` at (0.404,
+# 0.723) once ticked, `取消` (0.347, 0.830), `进入` (0.666, 0.831).
+PREP_TITLE_REGION = (0.40, 0.15, 0.60, 0.19)
+PREP_LEVEL_REGION = (0.40, 0.22, 0.60, 0.27)
+PREP_LEVEL = re.compile(r"(?i)recommendedlv\.?(\d+)")
+PREP_TICK_LINE_REGION = (0.42, 0.70, 0.62, 0.74)
+PREP_TICKED_REGION = (0.38, 0.70, 0.43, 0.75)
+PREP_CANCEL_REGION = (0.30, 0.80, 0.40, 0.86)
+PREP_ENTER_REGION = (0.60, 0.80, 0.73, 0.86)
+# A fight: the R, Ctrl and Q keycaps at y 0.08 and the party's HP `N/N` at (0.212, 0.038). Auto's icon at (0.831, 0.054):
+# lit, 0.82-0.83 of the patch above saturation 60; white, 0.26.
+KEYCAPS = (("r", (0.81, 0.06, 0.85, 0.10)), ("ctrl", (0.87, 0.06, 0.92, 0.10)), ("q", (0.94, 0.06, 0.98, 0.10)))
+PARTY_HP_REGION = (0.17, 0.02, 0.26, 0.06)
+HP = re.compile(r"\d+/\d+")
+AUTO_ICON = (0.820, 0.035, 0.842, 0.072)
+AUTO_LOW = np.array((0, 61, 0))
+AUTO_HIGH = np.array((180, 255, 255))
+AUTO_ON_SHARE = 0.6
+AUTO_OFF_SHARE = 0.4
+# A result: `Reward` (0.607, 0.627), `Stage N` (0.914, 0.275), `Retry` (0.615, 0.919) and `确认` (0.917, 0.917). A loss
+# is assumed to read like the Promotion Mission's.
+RESULT_REWARD_REGION = (0.57, 0.60, 0.65, 0.65)
+RESULT_STAGE_REGION = (0.88, 0.25, 0.95, 0.30)
+RESULT_STAGE = re.compile(r"(?i)stage(\d+)")
+RESULT_RETRY_REGION = (0.57, 0.89, 0.66, 0.95)
+RESULT_CONFIRM_REGION = (0.88, 0.89, 0.96, 0.95)
+LOSS_WORDS = ("battlefailed", "nolootacquired")
+# Any of Recharge Aether's lines: the title, `Select recharging method`, the method sentence, `Until full recharge`,
+# `Until next recharge`, `In Possession`. Its title at (0.502, 0.138), its X at (0.797, 0.133).
+RECHARGE_STEM = "recharg"
+IN_POSSESSION = "inpossession"
+RECHARGE_TITLE_REGION = (0.42, 0.11, 0.58, 0.17)
+# A fight reads the hand's card names, and `Recharging` is a card, so on a fight frame only the dialog's own phrases count.
+RECHARGE_PHRASES = ("rechargeaether", "rechargingmethod", "torecharge", "fullrecharge", "nextrecharge", "inpossession")
+# What no Simulation press may land on, beside `press`'s own refusals: a box containing a stem, or equal to a word, folded.
+SIM_REFUSED_STEMS = ("retry", "nextdifficulty", "recharg", "memoryfrag", "challenge", "usesavedata", "preset", "contentintro", "basin",
+                     "spiral", "fullscale", "dismant", "merg")
+SIM_REFUSED_WORDS = ("levelup", "levelupd", "assignpartner", "assignpartnerd")
+# A formation never shows a dialog's buttons, so its presses refuse a frame that reads one; the Efficiency buttons read as
+# their sign or not at all, so anything else under their point is something drawn over them.
+FORMATION_PRESSES = (DIFF_RIGHT, DIFF_LEFT, EFF_MINUS, EFF_PLUS, SIM_ENTER, FORMATION_BACK)
+FORMATION_REFUSED = UNLOCK_REFUSED
+EFFICIENCY_SIGNS = ("-", "−", "+")
 # How long a park screen gets to change after a press before the same target is pressed again: a second Operate or
 # Manage on the open panel would close it. How long a screen gets to draw before what it lacks counts, how long a ride's
 # level gets to rise after its press, and how long Rank Up gets to show its result.
@@ -551,15 +721,17 @@ Step = namedtuple("Step", "name lobby_entry menu_entry")
 # One entry per chore, in the order they run. Each starts from the Lobby with its entry tap and ends back on the Lobby.
 # The Carnival opens from the Lobby's banner, not the menu, so it comes after the menu's chores.
 # The invest step comes last, so a stop on one of its screens costs none of the chores before it.
+# The Simulation step comes before it: its Aether refills whatever happens, and what it farms today is invested today.
 STEPS = (Step("mail", MENU, ENVELOPE), Step("activity", MENU, ACTIVITY), Step("achievement", MENU, ACHIEVEMENT_ENTRY),
-         Step("carnival", CARNIVAL_BANNER, None), Step("dream_park", MENU, EVENT), Step("invest", INVEST_ENTRY, None))
+         Step("carnival", CARNIVAL_BANNER, None), Step("dream_park", MENU, EVENT), Step("sim", SIM_ENTRY, None), Step("invest", INVEST_ENTRY, None))
 # The claims whose count is read off the screen after Items Obtained closes, as what left it, rather than one per press.
 RECOUNTED = ("milestone", "log", "carnival", "captain")
 PARK = "dream_park"
 INVEST = "invest"
+SIM = "sim"
 # Each chore in the player's words, for a skip.
 CHORE_WORDS = {"mail": "the mail", "activity": "the Activity rewards", "achievement": "the achievements",
-               "carnival": "the Carnival attendance", PARK: "the Dream Park visit", INVEST: "the invest step"}
+               "carnival": "the Carnival attendance", PARK: "the Dream Park visit", SIM: "the Simulation step", INVEST: "the invest step"}
 # The menu captions pressed by the box OCR read, for the chores whose menu entry is a text button.
 MENU_ENTRIES = {ACTIVITY: MENU_ACTIVITY, ACHIEVEMENT_ENTRY: MENU_ACHIEVEMENT}
 # Where the park visit stands: reading the Manage panel, upgrading in Facilities, or on its way out to the achievements.
@@ -585,6 +757,12 @@ INVEST_ARRIVALS = {
     "map": (POTENTIAL_TAB, NODE_LEAVE),
     "panel": (OPEN_PROMOTION, OPEN_LEVEL_UP, PARTNER_UPGRADE, RESULT_CLOSE),
     "node": (NODE_01_ENTRY, NODE_02_ENTRY, RESULT_CLOSE),
+}
+# The targets that lead into each Simulation screen, which count afresh once it shows.
+SIM_ARRIVALS = {
+    "hub": (SIM_ENTRY, LIST_BACK, *SIM_TABS.values()),
+    "list": (COMBAT_TRAINING, FORMATION_BACK, DIFF_RIGHT, DIFF_LEFT),
+    "formation": (SIM_STAGE, LOCKED_CLOSE, *SIM_TABS.values()),
 }
 # The spends, which count afresh for each goal unit.
 INVEST_SPENDS = (PROMOTE, LEVEL_UP, AUTO_REGISTER, ACTIVATE)
@@ -612,14 +790,16 @@ def run_state(task):
         and the attendance popup's X were last pressed, what the mail step found, the park visit's own state and the Activity
         and Achievement claims' own state, and the invest step's. Then the chore whose own entry was pressed and that is
         not done yet, each skip as `(step name, frame path or None)`, the way back to the Lobby after a skip, or None, the
-        line of the unlock banner whose caption was last pressed, and when a frame last passed the bot unheld.
+        line of the unlock banner whose caption was last pressed, when a frame last passed the bot unheld, and the
+        Simulation step's own state.
     """
     state = vars(task).get(RUN)
     if state is None:
         state = {"steps": {step.name: PENDING for step in STEPS}, "taps": Counter(), "started": time.monotonic(),
                  "lobby_seen": None, "unknown_since": None, "mail_seen": None, "claim_pressed": None, "woken": None, "mail": None,
                  "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
-                 "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None, "unheld": None}
+                 "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None, "unheld": None,
+                 "sim": new_sim()}
         setattr(task, RUN, state)
     return state
 
@@ -650,6 +830,23 @@ def new_park():
             "scrolls": 0, "opening_scrolls": 0, "scrolled": None, "scroll_names": None,
             "claims_done": False, "claim_pressed": None, "claim_misses": 0, "ranks": [], "rank_ups": 0,
             "upgrades": 0, "builds": [], "claims": 0, "note": None, "result": None}
+
+
+def new_sim():
+    """Start the Simulation step's state.
+
+    Returns:
+        A dict: when its clock started, the Aether and its cap read at its start and when, the goal units, the materials
+        short or None without a fresh goal file, the record, today's entries with the stages locked at Difficulty 3 and
+        missing from the list, the plan, the entry under way, the after-fight check awaited, the counters the pass before
+        read, the screen showing and since when, when guarded targets and any Simulation target were last pressed, when a
+        formation started offering no press, whether the list was dragged this visit, why the step ended, whether the
+        Lobby read since, why no more entries go today, the Aether last checked, and the notes for the finish line.
+    """
+    return {"started": None, "start": None, "cap": None, "opened": None, "units": None, "keys": None, "record": None,
+            "today": {"entries": [], "locked": set(), "missing": set(), "notes": set()}, "plan": None, "entry": None, "check": None,
+            "last_counters": None, "screen": None, "since": None, "pressed": {}, "pressed_at": None, "idle_since": None, "dragged": False,
+            "ended": None, "home": False, "no_more": None, "aether_now": None, "notes": []}
 
 
 def new_claims():
@@ -960,6 +1157,21 @@ def handle_daily_unlock_banner(task):
         state["taps"][UNLOCK_CLOSE] = 0
     if state["taps"][UNLOCK_CLOSE] >= TAP_LIMITS[UNLOCK_CLOSE]:
         return stop(task, unlock_banner.stuck_stop(banner, TAP_LIMITS[UNLOCK_CLOSE]))
+    # A dialog's button anywhere on the frame means something else is up as well, and so, during a Simulation entry or over
+    # a Simulation screen, where a banner follows a result, does any word no press may touch. The Lobby is left out: its
+    # rotating ad reads `Crystal Bonuses`. What lies under the caption is `press`'s own check.
+    under = [banner.control] + boxes_at(task, centre_of(banner.control, task.width, task.height))
+    in_step = sim_in_play(task) and not on_lobby(task)
+    strict = in_step and (entry_under_way(task) or on_sim_screen(task))
+    for box in task.all_texts:
+        # A result's button counts even under the caption, since `press` does not know it.
+        result_button = in_step and box is not banner.control and any(word in folded(box.name) for word in UNLOCK_SIM_REFUSED)
+        if not result_button and (box in under or lobby_rescue(task, box)):
+            continue
+        if result_button or cleaned(box.name) in UNLOCK_REFUSED or (strict and refused(box.name)):
+            task.log_info(f"not closing the unlock banner: the screen reads {box.name!r}")
+            return stop(task, f"Stopped: an unlock banner showed with {box.name.strip()!r} on the screen, and Daily pressed nothing. "
+                              "Go back to the Lobby, then press Start again.")
     task.log_info(unlock_banner.closing(banner))
     return press(task, UNLOCK_CLOSE, banner.control)
 
@@ -977,25 +1189,29 @@ def handle_daily_held_time(task):
         return False
     held = now - last
     state["started"] += held
-    for clock in (state["park"], state["invest"]):
+    for clock in (state["park"], state["invest"], state["sim"]):
         if clock["started"] is not None:
             clock["started"] += held
     return False
 
 
 def handle_daily_overtime(task):
-    """Stop a run that has gone on far longer than its chores take, the park visit and the invest step each timed on their own while under way."""
+    """Stop a run that has gone on far longer than its chores take, the park visit, the Simulation step and the invest step each timed on their own while under way."""
     state = run_state(task)
     now = time.monotonic()
     step = pending_step(task)
     if step is None:
         return False
-    if step.name in (PARK, INVEST):
-        clock, seconds, what = (state["park"], PARK_SECONDS, "the Dream Park visit") if step.name == PARK else (state["invest"], INVEST_SECONDS, "the invest step")
+    clocks = {PARK: (state["park"], PARK_SECONDS, "the Dream Park visit"), SIM: (state["sim"], SIM_SECONDS, "the Simulation step"),
+              INVEST: (state["invest"], INVEST_SECONDS, "the invest step")}
+    if step.name in clocks:
+        clock, seconds, what = clocks[step.name]
         if clock["started"] is None:
             clock["started"] = now
         if now - clock["started"] < seconds:
             return False
+        if step.name == SIM:
+            return sim_stop(task, f"the Simulation step ran for {seconds // 60} minutes without finishing", "a Simulation screen", fight=entry_under_way(task))
         return stop(task, f"Stopped: {what} ran for {seconds // 60} minutes without finishing. Check the game, then press Start again.")
     if now - state["started"] < RUN_SECONDS:
         return False
@@ -3106,6 +3322,875 @@ def node_done(task, done):
     return press_invest_once(task, NODE_LEAVE)
 
 
+def sim_state(task):
+    """Give the Simulation step's state."""
+    return run_state(task)["sim"]
+
+
+def sim_on(task):
+    """Say whether `Spend Aether in Simulation` is on."""
+    return setting(task, SIM_SETTING, False) is True
+
+
+def sim_keep(task):
+    """Give `Aether to Keep`, 0 for anything but a whole number from 0 up."""
+    keep = setting(task, KEEP_SETTING, 0)
+    return keep if isinstance(keep, int) and not isinstance(keep, bool) and keep >= 0 else 0
+
+
+def sim_pending(task):
+    """Say whether the Simulation step is the chore under way."""
+    step = pending_step(task)
+    return step is not None and step.name == SIM and sim_on(task)
+
+
+def sim_leaving(task):
+    """Say whether Simulation screens are only to be left: the step ended or was skipped, and the Lobby has not read since."""
+    sim = sim_state(task)
+    return sim_on(task) and not sim["home"] and (sim["ended"] is not None or run_state(task)["steps"][SIM] == SKIPPED)
+
+
+def sim_in_play(task):
+    """Say whether a Simulation screen is Daily's to handle now."""
+    return sim_pending(task) or sim_leaving(task)
+
+
+def entry_under_way(task):
+    """Say whether an entry is between its `Enter` and a formation read settled after its result's `Confirm`."""
+    sim = vars(task).get(RUN, {}).get("sim")
+    return bool(sim) and sim["entry"] is not None
+
+
+def recharge_line(task):
+    """Find any line of the Recharge Aether dialog on the frame, its title or any line under it.
+
+    On a fight frame only the dialog's own phrases count, so a card such as `Recharging` in the hand does not.
+
+    Returns:
+        The box, or None.
+    """
+    fight = sim_fight(task)
+    for box in getattr(task, "all_texts", None) or []:
+        text = folded(box.name)
+        if any(phrase in text for phrase in RECHARGE_PHRASES) if fight else (RECHARGE_STEM in text or text == IN_POSSESSION):
+            return box
+    return None
+
+
+def sim_refused(text):
+    """Say whether a box reads as something no Simulation press may touch, beside what `press` refuses."""
+    text = folded(text)
+    if any(stem in text for stem in SIM_REFUSED_STEMS) or text in SIM_REFUSED_WORDS:
+        return text
+    return None
+
+
+def press_sim(task, target, box=None):
+    """Press a Simulation target through `press`, after the frame lock and the Simulation refusals.
+
+    Args:
+        task: The Daily task.
+        target: A key of `TARGETS`.
+        box: The OCR box for a text button, None for a fixed point.
+
+    Returns:
+        True, which claims the frame.
+    """
+    if recharge_line(task) is not None:
+        return sim_stop(task, f"{target} was asked for while Recharge Aether shows", "the Recharge Aether dialog", fight=sim_fight(task))
+    spot = centre_of(box, task.width, task.height) if box is not None else TARGETS[target]
+    if target in FORMATION_PRESSES:
+        dialog = next((hit for hit in getattr(task, "all_texts", None) or [] if cleaned(hit.name) in FORMATION_REFUSED), None)
+        if dialog is not None:
+            return sim_stop(task, f"{target} was asked for while {dialog.name.strip()!r} reads on the screen", "a Simulation formation")
+    if target in (EFF_MINUS, EFF_PLUS):
+        drawn = next((hit for hit in boxes_at(task, spot) if hit.name.strip() not in EFFICIENCY_SIGNS), None)
+        if drawn is not None:
+            return sim_stop(task, f"{target} would have pressed {drawn.name!r}", "a Simulation formation")
+    for hit in ([box] if box is not None else []) + boxes_at(task, spot):
+        marker = sim_refused(hit.name)
+        if marker:
+            task.log_info(f"not pressing {target}: the box there reads {hit.name!r} ({marker!r})")
+            return sim_stop(task, f"{target} would have pressed {hit.name!r}", "a Simulation screen")
+    sim = sim_state(task)
+    sim["pressed_at"] = time.monotonic()
+    sim["idle_since"] = None
+    return press(task, target, box)
+
+
+def press_sim_once(task, target, box=None):
+    """Press a Simulation target that changes the screen, unless it was pressed moments ago on a screen that still reads the same."""
+    sim = sim_state(task)
+    now = time.monotonic()
+    last = sim["pressed"].get(target)
+    if last is not None and now - last[0] < NAV_WAIT and last[1] == sim["screen"]:
+        return True
+    sim["pressed"][target] = (now, sim["screen"])
+    return press_sim(task, target, box)
+
+
+def sim_stop(task, what, place, fight=False):
+    """Stop Daily inside the Simulation step, saying what happened and where the game stands.
+
+    Args:
+        task: The Daily task.
+        what: What happened, in the player's words.
+        place: The screen the game shows.
+        fight: Whether a fight may still be running.
+
+    Returns:
+        True, which claims the frame.
+    """
+    first = " Finish or leave the fight first, go" if fight else " Go"
+    return stop(task, f"Stopped: {what}. The game is on {place}.{first} back to the Lobby, then press Start again.")
+
+
+def end_sim(task, words):
+    """End the Simulation step with words for the finish line; its screens are then left by their back arrows."""
+    sim = sim_state(task)
+    if sim["ended"] is None:
+        sim["ended"] = words
+        task.log_info(f"Simulation: {words}")
+    sim["plan"] = None
+
+
+def number_in(task, region, pattern):
+    """Find the first box in a region whose text, spaces out, matches a pattern whole, and give the match."""
+    for box in getattr(task, "all_texts", None) or []:
+        found = pattern.fullmatch(box.name.replace(" ", ""))
+        if found and in_region(box, region, task.width, task.height):
+            return found
+    return None
+
+
+def counters(task, aether_region, cells_region):
+    """Read the Aether counter and the Aether Cells count in their regions.
+
+    Returns:
+        `(aether, cap, cells)`, each None where it did not read.
+    """
+    aether = number_in(task, aether_region, AETHER)
+    cells = number_in(task, cells_region, CELLS)
+    return (int(aether.group(1)) if aether else None, int(aether.group(2)) if aether else None, int(cells.group()) if cells else None)
+
+
+def steady_counters(task, read):
+    """Say whether this pass read both counters the same as the pass before, which a spend decision needs."""
+    sim = sim_state(task)
+    last, sim["last_counters"] = sim["last_counters"], read
+    return None not in read and read == last
+
+
+def box_in(task, region, test):
+    """Find the first box in a region whose folded text passes a test."""
+    return next((box for box in getattr(task, "all_texts", None) or []
+                 if test(folded(box.name)) and in_region(box, region, task.width, task.height)), None)
+
+
+def equals(word):
+    """Build a test for folded text equal to a word."""
+    return lambda text: text == word
+
+
+def letters_equal(word):
+    """Build a test for folded text whose letters alone equal a word, so a tab's padlock badge does not hide it."""
+    return lambda text: re.sub(r"[^a-z]", "", text) == word
+
+
+def on_sim_hub(task):
+    """Say whether the Simulation hub shows: its title, Combat Training and Use save data in their places."""
+    return (box_in(task, HUB_TITLE_REGION, equals("simulation")) is not None and box_in(task, HUB_TRAINING_REGION, equals("combattraining")) is not None
+            and box_in(task, HUB_SAVE_REGION, equals("usesavedata")) is not None)
+
+
+def sim_list(task):
+    """Read Combat Training's stage list: its title, the four tabs and the Aether counter, all on one pass.
+
+    Returns:
+        A dict with the tab boxes, the stage rows as boxes and the counters, or None.
+    """
+    if box_in(task, LIST_TITLE_REGION, lambda text: text in ("combattraining", "simulation")) is None:
+        return None
+    tabs = {word: box_in(task, region, letters_equal(word)) for word, region in LIST_TABS.items()}
+    if None in tabs.values():
+        return None
+    read = counters(task, LIST_AETHER_REGION, LIST_CELLS_REGION)
+    if read[0] is None:
+        return None
+    rows = [box for box in getattr(task, "all_texts", None) or [] if in_region(box, ROWS_REGION, task.width, task.height)
+            and farm_plan.family_of(box.name.strip())[0] is not None]
+    return {"tabs": tabs, "rows": rows, "counters": read}
+
+
+Formation = namedtuple("Formation", "stage stage_box difficulty efficiency cost enter_box aether cap cells")
+
+
+def formation_header(task):
+    """Say whether a formation's header and Difficulty caption read, whether or not the rest does."""
+    return box_in(task, FORMATION_HEADER_REGION, equals("主战员配置")) is not None and box_in(task, DIFFICULTY_REGION, equals("difficulty")) is not None
+
+
+def sim_formation(task):
+    """Read a stage's formation whole: header, stage name, `Recommended` level, Combat Efficiency, cost, `进入` and both counters.
+
+    Returns:
+        A `Formation`, or None unless every part read on this pass.
+    """
+    if not formation_header(task):
+        return None
+    stage_box = box_in(task, STAGE_NAME_REGION, lambda text: farm_plan.family_of(text)[0] is not None or text.startswith(("combatant", "partner", "potential")))
+    level = box_in(task, RECOMMENDED_REGION, lambda text: farm_plan.difficulty_of_level(text) is not None)
+    efficiency = number_in(task, EFFICIENCY_REGION, EFFICIENCY)
+    cost = number_in(task, COST_REGION, COST)
+    enter_box = box_in(task, ENTER_REGION, equals("进入"))
+    aether, cap, cells = counters(task, FORMATION_AETHER_REGION, FORMATION_CELLS_REGION)
+    if None in (stage_box, level, efficiency, cost, enter_box, aether, cells):
+        return None
+    return Formation(stage_box.name.strip(), stage_box, farm_plan.difficulty_of_level(level.name), int(efficiency.group(1)), int(cost.group()),
+                     enter_box, aether, cap, cells)
+
+
+def enter_lit(task):
+    """Say whether the formation's `Enter` is drawn in its lit colour: grey when the Aether is short or the Difficulty locked."""
+    return colour_share(patch_of(frame_of(task), ENTER_FACE), LIT_LOW, LIT_HIGH) >= LIT_SHARE
+
+
+def button_white(task, region):
+    """Say whether a Combat Efficiency button shows its white face, never the orange of a dialog's button drawn over it."""
+    return colour_share(patch_of(frame_of(task), region), WHITE_LOW, WHITE_HIGH) >= WHITE_SHARE
+
+
+def padlock_right(task):
+    """Say whether a padlock reads right of the selected Difficulty, where `DIFF_RIGHT` would land."""
+    return box_in(task, PADLOCK_REGION, equals("日")) is not None
+
+
+def sim_locked_popup(task):
+    """Read the Content locked popup: its title and close caption. Returns the caption box, or None."""
+    if box_in(task, LOCKED_TITLE_REGION, equals("contentlocked")) is None:
+        return None
+    return box_in(task, LOCKED_CAPTION_REGION, equals("点击屏幕关闭窗口"))
+
+
+def sim_higher_dialog(task):
+    """Read the higher Difficulty dialog: its title, its line, `取消` and `进入` in their places. Returns the `进入` box, or None."""
+    if box_in(task, HIGHER_TITLE_REGION, equals("simulation")) is None or box_in(task, HIGHER_LINE_REGION, HIGHER_LINE.search) is None:
+        return None
+    if box_in(task, HIGHER_CANCEL_REGION, equals("取消")) is None:
+        return None
+    return box_in(task, HIGHER_ENTER_REGION, equals("进入"))
+
+
+def sim_prep(task):
+    """Read Battle Prep: title, `Recommended Lv. N`, the tick line, `取消` and `进入`.
+
+    Returns:
+        `(level, enter box, ticked)`, or None.
+    """
+    if box_in(task, PREP_TITLE_REGION, equals("battleprepconfirmation")) is None or box_in(task, PREP_TICK_LINE_REGION, equals("donotshowagaintoday")) is None:
+        return None
+    level = number_in(task, PREP_LEVEL_REGION, PREP_LEVEL)
+    enter = box_in(task, PREP_ENTER_REGION, equals("进入"))
+    if level is None or enter is None or box_in(task, PREP_CANCEL_REGION, equals("取消")) is None:
+        return None
+    return int(level.group(1)), enter, box_in(task, PREP_TICKED_REGION, equals("√")) is not None
+
+
+def sim_fight(task):
+    """Say whether a fight shows: the R, Ctrl and Q keycaps and the party's HP."""
+    return all(box_in(task, region, equals(word)) is not None for word, region in KEYCAPS) and number_in(task, PARTY_HP_REGION, HP) is not None
+
+
+def auto_on(task):
+    """Say whether the fight's Auto icon is lit: True, False for white, None when the frame cannot tell."""
+    share = colour_share(patch_of(frame_of(task), AUTO_ICON), AUTO_LOW, AUTO_HIGH) if frame_of(task) is not None else None
+    if share is None:
+        return None
+    return True if share >= AUTO_ON_SHARE else False if share <= AUTO_OFF_SHARE else None
+
+
+def sim_result(task):
+    """Read a Simulation result: a loss by its failure line, else a win by `Reward` and `Stage N`; each with `Retry` and the confirm box.
+
+    The failure line is read first, so a loss screen that keeps the win's marks is never recorded as a win.
+
+    Returns:
+        `(won, stage number or None, confirm box)`, or None.
+    """
+    confirm = box_in(task, RESULT_CONFIRM_REGION, lambda text: text in ("确认", "confirm"))
+    if confirm is None or box_in(task, RESULT_RETRY_REGION, equals("retry")) is None:
+        return None
+    stage = number_in(task, RESULT_STAGE_REGION, RESULT_STAGE)
+    if any(word in folded(box.name) for box in getattr(task, "all_texts", None) or [] for word in LOSS_WORDS):
+        return False, int(stage.group(1)) if stage else None, confirm
+    if box_in(task, RESULT_REWARD_REGION, equals("reward")) is not None and stage is not None:
+        return True, int(stage.group(1)), confirm
+    return None
+
+
+def on_sim_screen(task):
+    """Say whether a Simulation screen reads by its own marks: a header, a dialog, Battle Prep, a fight, a result or Recharge Aether."""
+    return (formation_header(task) or box_in(task, LIST_TITLE_REGION, lambda text: text in ("combattraining", "simulation")) is not None
+            or sim_locked_popup(task) is not None or sim_higher_dialog(task) is not None or sim_prep(task) is not None or sim_fight(task)
+            or sim_result(task) is not None or recharge_line(task) is not None)
+
+
+def sim_arrive(task, kind, signature=None):
+    """Note that a Simulation screen reads: restart the unknown clock and count afresh the targets that lead to it.
+
+    Returns:
+        How long, in seconds, this exact reading has shown.
+    """
+    recognised(task)
+    taps = run_state(task)["taps"]
+    for target in SIM_ARRIVALS.get(kind, ()):
+        taps[target] = 0
+    sim = sim_state(task)
+    now = time.monotonic()
+    if sim["screen"] != (kind, signature):
+        sim["screen"], sim["since"] = (kind, signature), now
+        if kind != "formation":
+            sim["idle_since"] = None
+    return now - sim["since"]
+
+
+def settled_press_due(task, seconds):
+    """Say whether a formation press may go now: its reading has stood `SETTLE` and no press was made on it, or a press on it went unanswered."""
+    sim = sim_state(task)
+    if seconds < SETTLE:
+        return False
+    pressed = sim["pressed_at"]
+    return pressed is None or pressed < sim["since"] or time.monotonic() - pressed >= NAV_WAIT + SETTLE
+
+
+def sim_record(task):
+    """Give the Simulation record, read once a run."""
+    sim = sim_state(task)
+    if sim["record"] is None:
+        sim["record"] = farm_plan.load_record()
+    return sim["record"]
+
+
+def write_record(task):
+    """Write the Simulation record; a failed write is logged and noted, and changes nothing else."""
+    try:
+        farm_plan.save_record(sim_record(task))
+    except Exception as error:
+        logger.warning(f"could not write {farm_plan.RECORD_FILE}: {error}")
+        sim_state(task)["notes"].append(f"the Simulation record was not written: {error}")
+
+
+def start_sim(task, aether, cap):
+    """Start the step's plan on the first steady Aether read: the goal file, the record, the Aether to spend from."""
+    sim = sim_state(task)
+    now = datetime.now()
+    sim["start"], sim["cap"], sim["opened"] = aether, cap, now
+    sim["units"] = invest_goals(task)
+    lines = farm_plan.load_goals(invest.GOALS_FILE, now)
+    sim["keys"] = farm_plan.material_keys(lines, sim["units"], now) if lines is not None else None
+    for words in farm_plan.observe(sim_record(task), sim["keys"] or [], now):
+        sim["notes"].append(words)
+    short = "no fresh goal file" if sim["keys"] is None else f"{len(sim['keys'])} materials short"
+    task.log_info(f"Simulation: Aether {aether}/{cap}, keep {sim_keep(task)}, {short}")
+
+
+def plan_next(task, aether):
+    """Plan the next entry from the Aether read now, or end the step with the reason there is none.
+
+    Returns:
+        The `Plan`, or None once the step ended.
+    """
+    sim = sim_state(task)
+    if sim["no_more"]:
+        end_sim(task, sim["no_more"])
+        return None
+    plan = farm_plan.next_entry(sim["keys"], sim_record(task), sim["today"], aether, sim_keep(task), sim["start"], datetime.now(),
+                                sim["opened"], sim["units"])
+    if isinstance(plan, str):
+        end_sim(task, f"skipped, {plan}" if not sim["today"]["entries"] else plan)
+        return None
+    sim["plan"] = plan
+    task.log_info(f"Simulation: next {plan.stage} at Difficulty {plan.difficulty}, Combat Efficiency {plan.efficiency} ({plan.why})")
+    return plan
+
+
+def handle_daily_sim_recharge(task):
+    """Close Recharge Aether by its X and stop, on any of its lines, ahead of every Simulation and Daily handler that presses.
+
+    Its `确认` spends Aether Cells, orbs or Crystals, and the Efficiency minus point lies inside it, so the dialog is told
+    by any of its five lines, not its title alone. The X is pressed only while the title reads and no box lies under it.
+    """
+    if not sim_in_play(task):
+        return False
+    line = recharge_line(task)
+    if line is None:
+        return False
+    recognised(task)
+    fight = sim_fight(task)
+    title = box_in(task, RECHARGE_TITLE_REGION, equals("rechargeaether"))
+    if title is None or boxes_at(task, TARGETS[RECHARGE_CLOSE]) or run_state(task)["taps"][RECHARGE_CLOSE]:
+        return sim_stop(task, f"the Simulation step met Recharge Aether ({line.name.strip()!r}) and pressed nothing on it", "the Recharge Aether dialog",
+                        fight=fight)
+    press(task, RECHARGE_CLOSE)
+    return sim_stop(task, "the Simulation step met Recharge Aether. Daily closed it by its X and used nothing. Check the Aether count",
+                    "a fight" if fight else "a Simulation formation", fight=fight)
+
+
+def handle_daily_sim_higher(task):
+    """Answer the higher Difficulty dialog by its `进入`, once for an entry whose `Enter` was pressed and that has no result yet.
+
+    Its tick box is never pressed. The dialog may still draw for a moment after the press, so it is waited on for
+    `NAV_WAIT` before it counts as stuck.
+    """
+    if not sim_in_play(task):
+        return False
+    enter = sim_higher_dialog(task)
+    if enter is None:
+        return False
+    sim_arrive(task, "higher")
+    entry = sim_state(task)["entry"]
+    if entry is None or entry["entered"] is None:
+        return sim_stop(task, "the higher Difficulty dialog showed outside an entry Daily made", "the higher Difficulty dialog")
+    if entry["result"] is not None:
+        return sim_stop(task, "the higher Difficulty dialog showed after the entry's result", "the higher Difficulty dialog")
+    if entry["higher"] is not None:
+        if time.monotonic() - entry["higher"] < NAV_WAIT:
+            return True
+        return sim_stop(task, "the higher Difficulty dialog stayed after its Enter was pressed", "the higher Difficulty dialog")
+    entry["higher"] = time.monotonic()
+    return press_sim(task, HIGHER_ENTER, enter)
+
+
+def handle_daily_sim_locked(task):
+    """Close Content locked by its caption: a Chaos run open skips the step, a padlocked Difficulty locks Difficulty 3 on the stage today."""
+    if not sim_in_play(task):
+        return False
+    caption = sim_locked_popup(task)
+    if caption is None:
+        return False
+    sim_arrive(task, "locked")
+    sim = sim_state(task)
+    if sim["entry"] is not None:
+        return sim_stop(task, "Content locked showed during an entry", "the Content locked popup")
+    if any("inprogress" in folded(box.name) for box in task.all_texts):
+        end_sim(task, "skipped, a Chaos run is open")
+    elif sim["plan"] is not None:
+        sim["today"]["locked"].add(sim["plan"].stage)
+        sim["plan"] = None
+    last = sim["pressed"].get(LOCKED_CLOSE)
+    if last is not None and time.monotonic() - last < NAV_WAIT:
+        return True
+    sim["pressed"][LOCKED_CLOSE] = time.monotonic()
+    return press_sim(task, LOCKED_CLOSE, caption)
+
+
+def handle_daily_sim_prep(task):
+    """Tick Battle Prep's Do not show again box once a run, then press its `进入` for the entry under way at the planned level."""
+    if not sim_in_play(task):
+        return False
+    prep = sim_prep(task)
+    if prep is None:
+        return False
+    sim_arrive(task, "prep")
+    sim = sim_state(task)
+    entry, (level, enter, ticked) = sim["entry"], prep
+    if entry is None or entry["entered"] is None or entry["result"] is not None:
+        return sim_stop(task, "Battle Prep showed outside an entry Daily made", "Battle Prep Confirmation")
+    if level != PLAN_LEVEL[entry["plan"].difficulty]:
+        return sim_stop(task, f"Battle Prep recommends Lv. {level}, not the planned Difficulty {entry['plan'].difficulty}", "Battle Prep Confirmation")
+    now = time.monotonic()
+    last = sim["pressed"].get("prep")
+    if last is not None and now - last < NAV_WAIT:
+        return True
+    sim["pressed"]["prep"] = now
+    taps = run_state(task)["taps"]
+    if not ticked and taps[PREP_TICK] < TAP_LIMITS[PREP_TICK] and box_state(frame_of(task), TARGETS[PREP_TICK]) == UNTICKED:
+        return press_sim(task, PREP_TICK)
+    return press_sim(task, PREP_ENTER, enter)
+
+
+def handle_daily_sim_fight(task):
+    """Watch a Simulation fight, turning game Auto on when its icon reads white on two settled frames, and stop one that runs too long."""
+    if not sim_in_play(task) or not sim_fight(task):
+        return False
+    sim_arrive(task, "fight")
+    sim = sim_state(task)
+    entry = sim["entry"]
+    if entry is None or entry["entered"] is None:
+        return sim_stop(task, "a fight showed outside an entry Daily made", "a fight", fight=True)
+    now = time.monotonic()
+    if entry["fight"] is None:
+        entry["fight"] = now
+        run_state(task)["taps"][AUTO] = 0
+    if now - entry["fight"] >= FIGHT_SECONDS:
+        return sim_stop(task, f"a Simulation fight ran for {FIGHT_SECONDS // 60} minutes. Check that game Auto is on", "a fight", fight=True)
+    state = auto_on(task)
+    entry["auto"] = (entry["auto"] + 1) if state is False else 0
+    pressed = sim["pressed"].get(AUTO)
+    if state is not False or entry["auto"] < 2 or now - entry["fight"] < AUTO_DELAY or (pressed is not None and now - pressed < NAV_WAIT):
+        return True
+    if run_state(task)["taps"][AUTO] >= TAP_LIMITS[AUTO]:
+        return sim_stop(task, "game Auto did not turn on in the Simulation fight", "a fight", fight=True)
+    sim["pressed"][AUTO] = now
+    entry["auto"] = 0
+    return press_sim(task, AUTO)
+
+
+def check_spend(task, read):
+    """Check the counters after a fight against the entry's cost: stop on a loss or a Cells change, end on a gain.
+
+    Args:
+        task: The Daily task.
+        read: `(aether, cap, cells)` read the same on two passes.
+
+    Returns:
+        True once Daily stopped, else False with the check passed.
+    """
+    sim = sim_state(task)
+    check, sim["check"] = sim["check"], None
+    aether, _, cells = read
+    if cells != check["cells"] or aether < check["aether"] - check["cost"]:
+        return sim_stop(task, f"Aether or Aether Cells changed by more than the Simulation's cost (Aether {check['aether']} to {aether}, "
+                              f"Cells {check['cells']} to {cells})", "a Simulation result or formation")
+    regained = 1 + (time.monotonic() - check["at"]) / REGEN_SECONDS
+    if aether > check["aether"] - check["cost"] + regained:
+        sim["no_more"] = f"Aether rose by {aether - (check['aether'] - check['cost'])} during a Simulation fight; no more entries today"
+    sim["aether_now"] = aether
+    return False
+
+
+def check_due(task, read, steady):
+    """Run the after-fight check on a pass with both counters steady, or stop when they have not read for `SIM_IDLE_SECONDS`.
+
+    Args:
+        task: The Daily task.
+        read: `(aether, cap, cells)` read on this pass.
+        steady: Whether the pass before read the same.
+
+    Returns:
+        True when Daily stopped, False when the check passed, None while it still waits.
+    """
+    sim = sim_state(task)
+    if sim["check"] is None:
+        return False
+    if steady:
+        return check_spend(task, read)
+    if time.monotonic() - sim["check"]["since"] >= SIM_IDLE_SECONDS:
+        return sim_stop(task, "the Aether and Aether Cells counts did not read after a Simulation fight", "a Simulation result or formation")
+    return None
+
+
+def handle_daily_sim_result(task):
+    """Note a Simulation result's outcome, check its Stage against the plan, and press its `确认` once.
+
+    A second press goes only after `RESULT_RETRY` seconds on a result still read whole on two settled passes, since the
+    formation's `Enter` lies under the same point once the formation draws.
+    """
+    if not sim_in_play(task):
+        return False
+    result = sim_result(task)
+    if result is None:
+        return False
+    seconds = sim_arrive(task, "result", result[:2])
+    sim = sim_state(task)
+    entry, (won, stage, confirm) = sim["entry"], result
+    if entry is None or entry["entered"] is None:
+        return sim_stop(task, "a Simulation result showed outside an entry Daily made", "a Simulation result")
+    now = time.monotonic()
+    plan = entry["plan"]
+    if entry["result"] is None:
+        if won and stage != plan.difficulty:
+            return sim_stop(task, f"the Simulation result shows Stage {stage}, not the Difficulty {plan.difficulty} Daily chose", "a Simulation result")
+        entry["result"] = now
+        record_outcome(task, plan, won)
+        sim["check"] = {"aether": entry["aether"], "cost": entry["cost"], "cells": entry["cells"], "at": entry["entered"], "since": now}
+        sim["last_counters"] = None
+    read = counters(task, FORMATION_AETHER_REGION, FORMATION_CELLS_REGION)
+    if check_due(task, read, steady_counters(task, read)) is True:
+        return True
+    if entry["confirmed"] is None:
+        entry["confirmed"] = now
+        return press_sim(task, RESULT_CONFIRM, confirm)
+    if now - entry["confirmed"] < RESULT_RETRY or seconds < SETTLE:
+        return True
+    if run_state(task)["taps"][RESULT_CONFIRM] >= TAP_LIMITS[RESULT_CONFIRM]:
+        # An after-fight check still waiting stops by its own words once its counters stay unread.
+        if sim["check"] is not None:
+            return True
+        return sim_stop(task, f"the Simulation result stayed after its Confirm was pressed {TAP_LIMITS[RESULT_CONFIRM]} times", "a Simulation result")
+    entry["confirmed"] = now
+    return press_sim(task, RESULT_CONFIRM, confirm)
+
+
+def record_outcome(task, plan, won):
+    """Write a result into the record and today's plan: a loss at Difficulty 3 sends the stage to 2, one at 2 ends the step after it."""
+    sim = sim_state(task)
+    farm_plan.note_outcome(sim_record(task), plan.stage, plan.difficulty, won, datetime.now())
+    write_record(task)
+    sim["today"]["entries"][-1]["won"] = won
+    if won:
+        return
+    if plan.difficulty == farm_plan.HARD:
+        sim["today"]["locked"].add(plan.stage)
+        sim["notes"].append(f"lost at Difficulty 3 on {plan.stage}, went on at Difficulty 2")
+    else:
+        sim["no_more"] = f"lost at Difficulty {plan.difficulty} on {plan.stage}; stopped farming for today"
+
+
+def formation_signature(form):
+    """Give what a formation's reading is compared by from pass to pass."""
+    return form.stage, form.difficulty, form.efficiency, form.cost, form.aether, form.cells
+
+
+def handle_daily_sim_formation(task):
+    """Set the planned Difficulty and Combat Efficiency on the planned stage's formation and press `Enter` behind its reads.
+
+    The after-fight check runs first, and until it passes nothing is pressed. A formation of another stage, or one the
+    step is done with, is left by its back arrow. `Enter` needs, on one pass: the planned stage, the planned Difficulty
+    by its `Recommended` level, a cost of exactly 20 x Combat Efficiency, Aether for it above the keep and within what the
+    step started with, a lit face, both counters steady, fewer than `MAX_ENTRIES` entries and time for a whole fight.
+    A formation that does not read whole gets nothing during an entry and stops Daily once that lasts `SIM_IDLE_SECONDS`,
+    since its back arrow would leave an entry, or a spend not yet checked, behind.
+    """
+    if not sim_in_play(task) or not formation_header(task):
+        return False
+    form = sim_formation(task)
+    sim = sim_state(task)
+    if form is None:
+        seconds = sim_arrive(task, "formation", None)
+        if sim["entry"] is None and sim["check"] is None:
+            return idle_formation(task, None)
+        read = counters(task, FORMATION_AETHER_REGION, FORMATION_CELLS_REGION)
+        if check_due(task, read, steady_counters(task, read)) is True or seconds < SIM_IDLE_SECONDS:
+            return True
+        return sim_stop(task, f"the formation did not read whole for {SIM_IDLE_SECONDS}s during a Simulation entry", "a Simulation formation")
+    seconds = sim_arrive(task, "formation", formation_signature(form))
+    sim["dragged"] = False
+    read = (form.aether, form.cap, form.cells)
+    entry = sim["entry"]
+    if entry is not None and entry["confirmed"] is None:
+        return enter_retry(task, entry, form, seconds)
+    steady = steady_counters(task, read)
+    waited = check_due(task, read, steady)
+    if waited is True:
+        return True
+    if entry is not None:
+        # After a result's Confirm nothing is pressed until a formation has read the same on two settled passes.
+        if not steady or seconds < SETTLE:
+            return True
+        sim["entry"] = None
+    if waited is None:
+        return True
+    if sim["ended"] is not None or run_state(task)["steps"][SIM] == SKIPPED or sim["start"] is None:
+        return press_sim_once(task, FORMATION_BACK)
+    if form.cap != sim["cap"]:
+        return sim_stop(task, f"the Aether counter reads {form.aether}/{form.cap}, not out of the {sim['cap']} read at the step start", "a Simulation formation")
+    plan = sim["plan"] or (plan_next(task, form.aether) if steady else None)
+    if plan is None:
+        return press_sim_once(task, FORMATION_BACK) if sim["ended"] is not None else True
+    if not farm_plan.same_stage(form.stage, plan.stage):
+        sim["plan"] = None
+        return press_sim_once(task, FORMATION_BACK)
+    if not settled_press_due(task, seconds):
+        return idle_formation(task, plan)
+    if form.difficulty < plan.difficulty:
+        if padlock_right(task):
+            if plan.difficulty == farm_plan.HARD and form.difficulty == farm_plan.NORMAL:
+                sim["today"]["locked"].add(plan.stage)
+                sim["plan"] = None
+                return True
+            return idle_formation(task, plan)
+        return press_sim(task, DIFF_RIGHT)
+    if form.difficulty > plan.difficulty:
+        return press_sim(task, DIFF_LEFT)
+    if form.efficiency != plan.efficiency:
+        target, face = (EFF_MINUS, MINUS_FACE) if form.efficiency > plan.efficiency else (EFF_PLUS, PLUS_FACE)
+        if not button_white(task, face):
+            return idle_formation(task, plan)
+        if run_state(task)["taps"][target] >= TAP_LIMITS[target]:
+            return sim_stop(task, f"Combat Efficiency did not reach {plan.efficiency}", "a Simulation formation")
+        return press_sim(task, target)
+    return press_enter(task, form, plan, steady)
+
+
+def idle_formation(task, plan):
+    """Take a formation on which no rule allows a press, and end the step by its back arrow once that has lasted `SIM_IDLE_SECONDS`."""
+    sim = sim_state(task)
+    now = time.monotonic()
+    if sim["idle_since"] is None:
+        sim["idle_since"] = now
+    if now - sim["idle_since"] < SIM_IDLE_SECONDS:
+        return True
+    end_sim(task, f"could not set Difficulty {plan.difficulty} on {plan.stage}" if plan is not None else "the formation did not read whole")
+    return press_sim_once(task, FORMATION_BACK)
+
+
+def press_enter(task, form, plan, steady):
+    """Press the formation's `Enter` for the plan, only behind every read it needs, or end the step where one rules it out for good."""
+    sim = sim_state(task)
+    today = sim["today"]
+    if len(today["entries"]) >= farm_plan.MAX_ENTRIES:
+        end_sim(task, f"{farm_plan.MAX_ENTRIES} entries made")
+        return press_sim_once(task, FORMATION_BACK)
+    if time.monotonic() - sim_clock(task) >= ENTER_CUTOFF:
+        end_sim(task, f"stopped after {len(today['entries'])} entries, time ran out")
+        return press_sim_once(task, FORMATION_BACK)
+    cost = plan.efficiency * farm_plan.RUN_COST
+    spent = sum(entry["efficiency"] * farm_plan.RUN_COST for entry in today["entries"])
+    if not steady or form.cost != cost or form.aether < cost + sim_keep(task) or spent + cost > sim["start"] - sim_keep(task) or not enter_lit(task):
+        return idle_formation(task, plan)
+    now = datetime.now()
+    farm_plan.note_entered(sim_record(task), plan, plan.key, now)
+    write_record(task)
+    today["entries"].append({"key": plan.key.id if plan.key else None, "stage": plan.stage, "difficulty": plan.difficulty,
+                             "efficiency": plan.efficiency, "unknown": plan.unknown, "won": None})
+    sim["entry"] = {"plan": plan, "entered": time.monotonic(), "aether": form.aether, "cells": form.cells, "cost": cost, "signature": formation_signature(form),
+                    "retried": False, "higher": None, "fight": None, "auto": 0, "result": None, "confirmed": None}
+    taps = run_state(task)["taps"]
+    for target in (SIM_ENTER, HIGHER_ENTER, PREP_ENTER, EFF_MINUS, EFF_PLUS, RESULT_CONFIRM, DIFF_RIGHT, DIFF_LEFT):
+        taps[target] = 0
+    sim["plan"] = None
+    task.log_info(f"Simulation: entering {plan.stage} at Difficulty {plan.difficulty}, Combat Efficiency {plan.efficiency}, Aether {form.aether}")
+    return press_sim(task, SIM_ENTER, form.enter_box)
+
+
+def enter_retry(task, entry, form, seconds):
+    """While an entry's formation still shows, press `Enter` once more only after it read unchanged for `ENTER_RETRY` seconds."""
+    if entry["result"] is not None or formation_signature(form) != entry["signature"]:
+        return sim_stop(task, "the formation changed after Enter was pressed", "a Simulation formation")
+    if time.monotonic() - entry["entered"] < ENTER_RETRY or seconds < ENTER_RETRY:
+        return True
+    if entry["retried"]:
+        return sim_stop(task, "Enter did not start the Simulation fight", "a Simulation formation")
+    entry["retried"] = True
+    entry["entered"] = time.monotonic()
+    return press_sim(task, SIM_ENTER, form.enter_box)
+
+
+def handle_daily_sim_list(task):
+    """Open the planned stage from Combat Training's list: its tab, then its row, dragging the list once a visit when the row is further down."""
+    if not sim_in_play(task):
+        return False
+    listed = sim_list(task)
+    if listed is None:
+        return False
+    names = tuple(box.name.strip() for box in listed["rows"])
+    seconds = sim_arrive(task, "list", names)
+    sim = sim_state(task)
+    if sim["entry"] is not None:
+        return sim_stop(task, "the stage list showed during an entry", "Combat Training's stage list")
+    if sim["ended"] is not None or run_state(task)["steps"][SIM] == SKIPPED:
+        return press_sim_once(task, LIST_BACK)
+    read = listed["counters"]
+    steady = steady_counters(task, read)
+    if sim["start"] is None:
+        if not steady:
+            return True
+        start_sim(task, read[0], read[1])
+    elif read[1] != sim["cap"]:
+        return sim_stop(task, f"the Aether counter reads {read[0]}/{read[1]}, not out of the {sim['cap']} read at the step start", "Combat Training's stage list")
+    plan = sim["plan"] or (plan_next(task, read[0]) if steady else None)
+    if plan is None:
+        return press_sim_once(task, LIST_BACK) if sim["ended"] is not None else True
+    row = next((box for box in listed["rows"] if farm_plan.same_stage(box.name, plan.stage)), None)
+    pressed = sim["pressed_at"]
+    if seconds < SETTLE or (pressed is not None and time.monotonic() - pressed < NAV_WAIT):
+        return True
+    if row is not None:
+        spent = sum(entry["efficiency"] * farm_plan.RUN_COST for entry in sim["today"]["entries"])
+        if farm_plan.budget(read[0], sim_keep(task), sim["start"], spent) < farm_plan.RUN_COST:
+            end_sim(task, f"skipped, Aether {read[0]} is under one run ({farm_plan.RUN_COST})")
+            return press_sim_once(task, LIST_BACK)
+        return press_sim_once(task, SIM_STAGE, row)
+    family, tab = farm_plan.family_of(plan.stage)
+    if not any(farm_plan.family_of(box.name.strip())[0] == family for box in listed["rows"]):
+        return press_sim_once(task, SIM_TABS[tab], listed["tabs"][tab.casefold()])
+    if not sim["dragged"]:
+        sim["dragged"] = True
+        task.log_info(f"Simulation: dragging the list for {plan.stage}")
+        task.swipe_relative(*LIST_DRAG_FROM, *LIST_DRAG_TO, duration=DRAG_DURATION)
+        sim["pressed_at"] = time.monotonic()
+        return True
+    sim["today"]["missing"].add(plan.stage)
+    sim["notes"].append(f"{plan.stage} not found in the list")
+    sim["plan"] = None
+    return True
+
+
+def handle_daily_sim_hub(task):
+    """Open Combat Training from the Simulation hub, or leave the hub once the step is done."""
+    if not sim_in_play(task) or not on_sim_hub(task):
+        return False
+    sim_arrive(task, "hub")
+    sim = sim_state(task)
+    if sim["entry"] is not None:
+        return sim_stop(task, "the Simulation hub showed during an entry", "the Simulation hub")
+    sim["dragged"] = False
+    if sim["ended"] is not None or run_state(task)["steps"][SIM] == SKIPPED:
+        return press_sim_once(task, HUB_BACK)
+    last = sim["pressed"].get(COMBAT_TRAINING)
+    if last is not None and time.monotonic() - last < NAV_WAIT:
+        return True
+    sim["pressed"][COMBAT_TRAINING] = time.monotonic()
+    return press_sim(task, COMBAT_TRAINING, box_in(task, HUB_TRAINING_REGION, equals("combattraining")))
+
+
+def handle_daily_sim_in_entry(task):
+    """Take every frame no Simulation reader knows while an entry is under way, pressing nothing, and stop once that lasts `UNKNOWN_SECONDS`.
+
+    Loading frames and the victory scene read nothing, and the banner's and faded Lobby's checks below would press on them.
+    """
+    if not entry_under_way(task):
+        return False
+    state = run_state(task)
+    now = time.monotonic()
+    if state["unknown_since"] is None:
+        state["unknown_since"] = now
+    if now - state["unknown_since"] < UNKNOWN_SECONDS:
+        return True
+    save_unknown_frame(task)
+    return sim_stop(task, f"Daily did not know the screen for {UNKNOWN_SECONDS}s during a Simulation entry", "a screen Daily does not know", fight=True)
+
+
+def sim_clock(task):
+    """Give when the Simulation step's clock started."""
+    started = sim_state(task)["started"]
+    return started if started is not None else time.monotonic()
+
+
+def sim_summary(task):
+    """Say in a few words what the Simulation step did, for the finish line, or None when it left no trace."""
+    sim = sim_state(task)
+    entries = sim["today"]["entries"]
+    if not sim_on(task) or (sim["start"] is None and sim["ended"] is None):
+        return None
+    words = "Simulation: " + (sim["ended"] or "") if not entries else ""
+    if entries:
+        spent = sum(entry["efficiency"] * farm_plan.RUN_COST for entry in entries)
+        groups = []
+        for entry in entries:
+            label = f"{entry['stage']} at Difficulty {entry['difficulty']}"
+            if groups and groups[-1][0] == label:
+                groups[-1][1].append(entry["efficiency"])
+            else:
+                groups.append((label, [entry["efficiency"]]))
+        shown = "; ".join(f"{label} {', '.join(f'x{efficiency}' for efficiency in efficiencies)}" for label, efficiencies in groups)
+        words = f"Simulation: {spent} Aether in {len(entries)} {'entry' if len(entries) == 1 else 'entries'}, {shown}"
+        if sim["aether_now"] is not None:
+            words += f"; Aether {sim['start']} to {sim['aether_now']}"
+        if sim["ended"]:
+            words += f"; {sim['ended']}"
+    if sim["keys"] is None and sim["start"] is not None:
+        words += " (no fresh goal file)"
+    notes = sorted(sim["today"]["notes"]) + sim["notes"]
+    return words + (f" ({'; '.join(notes)})" if notes else "")
+
+
+def steps_skipped(task, name):
+    """Say whether a chore was skipped on a screen Daily did not know."""
+    return run_state(task)["steps"][name] == SKIPPED
+
+
 def handle_daily_notice(task):
     """Close the Notice board."""
     if not on_notice(task):
@@ -3168,6 +4253,20 @@ def handle_daily_lobby(task):
         task.log_info("the Lobby shows no Nightmare Carnival banner, so its attendance is skipped")
         end_carnival(task, "Nightmare Carnival is not running")
         step = pending_step(task)
+    sim = state["sim"]
+    state["taps"][HUB_BACK] = 0
+    if sim["ended"] is not None or steps_skipped(task, SIM):
+        sim["home"] = True
+    if step is not None and step.name == SIM:
+        if sim_on(task) and sim["ended"] is None:
+            box = box_in(task, LOBBY_SIMULATION[1], lambda text: LOBBY_SIMULATION[0] in text)
+            if box is not None:
+                state["entered"] = step.name
+                return press_sim_once(task, SIM_ENTRY, box)
+            end_sim(task, "skipped, the Lobby's Simulation did not read")
+        # With the setting off the step leaves no trace.
+        finish_step(task, SIM)
+        step = pending_step(task)
     if step is not None and step.name == INVEST:
         if invest_active(task) and not state["invest"]["ended"]:
             state["entered"] = step.name
@@ -3182,9 +4281,10 @@ def handle_daily_lobby(task):
     mail = "mail claimed" if state["mail"] == "claimed" else "mail skipped" if steps["mail"] == SKIPPED else "no mail to claim"
     park = "Dream Park skipped" if steps[PARK] == SKIPPED else park_summary(state["park"])
     invested = invest_summary(state["invest"])
+    farmed = sim_summary(task) if steps[SIM] != SKIPPED else None
     skipped = {name for name, value in steps.items() if value == SKIPPED}
     return runs.stop(task, f"Daily finished: {mail}; {park}; {claims_summary(state['claims'], skipped)}"
-                           f"{'; ' + invested if invested else ''}{skipped_words(task)}.")
+                           f"{'; ' + farmed if farmed else ''}{'; ' + invested if invested else ''}{skipped_words(task)}.")
 
 
 def handle_daily_faded_lobby(task):
@@ -3258,7 +4358,7 @@ def hard_stop_sign(task):
     state = run_state(task)
     park = state["park"]
     awaited = {"an invest spend": state["invest"]["spend"], "a ride's upgrade": park["pending"], "a Rank Up": park["rank_pressed"],
-               "a park skill": park["skill_pending"]}
+               "a park skill": park["skill_pending"], "a Simulation entry": state["sim"]["entry"]}
     return next((f"{what} awaits its outcome" for what, marker in awaited.items() if marker is not None), None)
 
 
@@ -3302,8 +4402,8 @@ def skip_chore(task, frame):
 def handle_daily_unknown_screen(task):
     """Take every frame no handler above knows, and once that has lasted `UNKNOWN_SECONDS`, skip the chore under way or stop.
 
-    Nothing is pressed until then. The chore is skipped, with one press toward the Lobby, only when one was entered and
-    is not done, nothing on the screen rules a press out, fewer than `SKIP_CAP` were skipped, and no skip is still on its
+    Nothing is pressed until then. The chore is skipped, with one press toward the Lobby, only when one other than the
+    Simulation step was entered and is not done, nothing on the screen rules a press out, fewer than `SKIP_CAP` were skipped, and no skip is still on its
     way back: then the screen gets `LEAVE_SECONDS` more to turn into one Daily knows. Otherwise Daily stops with nothing
     pressed. The frame is saved either way. During the invest step it also drops the goal unit's name check: until the
     Stats tab reads the name again, nothing the visit owns is pressed.
@@ -3323,6 +4423,11 @@ def handle_daily_unknown_screen(task):
         return stop(task, f"Stopped: Daily skipped {CHORE_WORDS[leaving['chore']]} on a screen it does not know and could not get back to the Lobby. "
                           "Go back to the Lobby, then press Start again.")
     entered = state["entered"]
+    if entered == SIM:
+        # The Simulation step is never skipped: a skip's back press or Esc would land on a screen nothing read.
+        save_unknown_frame(task)
+        return sim_stop(task, f"Daily did not know the screen for {UNKNOWN_SECONDS}s during the Simulation step and pressed nothing",
+                        "a screen Daily does not know")
     sign = hard_stop_sign(task)
     if sign is not None or entered is None or state["steps"][entered] != PENDING or len(state["skips"]) >= SKIP_CAP:
         if sign is not None:
@@ -3372,7 +4477,10 @@ def save_unknown_frame(task, chore=None):
 # last of the known screens, so a popup is never taken for a clean Lobby. The park's dialogs and stories come before the
 # panels under them, its panels before the park view drawn beside them, and Dream Park's and The Path of a Captain's
 # pages before the Event list they sit in. The invest step's result cards come before the panels they cover, its panels
-# before the Details tabs under them. None of upstream's generic handlers is here: its Lobby stop would end Daily on its first frame, and its blind
+# before the Details tabs under them. Recharge Aether's stop comes right behind the overtime stop, ahead of every handler
+# that presses; the Simulation's dialogs come before the screens under them, and while an entry is under way its last
+# handler takes every frame the others do not know, so nothing below presses on a loading frame or the victory scene.
+# None of upstream's generic handlers is here: its Lobby stop would end Daily on its first frame, and its blind
 # taps and centred Confirm press what Daily never reads.
 PAGE_HANDLERS = [
     handle_daily_held_time,
@@ -3380,6 +4488,7 @@ PAGE_HANDLERS = [
     handle_daily_tutorial,
     handle_daily_unlock_banner,
     handle_daily_overtime,
+    handle_daily_sim_recharge,
     handle_daily_items_obtained,
     handle_daily_attendance,
     handle_daily_mail,
@@ -3409,6 +4518,15 @@ PAGE_HANDLERS = [
     handle_daily_invest_partners,
     handle_daily_invest_map,
     handle_daily_invest_list,
+    handle_daily_sim_higher,
+    handle_daily_sim_locked,
+    handle_daily_sim_prep,
+    handle_daily_sim_result,
+    handle_daily_sim_fight,
+    handle_daily_sim_formation,
+    handle_daily_sim_list,
+    handle_daily_sim_hub,
+    handle_daily_sim_in_entry,
     handle_daily_graphic_settings,
     handle_daily_notice,
     handle_daily_banner,
@@ -3431,7 +4549,8 @@ class DailyMode(TriggerTask):
                             "a Captain and visits Nightmare Dream Park while it runs: ranks it up, builds and upgrades rides, buys its AI "
                             "Automation and Another Happy Day skills with the park's own profit and claims its achievements. "
                             "Last, with Goal Combatants set, promotes and levels them and their Partners and unlocks Potential "
-                            "nodes from materials already owned. Stops on the Lobby. Presses nothing else, but for one step back when a chore "
+                            "nodes from materials already owned. With Spend Aether in Simulation on, first spends the Aether that refills by itself in "
+                            "Combat Training on what they are short of. Stops on the Lobby. Presses nothing else, but for one step back when a chore "
                             "meets a screen Daily does not know, which skips that chore.")
         self.trigger_interval = 1
         self.all_texts = []
@@ -3445,6 +4564,13 @@ class DailyMode(TriggerTask):
         self.default_config[FLOOR_SETTING] = UNITS_FLOOR
         self.config_type[FLOOR_SETTING] = {"min": 0}
         self.config_description[FLOOR_SETTING] = "Never spend Units below this many."
+        self.default_config[SIM_SETTING] = False
+        self.config_description[SIM_SETTING] = (
+            "Before investing, spends the Aether that refills by itself in Combat Training on the materials the Goal Combatants are "
+            "short of. Never uses Aether Cells, items or Crystals.")
+        self.default_config[KEEP_SETTING] = 0
+        self.config_type[KEEP_SETTING] = {"min": 0}
+        self.config_description[KEEP_SETTING] = "Never spend Aether below this many."
 
     def enable(self):
         """Stop any other mode, and start the run afresh."""

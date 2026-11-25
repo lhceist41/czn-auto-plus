@@ -95,6 +95,9 @@ CAPTIONS = {
     STORY: ("handle_next_step", "handle_close_page"),
 }
 RUN_MENU = spend_guard.holding_run_menu(None, False).__name__
+# Named, not imported: Daily imports most of the fork, and this module loads ahead of it.
+SIM_RECHARGE = "handle_daily_sim_recharge"
+SIM_FORMATION = "handle_daily_sim_formation"
 STUCK_STOP = Need(f"stuck stop ({language_check.STUCK_STOP})", language_check.STUCK_STOP)
 LANGUAGE_CHECK = Need(f"Game Language check ({language_check.check_game_language.__name__})",
                       language_check.check_game_language.__name__)
@@ -145,6 +148,9 @@ GUARDS = (
           {mode: spend_needs(mode) for mode in (CHAOS, SORTIE, STORY)}),
     # Daily's Rescue stop is in its own list rather than installed, and Daily presses through its own guarded `press`.
     Guard("Rescue stop", None, (DAILY,), {DAILY: (Need(f"Rescue stop ({RESCUE.handler})", RESCUE.handler),)}),
+    # The Simulation step's Efficiency minus point lies inside Recharge Aether's Confirm, so its stop must run first.
+    Guard("Recharge Aether stop", None, (DAILY,), {DAILY: (Need(f"Recharge Aether stop ({SIM_RECHARGE} ahead of {SIM_FORMATION})", SIM_RECHARGE,
+                                                                before=SIM_FORMATION),)}),
     Guard("Reason only", reason.__name__, (SORTIE,), {SORTIE: (
         Need(f"Reason only ({reason.charge_reason_handler(None).__name__} ahead of {CONFIRM})",
              reason.charge_reason_handler(None).__name__, before=CONFIRM),

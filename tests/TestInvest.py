@@ -688,7 +688,7 @@ class TestShape(unittest.TestCase):
         self.assertNotIn("handle", " ".join(name for name in dir(invest)))
 
     def test_the_invest_step_runs_last_after_dream_park(self):
-        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "invest"], [step.name for step in daily.STEPS])
+        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "sim", "invest"], [step.name for step in daily.STEPS])
 
     def test_the_two_settings_are_declared_with_a_pick_list_and_a_floor(self):
         task = daily.DailyMode.__new__(daily.DailyMode)

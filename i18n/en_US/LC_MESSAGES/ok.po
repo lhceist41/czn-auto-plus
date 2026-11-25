@@ -370,6 +370,12 @@ msgstr "Goal Combatants"
 msgid "Units to Keep"
 msgstr "Units to Keep"
 
+msgid "Spend Aether in Simulation"
+msgstr "Spend Aether in Simulation"
+
+msgid "Aether to Keep"
+msgstr "Aether to Keep"
+
 # Section headers this fork draws over the mode settings, English for the same reason.
 msgid "Map"
 msgstr "Map"
