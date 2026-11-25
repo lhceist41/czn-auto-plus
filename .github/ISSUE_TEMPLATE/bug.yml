@@ -1,0 +1,59 @@
+name: Bug report
+description: Something went wrong while CZN Auto+ was running.
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The more of this you fill in, the faster the bug can be found.
+        Export the logs before you restart the app: it empties its screenshots folder at each start.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown on the app's About page, for example v1.0.0.
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      description: The mode that was running when it went wrong.
+      options:
+        - Daily
+        - Chaos Manifestation
+        - Sortie
+        - Story
+        - None (the app itself, the installer or an update)
+    validations:
+      required: true
+  - type: input
+    id: start-screen
+    attributes:
+      label: Start screen
+      description: The game screen you started the mode on.
+      placeholder: The Lobby
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What was on screen when it went wrong, what the bot did or did not do, and what you expected. Include the stop message or notification text if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log zip
+      description: |
+        Press the game connection button at the left of the bar under the window's title, then Export Logs.
+        The app saves "CZN Auto+-log.zip" to your Downloads folder. Drag that file here.
+        It holds the app's logs and its screenshots of the game, so look through it first if you mind sharing those.
+        Needed for any bug while a mode runs; skip it only when the app does not start.
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional. A screenshot of the game where it went wrong.

@@ -16,6 +16,7 @@
 
 <div align="center">
 
+[![Latest release](https://img.shields.io/github/v/release/lhceist41/czn-auto-plus)](https://github.com/lhceist41/czn-auto-plus/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 [![Changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-informational)](CHANGELOG.md)
 
@@ -36,8 +37,9 @@
 - **Tells you why it stops:** most stops raise a Windows notification with the reason and what to do; the
   [few that do not](#stops-and-notifications) are logged.
 
-**Get started:** follow [Install](#install) and [Before your first run](#before-your-first-run). Use at your own risk:
-read the [disclaimer](#disclaimer).
+**Get started:** [download the latest release](https://github.com/lhceist41/czn-auto-plus/releases/latest), then follow
+[Download and install](#download-and-install) and [Before your first run](#before-your-first-run). Use at your own
+risk: read the [disclaimer](#disclaimer).
 
 > [!NOTE]
 > CZN Auto+ by lhceist41 is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which
@@ -48,47 +50,95 @@ read the [disclaimer](#disclaimer).
 ## Disclaimer
 
 A free tool for personal use. Use it at your own risk: this project is not responsible for anything that happens to
-your account.
+your account. Third-party tools that automate a game can break its terms of service and may lead to penalties or a
+suspended account.
 
 ## Requirements
 
 - Windows, and the Global PC client of Chaos Zero Nightmare, started through STOVE.
 - The game at 16:9, at least 1280x720 (1920x1080 works well).
 - Administrator rights: the game runs elevated, so without them Windows silently drops every click the app sends.
-- For now, [Git](https://git-scm.com/) and [Python 3.12](https://www.python.org/downloads/).
 
-## Install
+## Download and install
 
-There is no installer yet, so the app runs from source. Open **PowerShell as Administrator**, then run these. The first
-line puts the app in `czn-auto-plus` inside your user folder; change it to put the app somewhere else.
+1. Open the [latest release](https://github.com/lhceist41/czn-auto-plus/releases/latest) and download one installer
+   from its **Assets**:
+   - `czn-auto-plus-win32-en-setup-<version>.exe`, the full installer (the large file), with Python and the app packed
+     in. Take this one if unsure.
+   - `czn-auto-plus-win32-online-setup-<version>.exe`, a small setup that downloads Python and the app on its first
+     start.
 
-```powershell
-cd $HOME
-git clone https://github.com/lhceist41/czn-auto-plus.git
-cd czn-auto-plus
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python main.py
-```
+   Leave the **Source code** archives alone: they hold no installer.
+2. **Optional check:** the release page lists a SHA-256 for each file. In PowerShell, run `Get-FileHash` on the file you
+   downloaded, for example `Get-FileHash $HOME\Downloads\czn-auto-plus-win32-en-setup-v1.0.0.exe`, and compare its
+   Hash with the one on the page (upper or lower case does not matter).
+3. **SmartScreen:** the installer is not code-signed, so Windows may show "Windows protected your PC". Press
+   **More info**, then **Run anyway**. Your browser may warn about the download for the same reason.
+4. **Administrator rights:** Windows asks for them when the app starts (and may ask during the install). Press **Yes**.
+   The game runs elevated, so the app has to as well.
+5. **Windows Defender:** the app may offer to add its folder to Defender's exclusions. This avoids false alarms on the
+   app's files. It is your choice; if you skip it and Defender later blocks the app, add the exclusion then.
 
-Next time, open PowerShell as Administrator, run `cd $HOME\czn-auto-plus`, then `.\.venv\Scripts\Activate.ps1` and
-`python main.py`.
+The installer adds a `czn-auto-plus` shortcut to the desktop and the Start menu, and the app's window is titled
+**CZN Auto+**. By default it installs to a `czn-auto-plus` folder on your first drive other than C: when you have one,
+otherwise under Program Files or your user's local app data.
 
-If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope Process Bypass` in that window first. It
-lasts only for that window and changes nothing permanent.
+To uninstall, use **Settings > Apps** in Windows and pick `czn-auto-plus`. The uninstaller offers to delete the app's
+data. On a PC with only a C: drive the app's folder is that data, so ticking it also deletes your settings: copy the
+`configs` folder somewhere else first if you want to keep them.
 
-To update, run `git pull` in the folder, then `pip install -r requirements.txt` again.
+Prefer to run it from source? See [Running from source](#running-from-source).
+
+## First start
+
+Starting the shortcut opens the launcher window first. With the full installer the app starts right away; the online
+setup first downloads Python and the app, which takes a while. Then the **CZN Auto+** window opens.
+
+- **Start with Windows:** on the app's **Settings** page, the **App Launcher** section's **Auto Start CZN Auto+**
+  starts the launcher when you sign in to Windows. Off by default.
+- **Your settings** live in the `configs` folder inside the app's folder. To open that folder, press the game
+  connection button at the left of the bar under the window's title, then **Open folder**, **Install Folder**.
+
+## Updates
+
+By default the app updates itself from this repository's releases when it starts.
+
+- **Update by hand:** on the **Settings** page, set the **App Launcher** section's **Auto Update** to
+  **Manual Update**. The app then only tells you when a new version is out.
+- **Pick a version:** on the **About** page, press **Check for updates**, pick a version from the list and press
+  **Update**, or **Downgrade** for an older one. To stay on an older version, set Auto Update to Manual Update first,
+  or the next start moves you to the newest again.
+- **Your version** shows on the About page, for example `v1.0.0`.
+- **Only this repository:** every version updates from this repository alone, so an update never moves you to
+  steve's version, and steve's version never updates into this one.
+
+Every release and its files: [releases page](https://github.com/lhceist41/czn-auto-plus/releases). What changed,
+newest first: [CHANGELOG.md](CHANGELOG.md).
+
+## Coming from steve's ok-czn-english
+
+CZN Auto+ is a separate app with its own folder, shortcut and uninstall entry, so you can install it next to steve's
+version.
+
+1. Install CZN Auto+ as above.
+2. **Settings (optional):** with both apps closed, copy the `configs` folder from steve's version's folder into
+   CZN Auto+'s folder (in each app: game connection button, **Open folder**, **Install Folder**). Check them once on
+   the Settings page afterwards.
+3. Uninstall steve's version from **Settings > Apps** in Windows, where it is listed as `ok-czn`.
+
+**Never run both at once:** both drive the same game window.
 
 ## Before your first run
 
-1. **Show Keybinds:** in the game's Settings, Keybinds tab, set **Show Keybinds** to ON. The fights the bot plays
+1. **Game window and rights:** keep the game at 16:9, at least 1280x720, and let the app run as administrator (press
+   **Yes** when Windows asks).
+2. **Show Keybinds:** in the game's Settings, Keybinds tab, set **Show Keybinds** to ON. The fights the bot plays
    itself (Sortie, Story fights, and Chaos fights before Captain Lv 30) play cards by these keys.
-2. **Game Language:** keep it on **English** on the app's Settings page. If it does not match the game, the run stops
+3. **Game Language:** keep it on **English** on the app's Settings page. If it does not match the game, the run stops
    and says what to change.
-3. **Story Auto and Fast Forward:** nothing to set. The bot presses Skip on story scenes and turns the dialogue bar's
+4. **Story Auto and Fast Forward:** nothing to set. The bot presses Skip on story scenes and turns the dialogue bar's
    Auto and Fast Forward on by itself.
-4. **Start screen:** open the screen the mode starts from, pick the mode on the **Tasks** page and press **Run task**.
+5. **Start screen:** open the screen the mode starts from, pick the mode on the **Tasks** page and press **Run task**.
 
 | Mode | Start it on |
 | --- | --- |
@@ -282,12 +332,26 @@ options, stay free text.
 
 ## Troubleshooting
 
-1. **Clicks do nothing:** start the app from a PowerShell opened as Administrator.
-2. **Antivirus:** add the folder you run the app from to your exceptions, Windows Defender included.
+1. **Clicks do nothing:** the app needs administrator rights. Close it, start it again from its shortcut and press
+   **Yes** when Windows asks. Running from source, start it from a PowerShell opened as Administrator.
+2. **Antivirus:** add the app's folder to your exceptions, Windows Defender included.
 3. **Wrong reads:** keep **Game Language** on English, turn off graphics card filters and sharpening, keep the game's
    default brightness, and close overlays that draw over the game.
 4. **Resolution:** run the game at 16:9, at least 1280x720.
-5. **Still stuck:** update (`git pull`, then `pip install -r requirements.txt`) and try again.
+5. **Still stuck:** update (About page, **Check for updates**) and try again, then [report a bug](#reporting-a-bug).
+
+## Reporting a bug
+
+Open a [bug report](https://github.com/lhceist41/czn-auto-plus/issues/new/choose) and fill in the form:
+
+- your version, from the About page;
+- the mode, and the screen you started it on;
+- what was on screen when it went wrong, and what the bot did or did not do;
+- the log zip: press the game connection button at the left of the bar under the window's title, then
+  **Export Logs**. The app saves `CZN Auto+-log.zip` to your Downloads folder and shows it. Attach that file.
+
+Export the logs before you restart the app: it empties its screenshots folder at each start. The zip holds the app's
+logs and its screenshots of the game, so look through it first if you mind sharing those.
 
 ---
 
@@ -295,7 +359,17 @@ options, stay free text.
 
 ### Running from source
 
-Use Python 3.12 in a `.venv` inside the checkout. In PowerShell:
+You need [Git](https://git-scm.com/) and [Python 3.12](https://www.python.org/downloads/). Open **PowerShell as
+Administrator** (without it Windows drops the app's clicks on the game) and clone the repository. These lines put it
+in `czn-auto-plus` inside your user folder:
+
+```powershell
+cd $HOME
+git clone https://github.com/lhceist41/czn-auto-plus.git
+cd czn-auto-plus
+```
+
+Use Python 3.12 in a `.venv` inside the checkout:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -309,6 +383,16 @@ python main_debug.py    # debug mode, with extra logging and a local control por
 ```powershell
 .\run_tests.ps1         # every tests\Test*.py, in one process bar the manifest check
 ```
+
+`requirements-dev.txt` adds only developer tooling; to just run the app, `pip install -r requirements.txt` is
+enough. Next time, open PowerShell as Administrator, `cd` into the checkout, then run `.\.venv\Scripts\Activate.ps1`
+and `python main.py`.
+
+If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope Process Bypass` in that window first. It
+lasts only for that window and changes nothing permanent.
+
+To update, run `git pull` in the checkout, then `pip install -r requirements.txt` again. A checkout from source does
+not update itself.
 
 ### Layout
 
@@ -357,13 +441,14 @@ The app only reads the compiled `.mo` files, so run `python scripts/compile_i18n
 
 ### Releases
 
-This fork has no releases yet.
-
-What changed so far, newest first: [CHANGELOG.md](CHANGELOG.md).
+Releases are built on demand by `.github/workflows/release-en.yml` from a version written as `MAJOR.MINOR.PATCH`
+(tag `v1.0.0` and up). It refuses to build unless [CHANGELOG.md](CHANGELOG.md) has exactly one section headed with
+that tag, for example `## v1.0.0`, and that section becomes the release notes.
 
 ## Credits
 
 * [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english) - the project CZN Auto+ is built on
-* [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes) - the original project, and the app icon
+* [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes) - the original project
 * [ok-script](https://github.com/ok-oldking/ok-script)
 * [OnnxOCR](https://github.com/ok-oldking/OnnxOCR)
+* [pyappify](https://github.com/ok-oldking/pyappify) - the installer, launcher and updater

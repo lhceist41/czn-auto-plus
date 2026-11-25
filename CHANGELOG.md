@@ -4,9 +4,31 @@ All notable changes to **CZN Auto+** are documented in this file.
 
 CZN Auto+ is automation for the Global PC client of Chaos Zero Nightmare. It is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes). Thanks to both.
 
-The newest changes come first. Each section is the day a change reached the project, written as `YYYY-MM-DD`, and opens with a one-line summary, then lists what you need to do, what is new, changed and fixed, what came in from steve's version, and known issues when there are any. The layout is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project has no version numbers yet.
+The newest changes come first. Releases are numbered `vMAJOR.MINOR.PATCH` from `v1.0.0` on, and each release has a section headed with its version, for example `## v1.0.0`; that section is also the release's notes on GitHub. The sections headed with a date, written as `YYYY-MM-DD`, are the days changes reached the project before the first release. Each section opens with a one-line summary, then lists what you need to do, what is new, changed and fixed, what came in from steve's version, and known issues when there are any. The layout is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
+
+## v1.0.0
+
+The first release of CZN Auto+, with an installer: it does your daily chores and plays Chaos Manifestation, Sortie and Story on the Global PC client of Chaos Zero Nightmare by reading the screen and pressing buttons. It holds every change in the [changelog](https://github.com/lhceist41/czn-auto-plus/blob/master/CHANGELOG.md) so far.
+
+### What you need to do
+
+- **Install:** from this release's Assets, download `czn-auto-plus-win32-en-setup-v1.0.0.exe` (the full installer) or `czn-auto-plus-win32-online-setup-v1.0.0.exe` (a small setup that downloads Python and the app on its first start). The installer is not code-signed, so on "Windows protected your PC" press **More info**, then **Run anyway**. The app asks for administrator rights when it starts, because the game runs elevated. Then follow [Before your first run](https://github.com/lhceist41/czn-auto-plus#before-your-first-run).
+- **Coming from steve's ok-czn-english:** CZN Auto+ installs next to it, in its own folder. Copy the `configs` folder across if you want your settings, uninstall the old one, and never run both at once. [The steps](https://github.com/lhceist41/czn-auto-plus#coming-from-steves-ok-czn-english).
+- **Use at your own risk:** third-party tools that automate a game can break its terms of service and may lead to penalties or a suspended account.
+
+### What it does
+
+- **Daily:** claims attendance, all mail, the ready Activity rewards and achievements, the Nightmare Carnival's attendance and The Path of a Captain's tiers, runs Nightmare Dream Park with the park's own profit while the event is on, and promotes and levels the Combatants you name from materials you already own. With Spend Aether in Simulation on (off by default), it first spends spare Aether in Simulation on what those Combatants are short of.
+- **Chaos Manifestation:** walks from the Lobby to The Blue Pot and plays whole runs: routes, events, cards, shops, equipment and fights.
+- **Sortie:** plays whole Sortie runs and picks every card in its fights itself.
+- **Story:** skips story scenes, plays story fights and a chapter's open Battle Missions, and hands a chapter's Chaos stage to Chaos mode and back.
+- **Safe by default:** stops instead of spending Crystals or money, deleting saves or abandoning a run nobody asked to leave, and most stops raise a Windows notification saying why. See [what the bot changes on your account](https://github.com/lhceist41/czn-auto-plus#what-the-bot-changes-on-your-account).
+- **Updates:** by default the app updates itself from this repository's releases when it starts, never from or to steve's version. You can switch to manual updates or pick a version on the About page.
+- **Bug reports:** [open a bug report](https://github.com/lhceist41/czn-auto-plus/issues/new/choose) with your version from the About page and the log zip from **Export Logs**.
+
+CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes), and runs on [ok-script](https://github.com/ok-oldking/ok-script) with the [pyappify](https://github.com/ok-oldking/pyappify) installer. Thanks to all of them.
 
 ## 2026-11-25
 
