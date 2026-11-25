@@ -47,8 +47,10 @@ IN_RUN = "spend or discard within the run"
 # Words `ocr.po` maps, in both forms, and upstream's own literals. "Escape" stays English: the Global client's button
 # that abandons a run, on the resume prompt and both battle menus. Card text reading Escape counts too, as the card
 # named Retreat does.
+# Two lines the Global client's Recharge Aether dialog prints inside the band, so its cancel never rests on the title above
+# the band or on the one sentence reading Aether. A bare "Recharg" would also match the card Recharging and "Recharge Tenacity".
 MARKERS = {
-    ACCOUNT: ("补充理性", "Charge Reason"),
+    ACCOUNT: ("补充理性", "Charge Reason", "recharging method", "to recharge"),
     PURCHASE: ("购买", "Buy"),
     DELETION: ("记忆消除",),
     RETREAT: ("逃脱", "脱逃", "Retreat", "Escape"),

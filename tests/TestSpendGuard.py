@@ -860,6 +860,71 @@ class TestCardText(unittest.TestCase):
         self.assertEqual("crystal", spend_guard.marker_in(["2crystallization30crystals"], spend_guard.ACCOUNT))
 
 
+# The Recharge Aether dialog as OCR read it off the Global client, its slider preselected at 99 units. The title sits
+# above the Confirm band and the timers below it.
+RECHARGE_AETHER = [
+    ("5,259", 0.826, 0.048), ("5/240+", 0.953, 0.046), ("Recharge Aether", 0.502, 0.138), ("Select recharging method", 0.501, 0.220),
+    ("In Possession", 0.255, 0.450), ("99", 0.359, 0.451), ("0", 0.454, 0.452), ("7", 0.549, 0.450), ("5259", 0.644, 0.449),
+    ("Use 99 unit(s) to recharge 99 Aether.", 0.501, 0.579), ("《", 0.208, 0.690), ("99", 0.711, 0.692), ("×", 0.216, 0.804),
+    ("取消", 0.351, 0.803), ("确认", 0.666, 0.804), ("Until full recharge", 0.263, 0.906), ("23:24:20", 0.445, 0.903),
+    ("|Until next recharge", 0.580, 0.905), ("00:00:20", 0.767, 0.903),
+]
+RECHARGE_METHOD = "Select recharging method"
+RECHARGE_SENTENCE = "Use 99 unit(s) to recharge 99 Aether."
+# Card names and text holding the same stem, from `game_text.py` and `game_data.py`.
+RECHARGE_CARD_LINES = ("Recharging", "2 Charging to Beam Shooter", "Recharge Tenacity", "If the target is in a Ravage state, recharge Tenacity")
+
+
+def without(frame, *names):
+    """Drop boxes from a captured frame.
+
+    Args:
+        frame: `(name, x, y)` triples.
+        *names: The texts to drop.
+
+    Returns:
+        The remaining triples.
+    """
+    return [(name, x, y) for name, x, y in frame if name not in names]
+
+
+class TestRechargeAether(unittest.TestCase):
+    """The Recharge Aether dialog spends 99 Cells on its Confirm, so it is cancelled on any one of its lines in the band."""
+
+    def assertCancelled(self, texts):
+        task = FakeTask(texts, node_status={})
+        self.assertIs(True, confirm(task))
+        self.assertTrue(task.disabled)
+        self.assertEqual(["取消"], task.clicked)
+        self.assertEqual(1, len(task.notifications))
+        self.assertIn(spend_guard.ACCOUNT, task.notifications[0])
+
+    def test_the_dialog_is_cancelled(self):
+        self.assertCancelled(RECHARGE_AETHER)
+
+    def test_the_dialog_is_cancelled_without_its_aether_sentence(self):
+        self.assertCancelled(without(RECHARGE_AETHER, RECHARGE_SENTENCE))
+
+    def test_each_line_alone_cancels(self):
+        bare = without(RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE)
+        self.assertIsNone(spend_guard.risky_confirm(FakeTask(bare, node_status={})), "the rest of the frame holds no marker")
+        # The sentence with its Aether misread, so only the new words can carry it.
+        for line, y in ((RECHARGE_METHOD, 0.220), ("Use 99 unit(s) to recharge 99 Acther.", 0.579)):
+            with self.subTest(line=line):
+                self.assertCancelled([*bare, (line, 0.501, y)])
+
+    def test_recharge_card_text_is_no_spend(self):
+        """A shop or reward dialog over one of these cards is confirmed as before."""
+        for line in RECHARGE_CARD_LINES:
+            with self.subTest(line=line):
+                task = dialog("Remove this card?", line, "75 Credits", node_status={})
+                self.assertIsNone(spend_guard.risky_confirm(task))
+                self.assertIs(True, confirm(task))
+                self.assertEqual(["确认"], task.clicked)
+                self.assertFalse(task.disabled)
+                self.assertFalse(spend_guard.spends_or_discards(FakeTask([(line, 0.5, 0.5)])))
+
+
 # The same dialog over Select Card Space as OCR read it, Confirm read cleanly, with a card's text showing through its
 # button strip on the left.
 SELECT_CARD_SPACE_SKIP = [
