@@ -10,14 +10,20 @@ The newest changes come first. Each section is the day a change reached the proj
 
 ## 2026-11-25
 
-Daily saves the screen it stops on when it does not know it and goes on investing after a Level Up reaches the cap, Chaos waits a moment for The Blue Pot on a map still fading in, and the fight record tells wins and losses on the Global client.
+Daily skips a chore stuck on a screen it does not know instead of stopping, saves a picture of that screen and goes on investing after a Level Up reaches the cap, Chaos waits a moment for The Blue Pot on a map still fading in, the fight record tells wins and losses on the Global client, and the Recharge Aether dialog is cancelled more reliably.
 
 ### New
 
 - **Daily:** when Daily stops on a screen it does not know, it first saves that screen as a picture in the `logs\unknown` folder, named by the date and time, and the log names the file. Attach it when you report the stop. The stop and its message are as before, and if the picture cannot be saved, Daily still stops.
 
+### Changed
+
+- **Daily:** when one of Daily's chores (the mail, the Activity rewards, the achievements, the Carnival attendance, the Event list visit with The Path of a Captain and Dream Park, or the invest step) sits on a screen Daily does not know for 30 seconds, Daily now skips that chore instead of stopping. It saves the screen as a picture in `logs\unknown`, named by the date, the time and the chore, and makes one press back: the screen's back arrow when it shows lit in the top-left corner, otherwise Esc, which is not pressed while the screen may be the Lobby. If that Esc opens Graphic Settings, Daily closes it by its X. It then leaves the chore's screens it knows the way it always does and goes on with the next chore from the Lobby. The log names the chore it skips, and the finish message says `skipped` for it and names its picture. A skipped invest step keeps what it read in `data/farm_goals.json`.
+- **Daily:** Daily still stops with nothing pressed, so the press back never lands on a dialog or interrupts a spend, when the screen shows Confirm, Cancel, Enter, Replenish or a button Daily never presses, while a ride upgrade, a Rank Up, a park skill or an invest spend waits for its outcome, when no chore is under way, and when two chores have already been skipped in that run. When the screen is still unknown 30 seconds after the press back, Daily stops and says it could not get back to the Lobby. Each of these stops saves its picture too, and when chores were skipped earlier in the run, its message names them.
+
 ### Fixed
 
+- **Spending safety:** the Recharge Aether dialog is now cancelled and the run stopped even when its line naming Aether does not read: the bot also knows the dialog by its Select recharging method line and by the line saying what the chosen amount will recharge. Before, a misread of that one word could let the bot press the dialog's Confirm. Card text such as Recharging or Recharge Tenacity is not taken for the dialog, so a shop or reward dialog over those cards is confirmed as before.
 - **Chaos Manifestation:** on the walk from the Lobby, Chaos no longer stops on its first look at the Chaos Manifestation map while the map is still fading in. It waits up to 6 seconds with nothing pressed and opens The Blue Pot as soon as it reads. Only when The Blue Pot still has not read after the wait does it stop, with the usual message.
 - **Fights:** the fight record in the `data` folder now ends a fight on the Global client as lost when the screen shows Battle failed, and as won when its result screen shows MVP beside Reward, instead of leaving the result unknown when neither a card reward, the team's HP nor a next fight in the same run told it.
 - **Daily:** with Goal Combatants set, Daily no longer stops on an unknown screen when a Level Up reaches the cap, the game opens that Combatant's Promotion panel by itself, its button reads something other than Promotions and its material counter does not read, for example a short counter whose red first number is missed. It leaves the panel by its back arrow and goes on to the Partner, Potential and the next Combatant. Nothing new can be spent: a panel whose button reads Promotions is still pressed only with its counter read whole. Where the finish message names such a Promotion as short, it says "counter unread".

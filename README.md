@@ -125,7 +125,11 @@ every pending attendance day, never Check-In Make-Up or the Exchange. In the Eve
 The Path of a Captain, then visits Nightmare
 Dream Park while the event runs. In the park it ranks up, builds and upgrades rides, buys the park skills AI Automation
 and Another Happy Day and claims the park's achievements, all with the park's own profit: it presses a price only when it
-reads as park profit, and stops on a Crystal or money price. Daily stops on the Lobby and presses nothing else.
+reads as park profit, and stops on a Crystal or money price. Daily stops on the Lobby and presses nothing else, except
+for one press back when a chore sits on a screen Daily does not know for 30 seconds, and the X of Graphic Settings when
+that press opens it: it skips that chore and goes on with the next, at most twice a run, and the finish message names
+each skip. On a dialog, while a spend awaits its outcome, or when the screen stays unknown after that press, it stops
+with nothing more pressed.
 
 With **Goal Combatants** set, Daily ends by investing in them, one at a time in the list's order, from materials and Units
 you already hold: each one's Promotion, Level Up to the cap, its Partner's Promotion and Level Up, and Potential node 01,
