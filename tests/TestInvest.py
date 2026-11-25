@@ -1233,8 +1233,9 @@ class TestLevelUpToTheCap(Invest):
     REST = [SELENA_STATS_30, SELENA_PARTNERS, ROSARIA_REPLENISH, SELENA_PARTNERS, SELENA_MAP] + [SELENA_NODE_01_DONE] * SETTLED + [SELENA_MAP, LIST]
 
     def test_the_self_opened_promotion_panel_gets_only_the_back_arrow_and_the_step_goes_on_to_the_next_unit(self):
-        """The mission panel is left by the back arrow at once, Selena's visit runs on, and Mika's card is pressed next.
-        Negative control: with the panel's counter required again, the panel is a screen Daily does not know and it stops."""
+        """The mission panel is left by the back arrow at once, Selena's visit runs on, and Mika's card is pressed next. The panel
+        was left unread, so Selena reads partial. Negative controls: with the unread mark taken out she reads visited; with the
+        panel's counter required again, the panel is a screen Daily does not know and it stops."""
         self.after_mei_lin()
         self.run_screens(self.to_cap() + [SELENA_MISSION, SELENA_MISSION_NO_COUNTER] + self.REST)
         self.assertNeverPressed()
@@ -1245,7 +1246,14 @@ class TestLevelUpToTheCap(Invest):
         inv = daily.invest_state(self.task)
         self.assertEqual([("Selena", invest.LEVEL)], inv["spends"])
         self.assertEqual("Mika", inv["visit"]["unit"])
-        self.assertEqual({"Mei Lin": invest.VISITED, "Selena": invest.VISITED, "Mika": invest.UNVISITED, "Rei": invest.UNVISITED}, self.units_read())
+        self.assertEqual({"Mei Lin": invest.VISITED, "Selena": invest.PARTIAL, "Mika": invest.UNVISITED, "Rei": invest.UNVISITED}, self.units_read())
+        self.assertEqual(1, inv["notes"].count(daily.unread_words({"unit": "Selena"}, invest.PROMOTION)), inv["notes"])
+        self.task = InvestTask(self.goals)
+        self.to_invest()
+        self.after_mei_lin()
+        with mock.patch.object(daily, "left_unread", lambda task, action, why=None: None):
+            self.run_screens(self.to_cap() + [SELENA_MISSION, SELENA_MISSION_NO_COUNTER] + self.REST)
+        self.assertEqual(invest.VISITED, self.units_read()["Selena"])
         self.task = InvestTask(self.goals)
         self.to_invest()
         self.after_mei_lin()
@@ -1260,9 +1268,10 @@ class TestLevelUpToTheCap(Invest):
         self.assertStopped("does not know this screen")
 
     def test_with_the_name_read_the_self_opened_panel_writes_its_mission_line_and_presses_only_the_back_arrow(self):
-        """No half-drawn card drops the name check, so the panel is read: short, written without a stage and a counter, and left."""
+        """No half-drawn card drops the name check, so the panel is read once its counterless reading has held: short, written
+        without a stage and a counter, and left."""
         self.after_mei_lin()
-        self.run_screens(self.to_cap(drawing=False) + [SELENA_MISSION, SELENA_STATS_30])
+        self.run_screens(self.to_cap(drawing=False) + [SELENA_MISSION] * SETTLED + [SELENA_STATS_30])
         self.assertNeverPressed()
         self.assertCardsAndPressed(daily.OPEN_LEVEL_UP, daily.AUTO_REGISTER, daily.LEVEL_UP, daily.RESULT_CLOSE, daily.RESULT_CLOSE,
                                    daily.PANEL_LEAVE, daily.PARTNERS_TAB)
@@ -1273,11 +1282,29 @@ class TestLevelUpToTheCap(Invest):
         self.assertIn("Selena: level, short: promotion counter unread (Clear the Promotion Mission [Veteran Captain])",
                       daily.invest_summary(daily.invest_state(self.task)))
 
+    def test_a_level_up_panel_left_once_for_the_name_check_then_levelled_reads_as_without_that_pass(self):
+        """One unknown pass before Selena's Level Up panel, the panel left, reopened and levelled to the cap, the mission panel read
+        whole: she reads visited with the same lines as the visit without that pass."""
+        mission = edited(SELENA_MISSION, ("/32", "1/32"))
+        outcome = {}
+        for dropped in (False, True):
+            self.task = InvestTask(self.goals)
+            self.to_invest()
+            self.after_mei_lin()
+            start = [LIST, SELENA_STATS] + ([(), SELENA_LEVEL, SELENA_STATS] if dropped else [])
+            rest = [SELENA_LEVEL] + [SELENA_REGISTERED] * SETTLED + [SELENA_LEVELLED, SELENA_RETURN] + [mission] * SETTLED
+            self.run_screens(start + rest + self.REST)
+            self.assertEqual(0, self.task.disabled)
+            outcome[dropped] = (self.units_read()["Selena"], [(line["action"], line["have"], line["need"]) for line in self.lines()],
+                                daily.invest_state(self.task)["spends"])
+        self.assertEqual(invest.VISITED, outcome[False][0])
+        self.assertEqual(outcome[False], outcome[True])
+
     def test_a_stop_midway_leaves_the_lines_read_and_the_units_not_reached_marked_unvisited(self):
         """Daily stops on a screen it does not know in Selena's visit: the file holds her Partner's line, Selena partly read, Mika and Rei
         unvisited. Negative control: written only once every unit is visited, the stop leaves no file."""
         self.after_mei_lin()
-        stopped_in_visit = self.to_cap(drawing=False) + [SELENA_MISSION, SELENA_STATS_30, SELENA_PARTNERS, ROSARIA_REPLENISH]
+        stopped_in_visit = self.to_cap(drawing=False) + [SELENA_MISSION] * SETTLED + [SELENA_STATS_30, SELENA_PARTNERS, ROSARIA_REPLENISH]
         self.run_screens(stopped_in_visit + [()] * (daily.UNKNOWN_SECONDS + 1))
         self.assertStopped("does not know this screen")
         self.assertEqual([("Selena", invest.PROMOTION), ("Selena", invest.PARTNER_PROMOTION)], [(line["unit"], line["action"]) for line in self.lines()])
@@ -1538,7 +1565,7 @@ class TestPotential(Invest):
         visit = self.visiting(phase=daily.TO_POTENTIAL)
         visit["node"] = "02"
         for _ in range(SETTLED + 2):
-            visit["nodes_done"] = {"01"}
+            visit["nodes_done"], visit["unread"] = {"01"}, set()
             self.run_screens([NODE_01_DONE])
         self.assertGreater(len(daily.invest_state(self.task)["notes"]), 1)
 
@@ -1659,6 +1686,277 @@ class TestPotential(Invest):
         with mock.patch.object(invest, "potential_map", lambda task: True), mock.patch.object(invest, "only_match", lambda *args: match):
             self.run_screens([BLENDED])
         self.assertPressed(daily.NODE_01_ENTRY)
+
+
+# A ready panel on a pass that read its button as one other box and dropped its counter; a Stats tab whose corner misread at
+# the cap; node 02's panels with their counter's first number dropped, under a short button, under `Activate`, and under
+# `Activate` misread.
+PROMOTION_READY_UNREAD = replaced_at(without(PROMOTION_READY, "15/15"), (0.860, 0.920), "Promotion")
+STATS_CORNER_MISREAD = edited(STATS, ("Promotions", "Promotion"))
+NODE_02_SHORT_UNREAD = edited(NODE_02_GATED, ("6/3", "/3"), ("Promotion required", "Replenish Materials"))
+NODE_02_READY_UNREAD = edited(NODE_02, ("14/4", "/4"))
+NODE_02_FLICKER = edited(NODE_02, ("14/4", "/4"), ("Activate", "Activat"))
+
+
+class TestReadWhole(Invest):
+    """A goal unit reads `visited` only when every panel of its visit was read whole; a counterless short reading counts only once it holds."""
+
+    def ended(self):
+        """End the visit as the map does once its nodes are done, and say how the unit reads in the goal file."""
+        daily.end_visit(self.task)
+        return self.units_read()["Mei Lin"]
+
+    def again(self, phase=daily.TO_PROMOTE):
+        """Start over on a new task, standing on Mei Lin's visit."""
+        self.task = InvestTask()
+        self.to_invest()
+        return self.visiting(phase=phase)
+
+    def test_a_visit_with_every_panel_read_ends_visited(self):
+        self.visiting(phase=daily.TO_POTENTIAL)
+        self.assertEqual(invest.VISITED, self.ended())
+
+    def test_a_panel_left_for_want_of_the_name_check_ends_partial_unless_read_again(self):
+        """Mei Lin's Promotion panel after a screen Daily did not know, then her Stats tab and the panel read whole: visited.
+        Negative control: the visit ending before the panel is read again reads partial."""
+        self.visiting()["checked"] = False
+        self.run_screens([PROMOTION_MERGE])
+        self.assertPressed(daily.PANEL_LEAVE)
+        self.assertEqual({invest.PROMOTION}, daily.invest_state(self.task)["visit"]["unread"])
+        self.tick(daily.NAV_WAIT)
+        self.run_screens([STATS, PROMOTION_MERGE])
+        self.assertPressed(daily.PANEL_LEAVE, daily.OPEN_PROMOTION, daily.PANEL_LEAVE)
+        self.assertEqual(invest.VISITED, self.ended())
+        self.again()["checked"] = False
+        self.run_screens([PROMOTION_MERGE])
+        self.assertEqual(invest.PARTIAL, self.ended())
+
+    def test_a_level_up_or_node_panel_left_for_want_of_the_name_check_ends_partial(self):
+        for phase, screens, target in ((daily.TO_LEVEL, [LEVEL_PANEL], daily.PANEL_LEAVE), (daily.TO_POTENTIAL, [NODE_02] * SETTLED, daily.NODE_LEAVE)):
+            with self.subTest(target=target):
+                self.again(phase).update(checked=False, node="02", nodes_done={"01"})
+                self.run_screens(screens)
+                self.assertOnlyPressed(target)
+                self.assertEqual(invest.PARTIAL, self.ended())
+
+    def test_a_node_left_for_want_of_the_name_check_and_read_whole_later_ends_visited(self):
+        """Node 02 short with its counter read, node 01 with nothing left to buy: each read whole once the name is read again."""
+        for opened, screen in (("02", NODE_02_GATED), ("01", NODE_01_DONE)):
+            with self.subTest(opened=opened):
+                visit = self.again(daily.TO_POTENTIAL)
+                visit.update(checked=False, node=opened, nodes_done={"01"} if opened == "02" else set())
+                self.run_screens([screen])
+                self.assertEqual({invest.NODE_02 if opened == "02" else invest.NODE_01}, visit["unread"])
+                visit["checked"] = True
+                self.tick(daily.NAV_WAIT)
+                self.run_screens([screen] * SETTLED)
+                self.assertEqual(invest.VISITED, self.ended())
+
+    def test_a_go_reading_after_a_held_counterless_one_leaves_the_null_line_and_the_unit_partial(self):
+        """The null-count line stays, so the unit must be reread. Negative control: a whole short reading after it gives the line
+        its counts and the unit reads visited."""
+        self.visiting()
+        self.run_screens([PROMOTION_READY_UNREAD] * SETTLED + [PROMOTION_READY])
+        self.assertOnlyPressed(daily.PANEL_LEAVE)
+        self.assertEqual((None, None), (self.lines()[0]["have"], self.lines()[0]["need"]))
+        self.assertEqual(invest.PARTIAL, self.ended())
+        self.again()
+        self.run_screens([PROMOTION_READY_UNREAD] * SETTLED + [PROMOTION_REPLENISH])
+        self.assertEqual((8, 15), (self.lines()[0]["have"], self.lines()[0]["need"]))
+        self.assertEqual(invest.VISITED, self.ended())
+
+    def test_a_panel_left_for_want_of_the_name_check_then_reopened_and_spent_ends_visited(self):
+        """The Promotion panel left once, reopened from Stats and promoted; the game shows no Promotion panel again. The name-check
+        note goes too. Negative control: left and never reopened, the unit reads partial with the note."""
+        self.visiting()["checked"] = False
+        self.run_screens([PROMOTION_READY])
+        self.tick(daily.NAV_WAIT)
+        self.run_screens([STATS] + [PROMOTION_READY] * SETTLED + [PROMOTED])
+        self.assertPressed(daily.PANEL_LEAVE, daily.OPEN_PROMOTION, daily.PROMOTE, daily.RESULT_CLOSE)
+        inv = daily.invest_state(self.task)
+        self.assertEqual([("Mei Lin", invest.PROMOTION)], inv["spends"])
+        self.assertNotIn(daily.unread_words(inv["visit"], invest.PROMOTION), inv["notes"])
+        self.assertEqual(invest.VISITED, self.ended())
+        self.again()["checked"] = False
+        self.run_screens([PROMOTION_READY])
+        self.assertIn(daily.unread_words({"unit": "Mei Lin"}, invest.PROMOTION), daily.invest_state(self.task)["notes"])
+        self.assertEqual(invest.PARTIAL, self.ended())
+
+    def test_node_02_at_its_activate_cap_read_whole_after_a_name_drop_ends_visited(self):
+        """Negative control: left once for the name check and not read again, it reads partial."""
+        for read_again in (True, False):
+            with self.subTest(read_again=read_again):
+                visit = self.again(daily.TO_POTENTIAL)
+                visit.update(node="02", nodes_done={"01"}, checked=False)
+                visit["spent"][invest.NODE_02] = daily.ACTIVATE_CAP
+                self.run_screens([NODE_02])
+                if read_again:
+                    visit["checked"] = True
+                    self.tick(daily.NAV_WAIT)
+                    self.run_screens([NODE_02] * SETTLED)
+                self.assertOnlyPressed(daily.NODE_LEAVE)
+                self.assertEqual(invest.VISITED if read_again else invest.PARTIAL, self.ended())
+
+    def test_a_counterless_node_reading_while_activate_waits_neither_settles_it_nor_frees_the_corner(self):
+        """`Activate 14/4` pressed, then four times one misread pass and the same panel again: one press, filed as changing nothing,
+        as without the misread passes. The misread pass is still a screen Daily knows: no stop, the name check kept."""
+        visit = self.visiting(phase=daily.TO_POTENTIAL)
+        visit["node"], visit["nodes_done"] = "02", {"01"}
+        self.run_screens([NODE_02] * SETTLED)
+        self.assertPressed(daily.ACTIVATE)
+        guard = daily.invest_state(self.task)["guard"]
+        self.run_screens([NODE_02_FLICKER])
+        inv = daily.invest_state(self.task)
+        self.assertIsNotNone(inv["spend"])
+        self.assertEqual(guard, inv["guard"])
+        self.assertTrue(visit["checked"])
+        for _ in range(4):
+            self.run_screens([NODE_02_FLICKER] + [NODE_02] * SETTLED)
+        self.assertEqual(1, sum(["Activate"] == under for under in self.task.under), self.task.under)
+        self.assertEqual([], daily.invest_state(self.task)["spends"])
+        self.assertIn(invest.NODE_02, visit["no_effect"])
+
+    def test_a_real_activation_settles_on_the_first_differing_whole_reading_after_a_counterless_one(self):
+        visit = self.visiting(phase=daily.TO_POTENTIAL)
+        visit["node"], visit["nodes_done"] = "02", {"01"}
+        self.run_screens([NODE_02] * SETTLED + [NODE_02_FLICKER, NODE_02_LV2])
+        self.assertEqual([("Mei Lin", invest.NODE_02)], daily.invest_state(self.task)["spends"])
+        self.assertIsNone(daily.invest_state(self.task)["spend"])
+
+    def test_a_counterless_node_reading_that_outlasts_the_spend_wait_files_the_spend_as_changing_nothing(self):
+        """Then the panel is left by its back arrow, nothing more pressed."""
+        visit = self.visiting(phase=daily.TO_POTENTIAL)
+        visit["node"], visit["nodes_done"] = "02", {"01"}
+        self.run_screens([NODE_02] * SETTLED + [NODE_02_FLICKER] * (daily.SPEND_WAIT + 1))
+        self.assertPressed(daily.ACTIVATE, daily.NODE_LEAVE)
+        self.assertEqual([], daily.invest_state(self.task)["spends"])
+        self.assertEqual({invest.NODE_02}, visit["no_effect"])
+        self.assertEqual(0, self.task.disabled)
+
+    def test_a_panel_before_the_name_was_ever_read_marks_nothing(self):
+        """The mark is for a check that dropped, not one never made: such a unit reads unvisited anyway."""
+        self.visiting().update(checked=False, arrived=False)
+        self.run_screens([PROMOTION_MERGE])
+        self.assertEqual(set(), daily.invest_state(self.task)["visit"]["unread"])
+
+    def test_a_partner_强化_that_does_not_read_alone_ends_partial(self):
+        """Negative control: a 强化 that reads alone is pressed, and the panel read whole leaves the visit visited."""
+        self.visiting(phase=daily.TO_PARTNER)
+        self.run_screens([PARTNERS_MERGED])
+        self.assertPressed(daily.POTENTIAL_TAB)
+        self.assertEqual(invest.PARTIAL, self.ended())
+        self.again(daily.TO_PARTNER)
+        self.run_screens([PARTNERS, PARTNER_MISSION])
+        self.assertPressed(daily.PARTNER_UPGRADE, daily.PANEL_LEAVE)
+        self.assertEqual(invest.VISITED, self.ended())
+
+    def test_a_stats_corner_misread_at_the_cap_ends_partial(self):
+        """The Promotion panel is never opened. Negative control: with the Promotion already read, the same tab marks nothing."""
+        self.visiting()
+        self.run_screens([STATS_CORNER_MISREAD])
+        self.assertPressed(daily.PARTNERS_TAB)
+        self.assertIn("Mei Lin: the Stats button reads 'Promotion' at the cap, so its Promotion panel was not opened",
+                      daily.invest_state(self.task)["notes"])
+        self.assertEqual(invest.PARTIAL, self.ended())
+        self.again()["read"].add(invest.PROMOTION)
+        self.run_screens([STATS_CORNER_MISREAD])
+        self.assertEqual(invest.VISITED, self.ended())
+
+    def test_a_node_panel_naming_another_node_ends_partial(self):
+        for screen, opened in ((NODE_02, "01"), (NODE_01_DONE, "02")):
+            with self.subTest(opened=opened):
+                self.again(daily.TO_POTENTIAL)["node"] = opened
+                self.run_screens([screen] * SETTLED)
+                self.assertOnlyPressed(daily.NODE_LEAVE)
+                self.assertEqual(invest.PARTIAL, self.ended())
+
+    def test_a_spend_that_changed_nothing_ends_partial(self):
+        self.visiting()
+        self.run_screens([PROMOTION_READY] * (SETTLED + daily.SPEND_WAIT + 1))
+        self.assertPressed(daily.PROMOTE, daily.PANEL_LEAVE)
+        self.assertEqual(invest.PARTIAL, self.ended())
+
+    def test_one_counterless_short_reading_presses_and_writes_nothing_and_the_go_word_that_follows_promotes(self):
+        """Negative control: with no settle, that one reading gets the back arrow and a line with no counts, and the ready panel
+        that follows is left unspent."""
+        self.visiting()
+        self.run_screens([PROMOTION_READY_UNREAD] + [PROMOTION_READY] * SETTLED)
+        self.assertPressed(daily.PROMOTE)
+        self.assertEqual({}, daily.invest_state(self.task)["lines"])
+        self.assertFalse(os.path.exists(self.goals_file))
+        self.again()
+        with mock.patch.object(daily, "PANEL_SETTLE", 0):
+            self.run_screens([PROMOTION_READY_UNREAD] + [PROMOTION_READY] * SETTLED)
+        self.assertOnlyPressed(daily.PANEL_LEAVE)
+        self.assertEqual((None, None), (self.lines()[0]["have"], self.lines()[0]["need"]))
+
+    def test_a_counterless_short_reading_that_holds_is_left_and_written_without_counts(self):
+        """Nothing until it has held for `PANEL_SETTLE`, then the back arrow and a line naming the stage; the unit reads partial."""
+        self.visiting()
+        self.run_screens([PROMOTION_READY_UNREAD] * daily.PANEL_SETTLE)
+        self.assertEqual([], self.task.clicks)
+        self.assertFalse(os.path.exists(self.goals_file))
+        self.run_screens([PROMOTION_READY_UNREAD] * 2)
+        self.assertOnlyPressed(daily.PANEL_LEAVE)
+        self.assertNeverPressed()
+        line = self.lines()[0]
+        self.assertEqual((invest.PROMOTION, None, None, "Promotion", "Combatant Promotion Materials - Striker"),
+                         (line["action"], line["have"], line["need"], line["caption"], line["stage"]))
+        self.assertEqual(invest.PARTIAL, self.ended())
+
+    def test_a_node_panel_reads_without_its_counter_only_under_a_short_button(self):
+        """Negative control: the whole counter reads its numbers."""
+        read = invest.node_panel(InvestTask().show(NODE_02_SHORT_UNREAD))
+        self.assertEqual(("basiccardupgrade", 5, None, None, 12_000, 2_308_000, "replenishmaterials"), read[:7])
+        self.assertEqual("the button reads 'Replenish Materials'", invest.node_go(read, 0))
+        self.assertIsNone(invest.node_panel(InvestTask().show(NODE_02_READY_UNREAD)))
+        self.assertEqual((6, 3), invest.node_panel(InvestTask().show(NODE_02_GATED))[2:4])
+
+    def test_node_go_refuses_activate_over_an_unread_counter(self):
+        """The reader never gives such a panel; this is the check behind it."""
+        box = invest.boxes_in(InvestTask().show(NODE_02), invest.CORNER_REGION)[0]
+        panel = invest.NodePanel("basiccardupgrade", 1, None, None, 3_000, 2_320_000, invest.ACTIVATE_WORD, box)
+        self.assertEqual("the counter did not read", invest.node_go(panel, 0))
+
+    def test_a_short_node_panel_without_its_counter_is_left_once_it_holds_and_written_without_counts(self):
+        """Back arrow only, a line with no counts and its stage, the unit partial. Negative control: with the counter required
+        again, the panel is a screen Daily does not know and it stops."""
+        visit = self.visiting(phase=daily.TO_POTENTIAL)
+        visit["node"], visit["nodes_done"] = "02", {"01"}
+        self.run_screens([NODE_02_SHORT_UNREAD] * daily.PANEL_SETTLE)
+        self.assertEqual([], self.task.clicks)
+        self.assertFalse(os.path.exists(self.goals_file))
+        self.run_screens([NODE_02_SHORT_UNREAD] * 2)
+        self.assertOnlyPressed(daily.NODE_LEAVE)
+        self.assertNeverPressed()
+        line = self.lines()[0]
+        self.assertEqual((invest.NODE_02, None, None, 12_000, "Replenish Materials", "Potential Materials - Passion"),
+                         (line["action"], line["have"], line["need"], line["units"], line["caption"], line["stage"]))
+        self.assertEqual(invest.PARTIAL, self.ended())
+        visit = self.again(daily.TO_POTENTIAL)
+        visit["node"], visit["nodes_done"] = "02", {"01"}
+        whole = invest.node_panel
+
+        def counter_needed(task):
+            node = whole(task)
+            return None if node is not None and node.have is None else node
+
+        with mock.patch.object(invest, "node_panel", counter_needed):
+            self.run_screens([NODE_02_SHORT_UNREAD] * (daily.UNKNOWN_SECONDS + 1))
+        self.assertStopped("does not know this screen")
+
+    def test_one_counterless_node_reading_under_a_misread_activate_presses_nothing_and_the_ready_panel_activates(self):
+        """Negative control: with no settle, that one reading gets the back arrow and node 02 counts as done."""
+        visit = self.visiting(phase=daily.TO_POTENTIAL)
+        visit["node"], visit["nodes_done"] = "02", {"01"}
+        self.run_screens([NODE_02_FLICKER] + [NODE_02] * SETTLED)
+        self.assertPressed(daily.ACTIVATE)
+        self.assertEqual({}, daily.invest_state(self.task)["lines"])
+        visit = self.again(daily.TO_POTENTIAL)
+        visit["node"], visit["nodes_done"] = "02", {"01"}
+        with mock.patch.object(daily, "PANEL_SETTLE", 0):
+            self.run_screens([NODE_02_FLICKER] + [NODE_02] * SETTLED)
+        self.assertOnlyPressed(daily.NODE_LEAVE)
 
 
 def NO_EFFECT_WAIT(task, signature):

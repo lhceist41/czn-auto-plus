@@ -1076,6 +1076,32 @@ class TestRankUp(Park):
                 self.assertPressed(daily.RANK_RESULT_CLOSE)
                 self.assertEqual(0, self.park()["rank_ups"])
 
+    def test_closing_the_rank_screen_drops_the_rank_up_s_stamp(self):
+        """Rank Up, nothing pressed while its wait runs, then the grey pill and the X: no Rank Up is left awaiting its outcome.
+        Negative control: before the X the stamp is there and reads as one."""
+        self.show(RANK_READY, LIVE_RANK6)
+        self.assertIsNotNone(self.park()["rank_pressed"])
+        self.assertEqual("a Rank Up awaits its outcome", daily.hard_stop_sign(self.task.show(())))
+        for _ in range(daily.RANK_WAIT - 1):
+            self.tick()
+            self.show(RANK_AFTER, GREY_AFTER)
+        self.assertPressed(daily.RANK_UP)
+        self.tick()
+        self.show(RANK_AFTER, GREY_AFTER)
+        self.assertPressed(daily.RANK_UP, daily.RANK_CLOSE)
+        self.assertIsNone(self.park()["rank_pressed"])
+        self.assertIsNone(daily.hard_stop_sign(self.task.show(())))
+
+    def test_a_rank_screen_after_the_x_presses_as_it_did_with_the_old_stamp(self):
+        """Past `RANK_WAIT` a stamp holds nothing back, so a dropped one changes no press: a live pill is pressed, a grey one closes."""
+        for stamp in ("dropped", "kept"):
+            for screen, frame, target in ((RANK_READY, LIVE_RANK6, daily.RANK_UP), (RANK_AFTER, GREY_AFTER, daily.RANK_CLOSE)):
+                with self.subTest(stamp=stamp, target=target):
+                    self.fresh()
+                    self.park()["rank_pressed"] = None if stamp == "dropped" else self.clock.now - daily.RANK_WAIT
+                    self.show(screen, frame)
+                    self.assertPressed(target)
+
 
 class TestManageAndFacilities(Park):
 

@@ -23,7 +23,7 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 from src.en import daily, invest, story  # noqa: E402
 from tests.TestDailyMode import (CATEGORIES_NOTHING, EVENT_LIST, GUIDE_NOTHING, LOBBY, LOBBY_CARNIVAL, MAIL, MENU, SETTINGS, Daily,  # noqa: E402
                                  placed, run_pass)
-from tests.TestDreamPark import FACILITIES, PAGE, PARK_VIEW  # noqa: E402
+from tests.TestDreamPark import FACILITIES, GREY_AFTER, LIVE_RANK6, PAGE, PARK_VIEW, RANK_AFTER, RANK_READY  # noqa: E402
 from tests.TestInvest import (LIST, MAP, NO_PARTNER, NODE_01_DONE, NODE_02, PARTNERS, PROMOTED, PROMOTION_READY, STATS,  # noqa: E402
                               InvestTask)
 
@@ -396,6 +396,27 @@ class TestHardStops(Skip):
                     mark(self.state())
                     self.unknown_for(NEW_POPUP, self.FRAME)
                 self.assertHardStop(daily.PARK)
+
+    def test_a_rank_up_whose_screen_was_closed_no_longer_holds_a_skip_back(self):
+        """Rank Up, its result never shown, the grey pill and the X past its wait, then a popup in the park: the park is skipped.
+        Negative control: the stamp put back as it was before the X, the same popup stops."""
+        for kept in (False, True):
+            with self.subTest(kept=kept):
+                self.fresh_run()
+                with mock.patch.object(daily, "UNKNOWN_FOLDER", self.unknown_folder):
+                    self.to_park()
+                    self.state()["entered"] = daily.PARK
+                    self.run_screens([(RANK_READY, LIVE_RANK6)] + [(RANK_AFTER, GREY_AFTER)] * daily.RANK_WAIT)
+                    self.assertEqual(2, len(self.task.clicks))
+                    self.assertIsNone(self.state()["park"]["rank_pressed"])
+                    if kept:
+                        self.state()["park"]["rank_pressed"] = 1.0
+                    self.task.clicks.clear()
+                    self.unknown_for(NEW_POPUP, self.FRAME)
+                if kept:
+                    self.assertHardStop(daily.PARK)
+                else:
+                    self.assertEqual(daily.SKIPPED, self.state()["steps"][daily.PARK])
 
     def test_no_chore_entered_stops_with_nothing_pressed(self):
         """A start on a screen none of Daily's, its arrow lit."""

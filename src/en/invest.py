@@ -8,8 +8,8 @@ spend is allowed only when that caption equals the go word, read on the same pas
 in the header, and every other caption, known or not, counts as short.
 
 A screen is known only by its whole signature: each caption in its own region and every number parsed. Anything less is
-no screen at all, and Daily presses nothing on it. The one exception is a Promotion panel's counter under a button that is
-not the go word, which makes the panel short whatever the counter says.
+no screen at all, and Daily presses nothing on it. The one exception is a Promotion or node panel's counter under a button
+that is not the go word, which makes the panel short whatever the counter says.
 
 Positions are screen fractions read off the Global client's captures at 1920x1080.
 """
@@ -27,8 +27,9 @@ from src.en.spend_guard import folded
 # What each goal unit is still short of, and how far each was read, written whole whenever the invest step learns more, so a
 # stop midway keeps what was read. `data/` is in `.gitignore`.
 GOALS_FILE = os.path.join("data", "farm_goals.json")
-# How far a goal unit was read, as the goal file names it: its visit ran to its end; it began but ended early or was under
-# way when the step stopped, so the unit may be short of more than its lines say; or nothing of it was read.
+# How far a goal unit was read, as the goal file names it: its visit ran to its end with every panel of it read whole; it
+# began but ended early, left a panel or a counter unread, or was under way when the step stopped, so the unit may be short
+# of more than its lines say; or nothing of it was read.
 VISITED, PARTIAL, UNVISITED = "visited", "partial", "unvisited"
 
 # Every Details, panel and node screen writes what it is at the top left: `Details`, `Growth` over a Partner's panels and
@@ -322,19 +323,22 @@ def node_02_full(task):
 def node_panel(task):
     """Read a Potential node panel under the `Potential` header: node name, counter, cost, Units and caption.
 
-    Node 01 draws no level; node 02 draws `Lv.N`, read when it shows.
+    Node 01 draws no level; node 02 draws `Lv.N`, read when it shows. As on a Promotion panel, a button that is not
+    `Activate` makes the panel short whatever its counter says, so such a panel still reads when its counter does not.
 
     Returns:
-        A `NodePanel`, its level None when none reads, or None when any other part does not read.
+        A `NodePanel`, its level None when none reads and its counter None when unread under a short button, or None when
+        any other part does not read.
     """
     if header(task) != "potential" or not boxes_in(task, TITLE_REGION):
         return None
     names = boxes_in(task, NODE_NAME_REGION)
     level = only_match(task, NODE_LEVEL, NODE_LEVEL_REGION)
     have_need, cost, units, caption = counter(task), cost_in(task, COST_REGION), units_held(task), corner_box(task)
-    if len(names) != 1 or None in (have_need, cost, units, caption):
+    if len(names) != 1 or None in (cost, units, caption) or (have_need is None and folded(caption.name) == ACTIVATE_WORD):
         return None
-    return NodePanel(folded(names[0].name), int(level.group(1)) if level else None, *have_need, cost, units, folded(caption.name), caption)
+    have, need = have_need or (None, None)
+    return NodePanel(folded(names[0].name), int(level.group(1)) if level else None, have, need, cost, units, folded(caption.name), caption)
 
 
 def done_node(task):
@@ -470,6 +474,8 @@ def node_go(node, floor):
     """
     if node.caption != ACTIVATE_WORD:
         return f"the button reads {node.caption_box.name.strip()!r}"
+    if node.have is None:
+        return "the counter did not read"
     if node.have < node.need:
         return f"{node.have}/{node.need}"
     return blocked(node.cost, node.units, floor)

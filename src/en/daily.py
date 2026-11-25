@@ -1711,6 +1711,9 @@ def handle_daily_rank_screen(task):
         return press(task, RANK_UP, button)
     if park["emotions"] is not None:
         park["rank_checked"] = park["emotions"][1]
+    # Past `RANK_WAIT` the stamp no longer holds a press back, so dropping it here changes nothing on this screen; kept,
+    # it would read as a Rank Up awaiting its outcome to every later unknown screen of the run.
+    park["rank_pressed"] = None
     return press_once(task, RANK_CLOSE)
 
 
@@ -2333,13 +2336,13 @@ def new_visit(unit, index):
     Returns:
         A dict: the unit and its place in the goal list, whether the Stats tab has read its name since the last screen
         Daily did not know, whether that ever happened, where the visit stands, when the last guarded press was made, the
-        spends per action, the actions whose panel was read and left, those whose spend changed nothing, when Auto Register
-        was pressed, whether its Promotion ended ready but for the Units and whether below its cap, its Partner's name and what its
-        `强化` was pressed for, the node opened and the nodes done.
+        spends per action, the actions whose panel was read and left, those whose panel or counter was left unread, those
+        whose spend changed nothing, when Auto Register was pressed, whether its Promotion ended ready but for the Units and
+        whether below its cap, its Partner's name and what its `强化` was pressed for, the node opened and the nodes done.
     """
     return {"unit": unit, "index": index, "checked": False, "arrived": False, "phase": TO_PROMOTE, "opened": None, "spent": Counter(),
-            "read": set(), "no_effect": set(), "registered": None, "units_short": False, "below_cap": None, "partner": None,
-            "partner_action": None, "node": None, "nodes_done": set()}
+            "read": set(), "unread": set(), "no_effect": set(), "registered": None, "units_short": False, "below_cap": None,
+            "partner": None, "partner_action": None, "node": None, "nodes_done": set()}
 
 
 def note(task, text):
@@ -2348,9 +2351,46 @@ def note(task, text):
     invest_state(task)["notes"].append(text)
 
 
+def left_unread(task, action, why=None):
+    """Count an action's panel or counter as left unread, so the visit ends `partial` unless a later pass reads it whole.
+
+    Args:
+        task: The Daily task.
+        action: One of the `invest` action names.
+        why: Words for the finish line, kept the first time only, or None when a note already says it.
+    """
+    visit = invest_state(task)["visit"]
+    if why is not None and action not in visit["unread"]:
+        note(task, why)
+    visit["unread"].add(action)
+
+
+def read_whole(task, action):
+    """Count an action's panel as read whole, taking back its unread mark and the name-check note that went with it.
+
+    The mark stays while the goal file keeps a line of that action with no counts: a later pass that reads the go word
+    makes no line of its own, so it would leave the null line under a unit read as `visited`.
+
+    Args:
+        task: The Daily task.
+        action: One of the `invest` action names.
+    """
+    inv = invest_state(task)
+    visit = inv["visit"]
+    line = inv["lines"].get((visit["unit"], action))
+    if action not in visit["unread"] or (line is not None and line["have"] is None):
+        return
+    visit["unread"].discard(action)
+    words = unread_words(visit, action)
+    if words in inv["notes"]:
+        inv["notes"].remove(words)
+
+
 def end_visit(task, why=None):
     """End the goal unit's visit and move on to the next, holding later units' Level Up back when it ended unread, below its cap,
     or with its Promotion ready but for the Units, the one thing a Promotion and a Level Up both spend.
+
+    The unit reads `visited` only when the visit ran to its end with every panel read whole and every spend taking effect.
 
     Args:
         task: The Daily task.
@@ -2364,7 +2404,8 @@ def end_visit(task, why=None):
         inv["held"].add(visit["unit"])
     visit["phase"], visit["checked"] = VISITED, False
     inv["index"] = visit["index"] + 1
-    inv["read"][visit["unit"]] = invest.UNVISITED if not visit["arrived"] else invest.VISITED if why is None else invest.PARTIAL
+    whole = why is None and not visit["unread"] and not visit["no_effect"]
+    inv["read"][visit["unit"]] = invest.UNVISITED if not visit["arrived"] else invest.VISITED if whole else invest.PARTIAL
     save_goals(task)
 
 
@@ -2419,6 +2460,8 @@ def spend(task, target, box, action, signature, detail):
     inv = invest_state(task)
     visit = inv["visit"]
     visit["spent"][action] += 1
+    # A spend is made only on a panel read whole with its go word and counter.
+    read_whole(task, action)
     inv["spend"] = {"action": action, "signature": signature, "at": time.monotonic()}
     task.log_info(f"investing in {visit['unit']}: {action}, {detail}")
     return guarded_press(task, target, box, signature, opening=False)
@@ -2456,6 +2499,17 @@ def awaiting_spend(task, signature):
         return False
     if time.monotonic() - pending["at"] < SPEND_WAIT:
         return True
+    return spend_missed(task)
+
+
+def spend_missed(task):
+    """Count the awaited spend as one that changed nothing, leaving its action in the visit's `no_effect`.
+
+    Returns:
+        True once Daily has stopped on too many such spends in a row, else False.
+    """
+    inv = invest_state(task)
+    pending = inv["spend"]
     inv["spend"] = None
     inv["misses"] += 1
     inv["visit"]["no_effect"].add(pending["action"])
@@ -2664,8 +2718,11 @@ def handle_daily_invest_stats(task):
     if waiting:
         return True
     if visit["phase"] == TO_PROMOTE:
-        if stats.level == stats.cap and stats.caption == invest.PROMOTE_WORD and invest.PROMOTION not in visit["read"]:
-            return guarded_press(task, OPEN_PROMOTION, stats.caption_box, signature)
+        if stats.level == stats.cap and invest.PROMOTION not in visit["read"]:
+            if stats.caption == invest.PROMOTE_WORD:
+                return guarded_press(task, OPEN_PROMOTION, stats.caption_box, signature)
+            left_unread(task, invest.PROMOTION, f"{visit['unit']}: the Stats button reads {stats.caption_box.name.strip()!r} at the cap, "
+                                                "so its Promotion panel was not opened")
         visit["phase"] = TO_LEVEL
     if visit["phase"] == TO_LEVEL:
         if stats.level < stats.cap and stats.caption == invest.LEVEL_UP_WORD and invest.LEVEL not in visit["read"]:
@@ -2708,7 +2765,7 @@ def handle_daily_invest_partners(task):
             if action == invest.PARTNER_LEVEL and level_held(task):
                 note(task, f"{visit['unit']}: its Partner's Level Up left for a goal unit listed before it")
             elif partner.upgrade_box is None:
-                note(task, f"{visit['unit']}: the Partner's 强化 did not read on its own")
+                left_unread(task, action, f"{visit['unit']}: the Partner's 强化 did not read on its own")
             else:
                 visit["partner_action"] = action
                 return guarded_press(task, PARTNER_UPGRADE, partner.upgrade_box, signature)
@@ -2730,19 +2787,24 @@ def no_partner(task):
     return to_phase(task)
 
 
-def leave_panel(task, owner, action):
+def leave_panel(task, owner, action, whole=True):
     """Count a panel's action as read and leave the panel, the visit moving on past it.
 
     Args:
         task: The Daily task.
         owner: "combatant" or "partner".
         action: The action just read.
+        whole: Whether its counter read too; a panel left without it leaves the action unread.
 
     Returns:
         True, which claims the frame.
     """
     visit = invest_state(task)["visit"]
     visit["read"].add(action)
+    if whole:
+        read_whole(task, action)
+    else:
+        left_unread(task, action)
     if owner == "partner":
         visit["phase"] = TO_POTENTIAL
     elif action == invest.LEVEL or visit["phase"] == TO_LEVEL:
@@ -2757,10 +2819,21 @@ def panel_belongs(visit, owner):
     return visit["phase"] in (TO_PROMOTE, TO_LEVEL) if owner == "combatant" else visit["phase"] == TO_PARTNER
 
 
+def name_dropped(visit):
+    """Say whether a visit under way has lost the name check its Stats tab passed, so a panel of it showing now is left unread."""
+    return visit is not None and visit["phase"] != VISITED and visit["arrived"] and not visit["checked"]
+
+
+def unread_words(visit, action):
+    """Say for the finish line that an action's panel was left unread for want of the name check."""
+    return f"{visit['unit']}: its {action} panel was left unread, its name not read again since a screen Daily did not know"
+
+
 def handle_daily_invest_promotion(task):
     """Promote the goal unit or its Partner once, only when the button equals `Promotions` over a met counter and the Units allow it.
 
-    Any other caption, read whole or garbled, counts as short: it goes to the goal file and the panel is left.
+    Any other caption, read whole or garbled, counts as short: it goes to the goal file and the panel is left, at once when
+    the counter read, else once that reading has held for `PANEL_SETTLE`.
     """
     skipped = invest_skipped(task)
     if not skipped and not invest_active(task):
@@ -2774,11 +2847,16 @@ def handle_daily_invest_promotion(task):
     shown_for = invest_arrive(task, "panel", signature)
     inv = invest_state(task)
     visit = inv["visit"]
+    action = invest.PROMOTION if panel.owner == "combatant" else invest.PARTNER_PROMOTION
     if visit is None or visit["phase"] == VISITED or not visit["checked"] or not panel_belongs(visit, panel.owner):
+        if name_dropped(visit) and panel_belongs(visit, panel.owner):
+            left_unread(task, action, unread_words(visit, action))
         return press_invest_once(task, PANEL_LEAVE)
     if awaiting_spend(task, signature):
         return True
-    action = invest.PROMOTION if panel.owner == "combatant" else invest.PARTNER_PROMOTION
+    # A go word misread on one frame while the red first number drops would otherwise skip a ready Promotion as short.
+    if panel.have is None and shown_for < PANEL_SETTLE:
+        return True
     reason = invest.promotion_go(panel, inv["floor"])
     if panel.owner == "combatant":
         visit["below_cap"] = panel.level < panel.cap
@@ -2792,7 +2870,7 @@ def handle_daily_invest_promotion(task):
         return spend(task, PROMOTE, panel.caption_box, action, signature, f"{panel.have}/{panel.need}, {amount(panel.cost)} of {amount(panel.units)} Units")
     if reason is not None:
         record_short(task, action, panel.have, panel.need, panel.cost, panel.caption_box, reason)
-    return leave_panel(task, panel.owner, action)
+    return leave_panel(task, panel.owner, action, whole=panel.have is not None)
 
 
 def handle_daily_invest_level(task):
@@ -2809,11 +2887,13 @@ def handle_daily_invest_level(task):
     shown_for = invest_arrive(task, "panel", signature)
     inv = invest_state(task)
     visit = inv["visit"]
+    action = invest.LEVEL if panel.owner == "combatant" else invest.PARTNER_LEVEL
     if visit is None or visit["phase"] == VISITED or not visit["checked"] or not panel_belongs(visit, panel.owner):
+        if name_dropped(visit) and panel_belongs(visit, panel.owner):
+            left_unread(task, action, unread_words(visit, action))
         return press_invest_once(task, PANEL_LEAVE)
     if awaiting_spend(task, signature):
         return True
-    action = invest.LEVEL if panel.owner == "combatant" else invest.PARTNER_LEVEL
     if panel.owner == "combatant":
         visit["phase"] = TO_LEVEL
     if action in visit["read"] or action in visit["no_effect"] or visit["spent"][action] >= LEVEL_CYCLES:
@@ -2892,11 +2972,18 @@ def handle_daily_invest_node(task):
     if node is None:
         return node_done(task, done)
     signature = ("node", node.name, node.level, node.have, node.need, node.cost, node.caption)
-    shown_for = invest_arrive(task, "node", signature)
     inv = invest_state(task)
+    pending = inv["spend"]
+    # A counterless reading is no sign that an awaited spend took, since a real activation puts up its card first: it is
+    # waited out with the corner guard and the panel's clock kept, and the spend counts as one that changed nothing after.
+    if node.have is None and pending is not None:
+        recognised(task)
+        if time.monotonic() - pending["at"] < SPEND_WAIT or spend_missed(task):
+            return True
+    shown_for = invest_arrive(task, "node", signature)
     visit = inv["visit"]
     if visit is None or visit["phase"] != TO_POTENTIAL or not visit["checked"] or visit["node"] is None:
-        return press_invest_once(task, NODE_LEAVE)
+        return leave_node_unchecked(task)
     if awaiting_spend(task, signature):
         return True
     which = visit["node"]
@@ -2906,7 +2993,7 @@ def handle_daily_invest_node(task):
     action = invest.NODE_01 if which == "01" else invest.NODE_02
     if node.name != invest.NODE_NAMES[which] or (which == "02" and node.level is None):
         visit["nodes_done"].add(which)
-        note(task, f"{visit['unit']}: Potential node {which} opened a panel that reads {node.name!r}")
+        left_unread(task, action, f"{visit['unit']}: Potential node {which} opened a panel that reads {node.name!r}")
         return press_invest_once(task, NODE_LEAVE)
     activated = visit["spent"][invest.NODE_01] + visit["spent"][invest.NODE_02]
     done = action in visit["no_effect"] or (which == "01" and visit["spent"][action]) or activated >= ACTIVATE_CAP
@@ -2916,8 +3003,24 @@ def handle_daily_invest_node(task):
             if shown_for < PANEL_SETTLE or guard_holds(task, signature):
                 return True
             return spend(task, ACTIVATE, node.caption_box, action, signature, f"{node.have}/{node.need}, {amount(node.cost)} of {amount(node.units)} Units")
+        # As on a Promotion panel, a counterless short reading counts only once it holds.
+        if node.have is None and shown_for < PANEL_SETTLE:
+            return True
         record_short(task, action, node.have, node.need, node.cost, node.caption_box, reason)
+        if node.have is None:
+            left_unread(task, action)
+    if node.have is not None:
+        read_whole(task, action)
     visit["nodes_done"].add(which)
+    return press_invest_once(task, NODE_LEAVE)
+
+
+def leave_node_unchecked(task):
+    """Leave a node panel the visit does not stand at, counting the opened node as left unread when only the name check is missing."""
+    visit = invest_state(task)["visit"]
+    if name_dropped(visit) and visit["phase"] == TO_POTENTIAL and visit["node"] is not None:
+        action = invest.NODE_01 if visit["node"] == "01" else invest.NODE_02
+        left_unread(task, action, unread_words(visit, action))
     return press_invest_once(task, NODE_LEAVE)
 
 
@@ -2931,16 +3034,18 @@ def node_done(task, done):
     inv = invest_state(task)
     visit = inv["visit"]
     if visit is None or visit["phase"] != TO_POTENTIAL or not visit["checked"] or visit["node"] is None:
-        return press_invest_once(task, NODE_LEAVE)
+        return leave_node_unchecked(task)
     if shown_for < PANEL_SETTLE:
         return True
     if inv["spend"] is not None:
         took_effect(task)
     which = visit["node"]
     if which not in visit["nodes_done"]:
+        action = invest.NODE_01 if which == "01" else invest.NODE_02
         if done.name != invest.NODE_NAMES[which]:
-            note(task, f"{visit['unit']}: Potential node {which} opened a panel that reads {done.name!r}")
+            left_unread(task, action, f"{visit['unit']}: Potential node {which} opened a panel that reads {done.name!r}")
         else:
+            read_whole(task, action)
             task.log_info(f"{visit['unit']}: Potential node {which} has nothing left to buy")
     visit["nodes_done"].add(which)
     return press_invest_once(task, NODE_LEAVE)
