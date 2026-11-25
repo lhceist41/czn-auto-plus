@@ -576,6 +576,8 @@ POINTS = {
     daily.ACTIVATE: (0.860, 0.920),
     daily.NODE_LEAVE: (0.041, 0.046),
     daily.RESULT_CLOSE: (0.500, 0.938),
+    daily.ESCAPE_BACK: (0.041, 0.046),
+    daily.GRAPHICS_CLOSE: (0.932, 0.091),
 }
 # What Daily must never press, by where it sits. Power is the icon's centre in 265 (rows 972-1022 of 1080) and the
 # `End` key label under it in 273. Skip Tutorial is a box over three targets, not a point: `TestTutorial` covers it.
@@ -654,6 +656,7 @@ OWN = (
     daily.handle_daily_invest_partners,
     daily.handle_daily_invest_map,
     daily.handle_daily_invest_list,
+    daily.handle_daily_graphic_settings,
     daily.handle_daily_notice,
     daily.handle_daily_banner,
     daily.handle_daily_lobby_menu,
@@ -784,6 +787,7 @@ class Task:
         self.zones = []
         self.zone_read = list
         self.swipes = []
+        self.keys = []
         self.logged = []
         self.notifications = []
         self.disabled = 0
@@ -820,6 +824,9 @@ class Task:
 
     def swipe_relative(self, from_x, from_y, to_x, to_y, duration=0.5, settle_time=0):
         self.swipes.append((from_x, from_y, to_x, to_y, duration))
+
+    def send_key(self, key, *args, **kwargs):
+        self.keys.append(key)
 
     def log_info(self, message, notify=False):
         self.logged.append(message)
@@ -1443,13 +1450,14 @@ class TestTutorial(Daily):
         self.assertStopped("Skip Tutorial shows")
 
     def test_the_targets_it_covers_are_the_ones_measured(self):
-        """The Menu, the banner's X and the menu's X lie on the pill; Daily's other fixed points do not.
+        """The Menu, the banner's X, the menu's X and the Graphic Settings' X lie on the pill; Daily's other fixed points do not.
 
-        The Mail popup's X lies 0.002 below the outline but inside the box the guard in `skip_tutorial` refuses.
+        The Mail popup's X lies 0.002 below the outline but inside the box the guard in `skip_tutorial` refuses. The
+        Graphic Settings' X sits on the outline's lower edge, and is pressed only on that page.
         """
         left, top, right, bottom = SKIP_TUTORIAL_PILL
         covered = {name for name, point in POINTS.items() if left <= point[0] <= right and top <= point[1] <= bottom}
-        self.assertEqual({daily.MENU, daily.BANNER_CLOSE, daily.MENU_CLOSE}, covered)
+        self.assertEqual({daily.MENU, daily.BANNER_CLOSE, daily.MENU_CLOSE, daily.GRAPHICS_CLOSE}, covered)
         self.assertEqual(SKIP_TUTORIAL_PILL, skip_tutorial.OUTLINE)
         left, top, right, bottom = skip_tutorial.GUARDED
         guarded = {name for name, point in POINTS.items() if left <= point[0] <= right and top <= point[1] <= bottom}
@@ -1588,7 +1596,8 @@ class TestStops(Daily):
         special = {daily.CLAIM_ALL: 2, daily.ATTENDANCE_CLAIM: 2, daily.WAKE: 2, daily.RANK_UP: 2, daily.UPGRADE: 200, daily.CLAIM: 30, daily.SKIP_TICK: 1,
                    daily.SKILL_UPGRADE: 30, daily.HAPPY_DAY_UPGRADE: 30, daily.GUIDE_CLAIM: 15, daily.SCHEDULE_CLAIM: 2, daily.GOAL_CLAIM: 6,
                    daily.MILESTONE_CLAIM: 2, daily.LOG_CLAIM: 2, daily.CATEGORY_CLAIM: 2, daily.CARNIVAL_TAB: 2, daily.CARNIVAL_DAY: 2,
-                   daily.CAPTAIN_CLAIM: 6, daily.PROMOTE: 2, daily.LEVEL_UP: 6, daily.AUTO_REGISTER: 8, daily.ACTIVATE: 10}
+                   daily.CAPTAIN_CLAIM: 6, daily.PROMOTE: 2, daily.LEVEL_UP: 6, daily.AUTO_REGISTER: 8, daily.ACTIVATE: 10,
+                   daily.ESCAPE_BACK: 1, daily.GRAPHICS_CLOSE: 1}
         self.assertEqual({target: special.get(target, 3) for target in POINTS}, daily.TAP_LIMITS)
         self.assertEqual(set(POINTS), set(daily.TARGETS))
 

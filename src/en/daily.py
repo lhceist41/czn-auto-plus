@@ -3,7 +3,8 @@
 The Lobby, its menu and the Mail screen sit next to buttons that delete mail, open the Shop, refill Aether with Crystals,
 open Rescue or quit the game. So Daily presses only the fixed targets in `TARGETS`, each on the one screen it belongs to,
 every press goes through `press`, which refuses a box that reads as any of those, and each target has a per-run limit.
-A screen Daily does not know for 30 seconds, and the tutorial, stop it with nothing pressed.
+The tutorial stops it with nothing pressed, and so does a screen Daily does not know for 30 seconds, unless one of
+its chores is under way: that chore is then skipped with one press back, and the run goes on from the Lobby.
 
 The Activity window and the Achievement screen pay out for free, one tap per claim. A claim is pressed only while its
 button reads ready, by its caption or its orange or blue face, never a `Move` that leaves the window, and two claims in
@@ -40,9 +41,8 @@ import numpy as np
 from ok import Logger, TriggerTask
 from ok.device.interaction_methods.post_message import PostMessageInteraction
 
-from src.en import dream_park, invest
+from src.en import dream_park, invest, runs
 from src.en.handlers import loaded
-from src.en.runs import stop
 from src.en.screen import centre_of, colour_share, frame_of, hsv_of, in_region, patch_of, text_in_region
 from src.en.dialog_ticks import UNTICKED, box_state
 from src.en.game_data import COMBATANTS
@@ -139,6 +139,8 @@ NODE_02_ENTRY = "Potential node 02"
 ACTIVATE = "a node panel's Activate"
 NODE_LEAVE = "the node panel's back arrow"
 RESULT_CLOSE = "an upgrade result's caption"
+ESCAPE_BACK = "the back arrow on a screen Daily does not know"
+GRAPHICS_CLOSE = "the Graphic Settings' X"
 # Every Dream Park screen draws its back arrow at the same place, and each press of it takes one screen back. The
 # Achievement screen draws its own there too.
 BACK = (0.041, 0.046)
@@ -230,6 +232,8 @@ TARGETS = {
     ACTIVATE: None,
     NODE_LEAVE: BACK,
     RESULT_CLOSE: None,
+    ESCAPE_BACK: BACK,
+    GRAPHICS_CLOSE: (0.932, 0.091),
 }
 # How many upgrades one park visit may press, one level each, so the cap only bounds a loop that has gone wrong, and how
 # many achievement claims: the event has 23 achievements.
@@ -254,7 +258,8 @@ DRAG_DURATION = 2
 # up to 10 cards and the next stage may have ready ones, and one milestone press took every reached tier. An achievement
 # category's Claim All counts afresh for each category. One press on a Carnival day took every pending day, and The Path
 # of a Captain has five tiers. The invest step's way between its screens counts afresh as each screen shows
-# (`INVEST_ARRIVALS`), and its spends afresh for each goal unit, so each spend limit is that unit's own.
+# (`INVEST_ARRIVALS`), and its spends afresh for each goal unit, so each spend limit is that unit's own. The two presses
+# of a skip count afresh for each skip, so each is made once a skip at most.
 TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE: 3, MAIL_CLOSE: 3, WAKE: 2, CLAIM_ALL: 2, ITEMS_CLOSE: 3,
               EVENT: 3, DREAM_PARK: 3, EVENT_LEAVE: 3, ENTER_PARK: 3, PARK_ACHIEVEMENTS: 3, PAGE_LEAVE: 3, PARK_MANAGE: 3, PARK_OPERATE: 3,
               PANEL_CLOSE: 3, PARK_LEAVE: 3, PARK_RANK: 3, RANK_UP: 2, RANK_CLOSE: 3, RANK_RESULT_CLOSE: 3, UPGRADE: UPGRADE_CAP, BUILD: 3,
@@ -266,7 +271,7 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               CARNIVAL_BANNER: 3, CARNIVAL_TAB: 2, CARNIVAL_DAY: 2, CARNIVAL_LEAVE: 3, CAPTAIN_ENTRY: 3, CAPTAIN_CLAIM: 6,
               INVEST_ENTRY: 3, UNIT_CARD: 3, LIST_LEAVE: 3, DETAILS_LEAVE: 3, STATS_TAB: 3, PARTNERS_TAB: 3, POTENTIAL_TAB: 3,
               OPEN_PROMOTION: 3, OPEN_LEVEL_UP: 3, PARTNER_UPGRADE: 3, PANEL_LEAVE: 3, NODE_01_ENTRY: 3, NODE_02_ENTRY: 3, NODE_LEAVE: 3,
-              RESULT_CLOSE: 3, PROMOTE: 2, LEVEL_UP: 6, AUTO_REGISTER: 8, ACTIVATE: 10}
+              RESULT_CLOSE: 3, PROMOTE: 2, LEVEL_UP: 6, AUTO_REGISTER: 8, ACTIVATE: 10, ESCAPE_BACK: 1, GRAPHICS_CLOSE: 1}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
 LEVEL_CYCLES = 3
@@ -462,8 +467,26 @@ CAPTAIN_CLAIMS = ("Claim Reward", (0.25, 0.89, 0.99, 0.94))
 # Lobby whose UI has faded out after a few idle seconds, which OCR reads as nothing but the odd low-confidence scrap:
 # `rort` at 0.585 off the art on one capture, against 0.8 and up for every caption Daily reads.
 UNKNOWN_SECONDS = 30
-# Where the frame of that stop goes, since a release run keeps no frames of its own.
+# Where the frame of that stop or skip goes, since a release run keeps no frames of its own.
 UNKNOWN_FOLDER = Path("logs") / "unknown"
+# How many chores one run may skip on a screen Daily does not know, and how long the screen may then stay unknown in a
+# row before Daily gives up on getting back to the Lobby. Both waits stay well under `stuck_stop`'s frozen-screen limit.
+SKIP_CAP = 2
+LEAVE_SECONDS = 30
+# The back arrow is drawn in two styles: a white button with a dark triangle (the park, the Event list and its pages,
+# the Achievement screens, the Carnival) and a dark button with a white triangle (the park's Event Special Rewards, the
+# Combatant List, Details and its panels). Both cut from 1080p captures inside the button and matched on the near-white
+# pixels, so an arrow dimmed under a popup does not match: over 4,604 saved captures every match scored 0.886 or more,
+# every other frame, covered arrows among them, 0.365 at most, and no frame matched both.
+BACK_ARROWS = tuple(Path(__file__).with_name("images") / f"back_arrow_{style}.png" for style in ("light", "dark"))
+BACK_ARROW_REGION = (0.0, 0.0, 0.09, 0.095)
+BACK_ARROW_MATCH = 0.8
+# What reads on a screen where one press could commit something: a dialog's buttons, the Enter key's hint under a card,
+# and Replenish, compared whole except Replenish, since `Enter Amusement Park` is a plain button.
+DIALOG_WORDS = ("确认", "confirm", "取消", "cancel", "进入", "enter")
+REPLENISH = "replenish"
+# Esc on the Lobby opens this page, which its X closes with nothing changed.
+GRAPHICS_TITLE = ("Graphic Settings", (0.10, 0.06, 0.28, 0.12))
 FADED_SECONDS = 20
 FADED_CONFIDENCE = 0.7
 # Right of this the Lobby writes its captions, Story to Combatants, and the right of its top bar. A faded Lobby reads at
@@ -515,7 +538,7 @@ NO_HAPPY_DAY_RISE = "Another Happy Day's level did not rise after two presses"
 # Parked on the task for one run: dropped by `disable`, so every start begins afresh.
 RUN = "_en_daily_run"
 
-PENDING, DONE = "pending", "done"
+PENDING, DONE, SKIPPED = "pending", "done", "skipped"
 Step = namedtuple("Step", "name lobby_entry menu_entry")
 # One entry per chore, in the order they run. Each starts from the Lobby with its entry tap and ends back on the Lobby.
 # The Carnival opens from the Lobby's banner, not the menu, so it comes after the menu's chores.
@@ -526,6 +549,9 @@ STEPS = (Step("mail", MENU, ENVELOPE), Step("activity", MENU, ACTIVITY), Step("a
 RECOUNTED = ("milestone", "log", "carnival", "captain")
 PARK = "dream_park"
 INVEST = "invest"
+# Each chore in the player's words, for a skip.
+CHORE_WORDS = {"mail": "the mail", "activity": "the Activity rewards", "achievement": "the achievements",
+               "carnival": "the Carnival attendance", PARK: "the Dream Park visit", INVEST: "the invest step"}
 # The menu captions pressed by the box OCR read, for the chores whose menu entry is a text button.
 MENU_ENTRIES = {ACTIVITY: MENU_ACTIVITY, ACHIEVEMENT_ENTRY: MENU_ACHIEVEMENT}
 # Where the park visit stands: reading the Manage panel, upgrading in Facilities, or on its way out to the achievements.
@@ -576,14 +602,15 @@ def run_state(task):
         A dict: each step's state, the presses per target, when the run started, when the Lobby was last read, when an
         unknown screen, the Mail screen and the attendance popup were first seen, when Claim All, the wake, Claim Reward
         and the attendance popup's X were last pressed, what the mail step found, the park visit's own state and the Activity
-        and Achievement claims' own state, and the invest step's.
+        and Achievement claims' own state, and the invest step's. Then the chore whose own entry was pressed and that is
+        not done yet, each skip as `(step name, frame path or None)`, and the way back to the Lobby after a skip, or None.
     """
     state = vars(task).get(RUN)
     if state is None:
         state = {"steps": {step.name: PENDING for step in STEPS}, "taps": Counter(), "started": time.monotonic(),
                  "lobby_seen": None, "unknown_since": None, "mail_seen": None, "claim_pressed": None, "woken": None, "mail": None,
                  "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
-                 "invest": new_invest()}
+                 "invest": new_invest(), "entered": None, "skips": [], "leaving": None}
         setattr(task, RUN, state)
     return state
 
@@ -656,6 +683,46 @@ def pending_step(task):
     """
     steps = run_state(task)["steps"]
     return next((step for step in STEPS if steps[step.name] == PENDING), None)
+
+
+def finish_step(task, name):
+    """Count a chore as done, so no skip can be laid on it any more."""
+    state = run_state(task)
+    state["steps"][name] = DONE
+    if state["entered"] == name:
+        state["entered"] = None
+
+
+def skipped_words(task):
+    """Name each chore skipped so far in this run, with its frame, for a stop's message or the finish line.
+
+    Returns:
+        The words, starting with a semicolon, or "" when nothing was skipped or no run is under way.
+    """
+    state = vars(task).get(RUN)
+    if not state or not state["skips"]:
+        return ""
+    parts = []
+    for name, frame in state["skips"]:
+        words = f"skipped {CHORE_WORDS[name]} on an unknown screen ({f'frame {frame}' if frame else 'its frame was not saved'}"
+        if name == INVEST and state["invest"]["goals"]:
+            words += f"; {invest.GOALS_FILE} holds what was read before the skip"
+        parts.append(words + ")")
+    return "; " + "; ".join(parts)
+
+
+def stop(task, message):
+    """Stop Daily with a message, naming each chore skipped before it.
+
+    Args:
+        task: The Daily task.
+        message: The line to show.
+
+    Returns:
+        True, which claims the frame.
+    """
+    skipped = skipped_words(task)
+    return runs.stop(task, f"{message} Before this, Daily {skipped[2:]}." if skipped else message)
 
 
 def recognised(task):
@@ -890,7 +957,8 @@ def handle_daily_items_obtained(task):
     recognised(task)
     state = run_state(task)
     if state["claim_pressed"] is not None and state["steps"]["mail"] == PENDING:
-        state["steps"]["mail"], state["mail"] = DONE, "claimed"
+        finish_step(task, "mail")
+        state["mail"] = "claimed"
     park = state["park"]
     if park["claim_pressed"] is not None:
         park["claim_pressed"], park["claim_misses"] = None, 0
@@ -950,7 +1018,8 @@ def nothing_to_claim(task, reason):
     """
     task.log_info(f"{reason}, so there is no mail to claim")
     state = run_state(task)
-    state["steps"]["mail"], state["mail"] = DONE, "nothing to claim"
+    finish_step(task, "mail")
+    state["mail"] = "nothing to claim"
     return press(task, MAIL_CLOSE)
 
 
@@ -1317,7 +1386,7 @@ def handle_daily_activity(task):
             target, kind, box = claim
             return press_claim(task, target, kind, box, max(COUNTERS[kind](task), 1) if kind in RECOUNTED else None)
         claims["phase"] += 1
-    run_state(task)["steps"]["activity"] = DONE
+    finish_step(task, "activity")
     return press_settled(task, ACTIVITY_CLOSE)
 
 
@@ -1360,7 +1429,7 @@ def handle_daily_achievement_category(task):
             return press_claim(task, CATEGORY_CLAIM, "category", button)
         claims["category"] += 1
         run_state(task)["taps"][CATEGORY_CLAIM] = 0
-    run_state(task)["steps"]["achievement"] = DONE
+    finish_step(task, "achievement")
     return press_settled(task, CATEGORY_LEAVE)
 
 
@@ -1375,7 +1444,7 @@ def handle_daily_achievement_cards(task):
 def end_carnival(task, result="visited"):
     """Count the Carnival chore as done, with what it came to for the finish line."""
     claims_state(task)["carnival"] = result
-    run_state(task)["steps"]["carnival"] = DONE
+    finish_step(task, "carnival")
 
 
 def handle_daily_carnival(task):
@@ -1423,7 +1492,7 @@ def counted(number, label):
     return f"{number} {label}{'s' if number != 1 else ''}"
 
 
-def claims_summary(claims):
+def claims_summary(claims, skipped=()):
     """Say in a few words what the Activity, Achievement, Carnival and The Path of a Captain claims took, for the finish line.
 
     Growth Guide cards and stage rewards take one reward a press. Weekly goals, milestone tiers, Achievement Log levels,
@@ -1432,6 +1501,7 @@ def claims_summary(claims):
 
     Args:
         claims: The claims' state.
+        skipped: The names of the chores skipped, which claimed nothing reads as skipped rather than as nothing to claim.
 
     Returns:
         The words.
@@ -1443,8 +1513,9 @@ def claims_summary(claims):
              f"Claim All on the daily schedule{'' if claimed[kind] == 1 else ' ' + counted(claimed[kind], 'time')}"
              for kind, label in labels if claimed[kind]]
     categories = claimed["category"]
-    achievements = f"Claim All in {categories} categor{'ies' if categories != 1 else 'y'}" if categories else "nothing to claim"
-    summary = f"Activity: {', '.join(parts) if parts else 'nothing to claim'}; Achievements: {achievements}"
+    unclaimed = {name: "skipped" if name in skipped else "nothing to claim" for name in ("activity", "achievement")}
+    achievements = f"Claim All in {categories} categor{'ies' if categories != 1 else 'y'}" if categories else unclaimed["achievement"]
+    summary = f"Activity: {', '.join(parts) if parts else unclaimed['activity']}; Achievements: {achievements}"
     carnival = claims["carnival"]
     if carnival is not None:
         summary += "; " + (carnival if carnival != "visited" else
@@ -1513,7 +1584,7 @@ def end_park(task, result=None):
         result: The finish line's words for a visit that never reached the park, or None.
     """
     state = run_state(task)
-    state["steps"][PARK] = DONE
+    finish_step(task, PARK)
     if result is not None:
         state["park"]["result"] = result
 
@@ -2134,6 +2205,27 @@ def invest_active(task):
     return step is not None and step.name == INVEST and bool(invest_goals(task))
 
 
+def invest_skipped(task):
+    """Say whether the invest step was skipped, the one time its screens are only left. It is the last chore, so no other is under way."""
+    return run_state(task)["steps"][INVEST] == SKIPPED
+
+
+def leave_skipped_invest(task, kind, target, box=None):
+    """Leave an invest screen on the way back to the Lobby after the step was skipped, by the press the step itself leaves it with.
+
+    Args:
+        task: The Daily task.
+        kind: A key of `INVEST_ARRIVALS`, or "card".
+        target: The screen's own way out.
+        box: The OCR box for a text button, None for a fixed point.
+
+    Returns:
+        True, which claims the frame.
+    """
+    invest_arrive(task, kind, (kind, SKIPPED))
+    return press_invest_once(task, target, box)
+
+
 def invest_arrive(task, kind, signature):
     """Note that an invest screen reads in full: restart the unknown-screen clock and count afresh the targets that lead to it.
 
@@ -2374,8 +2466,12 @@ def awaiting_spend(task, signature):
 
 
 def end_invest(task):
-    """Write the goal file a last time once every goal unit is visited. The step is done back on the Lobby."""
+    """Write the goal file a last time once every goal unit is visited.
+
+    The step is done back on the Lobby, and from here on can no longer be skipped.
+    """
     invest_state(task)["ended"] = True
+    run_state(task)["entered"] = None
     save_goals(task)
 
 
@@ -2485,11 +2581,14 @@ def opening_waits(task, signature, what):
 
 def handle_daily_invest_card(task):
     """Close a card an upgrade put up, by its caption, never the `进入` the Return item card reads under it."""
-    if not invest_active(task):
+    skipped = invest_skipped(task)
+    if not skipped and not invest_active(task):
         return False
     card = invest.result_card(task)
     if card is None:
         return False
+    if skipped:
+        return leave_skipped_invest(task, "card", RESULT_CLOSE, card.caption_box)
     invest_arrive(task, "card", ("card", card.kind))
     if invest_state(task)["spend"] is not None:
         took_effect(task)
@@ -2501,8 +2600,11 @@ def handle_daily_invest_list(task):
 
     A goal unit whose name is not on the row is skipped with a note: the list is never dragged or re-sorted.
     """
-    if not invest_active(task) or not invest.combatant_list(task):
+    skipped = invest_skipped(task)
+    if not (skipped or invest_active(task)) or not invest.combatant_list(task):
         return False
+    if skipped:
+        return leave_skipped_invest(task, "list", LIST_LEAVE)
     shown_for = invest_arrive(task, "list", ("list",))
     inv = invest_state(task)
     visit = inv["visit"]
@@ -2538,11 +2640,14 @@ def handle_daily_invest_stats(task):
 
     The name is the one place these screens say whose they are, so every later press of the visit rests on this check.
     """
-    if not invest_active(task):
+    skipped = invest_skipped(task)
+    if not skipped and not invest_active(task):
         return False
     stats = invest.stats_screen(task)
     if stats is None:
         return False
+    if skipped:
+        return leave_skipped_invest(task, "stats", DETAILS_LEAVE)
     signature = ("stats", folded(stats.name), stats.level, stats.cap, stats.caption)
     invest_arrive(task, "stats", signature)
     visit = invest_state(task)["visit"]
@@ -2574,11 +2679,16 @@ def handle_daily_invest_stats(task):
 
 def handle_daily_invest_partners(task):
     """Open the goal unit's Partner's Promotion or Level Up with `强化`, never `Change`, then go on to Potential, at once when it has no Partner."""
-    if not invest_active(task):
+    skipped = invest_skipped(task)
+    if not skipped and not invest_active(task):
         return False
     partner = invest.partners_tab(task)
+    if partner is None and not invest.no_partner_tab(task):
+        return False
+    if skipped:
+        return leave_skipped_invest(task, "partners", DETAILS_LEAVE)
     if partner is None:
-        return invest.no_partner_tab(task) and no_partner(task)
+        return no_partner(task)
     signature = ("partners", folded(partner.name), partner.level, partner.cap, partner.upgrade_box is not None)
     invest_arrive(task, "partners", signature)
     visit = invest_state(task)["visit"]
@@ -2652,11 +2762,14 @@ def handle_daily_invest_promotion(task):
 
     Any other caption, read whole or garbled, counts as short: it goes to the goal file and the panel is left.
     """
-    if not invest_active(task):
+    skipped = invest_skipped(task)
+    if not skipped and not invest_active(task):
         return False
     panel = invest.promotion_panel(task)
     if panel is None:
         return False
+    if skipped:
+        return leave_skipped_invest(task, "panel", PANEL_LEAVE)
     signature = ("promotion", panel.owner, panel.level, panel.cap, panel.next, panel.have, panel.need, panel.cost, panel.caption)
     shown_for = invest_arrive(task, "panel", signature)
     inv = invest_state(task)
@@ -2684,11 +2797,14 @@ def handle_daily_invest_promotion(task):
 
 def handle_daily_invest_level(task):
     """Level the goal unit or its Partner: Auto Register first, then `Level Up` while it gives levels, three presses a panel at most."""
-    if not invest_active(task):
+    skipped = invest_skipped(task)
+    if not skipped and not invest_active(task):
         return False
     panel = invest.level_panel(task)
     if panel is None:
         return False
+    if skipped:
+        return leave_skipped_invest(task, "panel", PANEL_LEAVE)
     signature = ("level", panel.owner, panel.level, panel.gain, panel.cost, panel.caption)
     shown_for = invest_arrive(task, "panel", signature)
     inv = invest_state(task)
@@ -2727,8 +2843,11 @@ def handle_daily_invest_level(task):
 
 def handle_daily_invest_map(task):
     """Open node 01 on every goal unit's Potential map and node 02 on the first goal unit's, then leave Details."""
-    if not invest_active(task) or not invest.potential_map(task):
+    skipped = invest_skipped(task)
+    if not (skipped or invest_active(task)) or not invest.potential_map(task):
         return False
+    if skipped:
+        return leave_skipped_invest(task, "map", DETAILS_LEAVE)
     signature = ("map", invest.only_match(task, invest.COUNTER, invest.NODE_02_COUNTER_REGION).group(0))
     invest_arrive(task, "map", signature)
     visit = invest_state(task)["visit"]
@@ -2761,12 +2880,17 @@ def handle_daily_invest_node(task):
 
     A node panel with nothing left to buy, as an active node 01, counts the node as done.
     """
-    if not invest_active(task):
+    skipped = invest_skipped(task)
+    if not skipped and not invest_active(task):
         return False
     node = invest.node_panel(task)
+    done = invest.done_node(task) if node is None else None
+    if node is None and done is None:
+        return False
+    if skipped:
+        return leave_skipped_invest(task, "node", NODE_LEAVE)
     if node is None:
-        done = invest.done_node(task)
-        return done is not None and node_done(task, done)
+        return node_done(task, done)
     signature = ("node", node.name, node.level, node.have, node.need, node.cost, node.caption)
     shown_for = invest_arrive(task, "node", signature)
     inv = invest_state(task)
@@ -2858,6 +2982,8 @@ def handle_daily_lobby_menu(task):
     if caption is not None and box is None:
         return handle_daily_unknown_screen(task)
     recognised(task)
+    if entry != MENU_CLOSE:
+        run_state(task)["entered"] = step.name
     return press(task, entry, box)
 
 
@@ -2872,27 +2998,32 @@ def handle_daily_lobby(task):
     recognised(task)
     state = run_state(task)
     state["lobby_seen"] = time.monotonic()
+    state["leaving"] = None
     step = pending_step(task)
     if step is not None and step.name == "carnival":
         banner = showing(task, LOBBY_CARNIVAL)
         if banner is not None:
+            state["entered"] = step.name
             return press(task, CARNIVAL_BANNER, banner)
         task.log_info("the Lobby shows no Nightmare Carnival banner, so its attendance is skipped")
         end_carnival(task, "Nightmare Carnival is not running")
         step = pending_step(task)
     if step is not None and step.name == INVEST:
         if invest_active(task) and not state["invest"]["ended"]:
+            state["entered"] = step.name
             return press_invest(task, INVEST_ENTRY, showing(task, LOBBY_COMBATANTS))
         # Without a goal list the step leaves no trace, not even the goal file.
-        state["steps"][INVEST] = DONE
+        finish_step(task, INVEST)
         step = pending_step(task)
     if step is not None:
         return press(task, step.lobby_entry)
     settle_recount(task)
-    mail = "mail claimed" if state["mail"] == "claimed" else "no mail to claim"
+    steps = state["steps"]
+    mail = "mail claimed" if state["mail"] == "claimed" else "mail skipped" if steps["mail"] == SKIPPED else "no mail to claim"
     invested = invest_summary(state["invest"])
-    return stop(task, f"Daily finished: {mail}; {park_summary(state['park'])}; {claims_summary(state['claims'])}"
-                      f"{'; ' + invested if invested else ''}.")
+    skipped = {name for name, value in steps.items() if value == SKIPPED}
+    return runs.stop(task, f"Daily finished: {mail}; {park_summary(state['park'])}; {claims_summary(state['claims'], skipped)}"
+                           f"{'; ' + invested if invested else ''}{skipped_words(task)}.")
 
 
 def handle_daily_faded_lobby(task):
@@ -2922,11 +3053,89 @@ def handle_daily_faded_lobby(task):
     return press(task, WAKE)
 
 
-def handle_daily_unknown_screen(task):
-    """Take every frame no handler above knows, press nothing, and stop once that has lasted `UNKNOWN_SECONDS`.
+def handle_daily_graphic_settings(task):
+    """Close Graphic Settings on its X, where the Esc of a skip opened it over the Lobby; otherwise it is a screen Daily does not know."""
+    leaving = run_state(task)["leaving"]
+    if leaving is None or not leaving["esc"] or showing(task, GRAPHICS_TITLE) is None:
+        return False
+    recognised(task)
+    now = time.monotonic()
+    if leaving["closed"] is not None and now - leaving["closed"] < NAV_WAIT:
+        return True
+    leaving["closed"] = now
+    return press(task, GRAPHICS_CLOSE)
 
-    During the invest step it also drops the goal unit's name check: until the Stats tab reads the name again, nothing
-    the visit owns is pressed.
+
+def back_arrow_lit(task):
+    """Say whether a back arrow in either style is drawn lit in the top-left corner, not dimmed under a popup."""
+    frame = frame_of(task)
+    return any(find_icon(frame, path, BACK_ARROW_MATCH, BACK_ARROW_REGION) is not None for path in BACK_ARROWS)
+
+
+def hard_stop_sign(task):
+    """Find what on an unknown screen rules out a skip and its press: a word no press may touch, a dialog, or a spend awaiting its outcome.
+
+    Args:
+        task: The Daily task.
+
+    Returns:
+        What gave it away, in words for the log, or None.
+    """
+    for box in getattr(task, "all_texts", None) or []:
+        if refused(box.name) or cleaned(box.name) in DIALOG_WORDS or REPLENISH in folded(box.name):
+            return f"the screen reads {box.name!r}"
+    state = run_state(task)
+    park = state["park"]
+    awaited = {"an invest spend": state["invest"]["spend"], "a ride's upgrade": park["pending"], "a Rank Up": park["rank_pressed"],
+               "a park skill": park["skill_pending"]}
+    return next((f"{what} awaits its outcome" for what, marker in awaited.items() if marker is not None), None)
+
+
+def skip_chore(task, frame):
+    """Skip the chore under way and press once toward the Lobby: the lit back arrow, else Esc where the screen cannot be the Lobby.
+
+    Each chore's own screens then leave by the way the chore leaves them once done, and the Lobby starts the next.
+
+    Args:
+        task: The Daily task.
+        frame: Where the screen's frame was saved, or None.
+
+    Returns:
+        True, which claims the frame.
+    """
+    state = run_state(task)
+    name, state["entered"] = state["entered"], None
+    state["steps"][name] = SKIPPED
+    state["skips"].append((name, frame))
+    state["leaving"] = {"chore": name, "esc": False, "closed": None}
+    state["unknown_since"] = time.monotonic()
+    claims = state["claims"]
+    # A claim pressed before the skip would otherwise count as one that opened nothing on the next chore's screen.
+    claims["pending"] = claims["recount"] = None
+    for target in (ESCAPE_BACK, GRAPHICS_CLOSE):
+        state["taps"][target] = 0
+    if name == INVEST and state["invest"]["goals"]:
+        save_goals(task)
+    task.log_info(f"skipping {CHORE_WORDS[name]}: Daily has not known this screen for {UNKNOWN_SECONDS}s")
+    if back_arrow_lit(task):
+        return press(task, ESCAPE_BACK)
+    if on_lobby(task) or reads_as_faded_lobby(task):
+        task.log_info("not pressing Esc: the screen may be the Lobby, where Esc opens Graphic Settings")
+        return True
+    state["leaving"]["esc"] = True
+    task.log_info("pressing Esc")
+    task.send_key("esc")
+    return True
+
+
+def handle_daily_unknown_screen(task):
+    """Take every frame no handler above knows, and once that has lasted `UNKNOWN_SECONDS`, skip the chore under way or stop.
+
+    Nothing is pressed until then. The chore is skipped, with one press toward the Lobby, only when one was entered and
+    is not done, nothing on the screen rules a press out, fewer than `SKIP_CAP` were skipped, and no skip is still on its
+    way back: then the screen gets `LEAVE_SECONDS` more to turn into one Daily knows. Otherwise Daily stops with nothing
+    pressed. The frame is saved either way. During the invest step it also drops the goal unit's name check: until the
+    Stats tab reads the name again, nothing the visit owns is pressed.
     """
     state = run_state(task)
     visit = state["invest"]["visit"]
@@ -2935,26 +3144,41 @@ def handle_daily_unknown_screen(task):
     now = time.monotonic()
     if state["unknown_since"] is None:
         state["unknown_since"] = now
-    if now - state["unknown_since"] < UNKNOWN_SECONDS:
+    leaving = state["leaving"]
+    if now - state["unknown_since"] < (UNKNOWN_SECONDS if leaving is None else LEAVE_SECONDS):
         return True
-    save_unknown_frame(task)
-    return stop(task, f"Stopped: Daily does not know this screen and pressed nothing for {UNKNOWN_SECONDS}s. Go back to the Lobby, then press Start again.")
+    if leaving is not None:
+        save_unknown_frame(task)
+        return stop(task, f"Stopped: Daily skipped {CHORE_WORDS[leaving['chore']]} on a screen it does not know and could not get back to the Lobby. "
+                          "Go back to the Lobby, then press Start again.")
+    entered = state["entered"]
+    sign = hard_stop_sign(task)
+    if sign is not None or entered is None or state["steps"][entered] != PENDING or len(state["skips"]) >= SKIP_CAP:
+        if sign is not None:
+            task.log_info(f"not skipping: {sign}")
+        save_unknown_frame(task)
+        return stop(task, f"Stopped: Daily does not know this screen and pressed nothing for {UNKNOWN_SECONDS}s. Go back to the Lobby, then press Start again.")
+    return skip_chore(task, save_unknown_frame(task, entered))
 
 
-def save_unknown_frame(task):
-    """Save the frame of the screen Daily stops on without knowing it, as a PNG in `UNKNOWN_FOLDER` named by the time.
+def save_unknown_frame(task, chore=None):
+    """Save the frame of a screen Daily does not know, as a PNG in `UNKNOWN_FOLDER` named by the time and the chore skipped on it.
 
     Encoded in memory and written as bytes, since `cv2.imwrite` reports a failed write only by returning False. A failure
     is logged, leaves no part of the file behind and changes nothing else.
 
     Args:
         task: The running task.
+        chore: The step skipped on it, or None for a stop.
+
+    Returns:
+        The file's path, or None when nothing was saved.
     """
     frame = frame_of(task)
     if frame is None:
         logger.warning("could not save the screen Daily does not know: there is no frame")
-        return
-    path = UNKNOWN_FOLDER / f"{datetime.now():%Y-%m-%d_%H%M%S}.png"
+        return None
+    path = UNKNOWN_FOLDER / f"{datetime.now():%Y-%m-%d_%H%M%S}{'_' + chore if chore else ''}.png"
     try:
         encoded, png = cv2.imencode(".png", frame)
         if not encoded:
@@ -2966,8 +3190,9 @@ def save_unknown_frame(task):
         # The warning above already covers a part file that cannot be removed either.
         with suppress(OSError):
             path.unlink(missing_ok=True)
-        return
+        return None
     logger.info(f"saved the screen Daily does not know to {path}")
+    return path
 
 
 # The run loop takes the first handler returning True. `remote` puts its handler first and `stuck_stop` its stop ahead
@@ -3010,6 +3235,7 @@ PAGE_HANDLERS = [
     handle_daily_invest_partners,
     handle_daily_invest_map,
     handle_daily_invest_list,
+    handle_daily_graphic_settings,
     handle_daily_notice,
     handle_daily_banner,
     handle_daily_lobby_menu,
@@ -3031,7 +3257,8 @@ class DailyMode(TriggerTask):
                             "a Captain and visits Nightmare Dream Park while it runs: ranks it up, builds and upgrades rides, buys its AI "
                             "Automation and Another Happy Day skills with the park's own profit and claims its achievements. "
                             "Last, with Goal Combatants set, promotes and levels them and their Partners and unlocks Potential "
-                            "nodes from materials already owned. Stops on the Lobby. Presses nothing else.")
+                            "nodes from materials already owned. Stops on the Lobby. Presses nothing else, but for one step back when a chore "
+                            "meets a screen Daily does not know, which skips that chore.")
         self.trigger_interval = 1
         self.all_texts = []
         self.default_config['_enabled'] = False
