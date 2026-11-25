@@ -317,9 +317,9 @@ class TestNoEscOnTheLobby(Skip):
     def test_a_frame_reading_as_the_lobby_gets_no_esc(self):
         """Reached by the menu's own unknown case: the menu and the Lobby read on one frame.
 
-        The Lobby's Rescue alone stops before any skip; read without it, the Lobby still gets no Esc.
+        The Lobby's own Rescue rules out no skip, so with it read or not, the chore is skipped and the Lobby gets no Esc.
         """
-        for name, texts, stopped in (("with Rescue", LOBBY, 1), ("Rescue not read", tuple(box for box in LOBBY if box[0] != "营救"), 0)):
+        for name, texts, stopped in (("with Rescue", LOBBY, 0), ("Rescue not read", tuple(box for box in LOBBY if box[0] != "营救"), 0)):
             with self.subTest(lobby=name):
                 self.fresh_run()
                 self.entered("activity")

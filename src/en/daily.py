@@ -4,7 +4,8 @@ The Lobby, its menu and the Mail screen sit next to buttons that delete mail, op
 open Rescue or quit the game. So Daily presses only the fixed targets in `TARGETS`, each on the one screen it belongs to,
 every press goes through `press`, which refuses a box that reads as any of those, and each target has a per-run limit.
 The tutorial stops it with nothing pressed, and so does a screen Daily does not know for 30 seconds, unless one of
-its chores is under way: that chore is then skipped with one press back, and the run goes on from the Lobby.
+its chores is under way: that chore is then skipped with one press back, and the run goes on from the Lobby. An unlock
+banner is closed on its `Tap the screen.`, and one that offers a tutorial or a story move stops Daily with nothing pressed.
 
 The Activity window and the Achievement screen pay out for free, one tap per claim. A claim is pressed only while its
 button reads ready, by its caption or its orange or blue face, never a `Move` that leaves the window, and two claims in
@@ -41,7 +42,7 @@ import numpy as np
 from ok import Logger, TriggerTask
 from ok.device.interaction_methods.post_message import PostMessageInteraction
 
-from src.en import dream_park, invest, runs
+from src.en import dream_park, invest, runs, unlock_banner
 from src.en.handlers import loaded
 from src.en.screen import centre_of, colour_share, frame_of, hsv_of, in_region, patch_of, text_in_region
 from src.en.dialog_ticks import UNTICKED, box_state
@@ -141,6 +142,7 @@ NODE_LEAVE = "the node panel's back arrow"
 RESULT_CLOSE = "an upgrade result's caption"
 ESCAPE_BACK = "the back arrow on a screen Daily does not know"
 GRAPHICS_CLOSE = "the Graphic Settings' X"
+UNLOCK_CLOSE = "the unlock banner's caption"
 # Every Dream Park screen draws its back arrow at the same place, and each press of it takes one screen back. The
 # Achievement screen draws its own there too.
 BACK = (0.041, 0.046)
@@ -234,6 +236,7 @@ TARGETS = {
     RESULT_CLOSE: None,
     ESCAPE_BACK: BACK,
     GRAPHICS_CLOSE: (0.932, 0.091),
+    UNLOCK_CLOSE: None,
 }
 # How many upgrades one park visit may press, one level each, so the cap only bounds a loop that has gone wrong, and how
 # many achievement claims: the event has 23 achievements.
@@ -259,7 +262,8 @@ DRAG_DURATION = 2
 # category's Claim All counts afresh for each category. One press on a Carnival day took every pending day, and The Path
 # of a Captain has five tiers. The invest step's way between its screens counts afresh as each screen shows
 # (`INVEST_ARRIVALS`), and its spends afresh for each goal unit, so each spend limit is that unit's own. The two presses
-# of a skip count afresh for each skip, so each is made once a skip at most.
+# of a skip count afresh for each skip, so each is made once a skip at most. The unlock banner's caption counts afresh
+# for each banner, told by its line, since one level can raise two banners in a row.
 TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE: 3, MAIL_CLOSE: 3, WAKE: 2, CLAIM_ALL: 2, ITEMS_CLOSE: 3,
               EVENT: 3, DREAM_PARK: 3, EVENT_LEAVE: 3, ENTER_PARK: 3, PARK_ACHIEVEMENTS: 3, PAGE_LEAVE: 3, PARK_MANAGE: 3, PARK_OPERATE: 3,
               PANEL_CLOSE: 3, PARK_LEAVE: 3, PARK_RANK: 3, RANK_UP: 2, RANK_CLOSE: 3, RANK_RESULT_CLOSE: 3, UPGRADE: UPGRADE_CAP, BUILD: 3,
@@ -271,7 +275,8 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               CARNIVAL_BANNER: 3, CARNIVAL_TAB: 2, CARNIVAL_DAY: 2, CARNIVAL_LEAVE: 3, CAPTAIN_ENTRY: 3, CAPTAIN_CLAIM: 6,
               INVEST_ENTRY: 3, UNIT_CARD: 3, LIST_LEAVE: 3, DETAILS_LEAVE: 3, STATS_TAB: 3, PARTNERS_TAB: 3, POTENTIAL_TAB: 3,
               OPEN_PROMOTION: 3, OPEN_LEVEL_UP: 3, PARTNER_UPGRADE: 3, PANEL_LEAVE: 3, NODE_01_ENTRY: 3, NODE_02_ENTRY: 3, NODE_LEAVE: 3,
-              RESULT_CLOSE: 3, PROMOTE: 2, LEVEL_UP: 6, AUTO_REGISTER: 8, ACTIVATE: 10, ESCAPE_BACK: 1, GRAPHICS_CLOSE: 1}
+              RESULT_CLOSE: 3, PROMOTE: 2, LEVEL_UP: 6, AUTO_REGISTER: 8, ACTIVATE: 10, ESCAPE_BACK: 1, GRAPHICS_CLOSE: 1,
+              UNLOCK_CLOSE: 3}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
 LEVEL_CYCLES = 3
@@ -289,6 +294,8 @@ SHOP = ("shop", "商店")
 # menu slides that column left, Story to (0.581, 0.091), so the Lobby never reads as itself under the menu.
 LOBBY_STORY = ("故事", (0.85, 0.12, 0.92, 0.20))
 LOBBY_COMBATANTS = ("Combatants", (0.82, 0.58, 0.92, 0.66))
+# The Lobby's Rescue button, read as `营救` at (0.885-0.887, 0.703-0.705), also under the popups drawn over the Lobby.
+LOBBY_RESCUE_REGION = (0.85, 0.68, 0.92, 0.73)
 # The open menu: Achievement at (0.808, 0.520) and Arkhianon Supply at (0.825, 0.160).
 MENU_ACHIEVEMENT = ("Achievement", (0.76, 0.49, 0.86, 0.55))
 MENU_SUPPLY = ("Arkhianon Supply", (0.77, 0.13, 0.88, 0.19))
@@ -603,14 +610,15 @@ def run_state(task):
         unknown screen, the Mail screen and the attendance popup were first seen, when Claim All, the wake, Claim Reward
         and the attendance popup's X were last pressed, what the mail step found, the park visit's own state and the Activity
         and Achievement claims' own state, and the invest step's. Then the chore whose own entry was pressed and that is
-        not done yet, each skip as `(step name, frame path or None)`, and the way back to the Lobby after a skip, or None.
+        not done yet, each skip as `(step name, frame path or None)`, the way back to the Lobby after a skip, or None, and
+        the line of the unlock banner whose caption was last pressed.
     """
     state = vars(task).get(RUN)
     if state is None:
         state = {"steps": {step.name: PENDING for step in STEPS}, "taps": Counter(), "started": time.monotonic(),
                  "lobby_seen": None, "unknown_since": None, "mail_seen": None, "claim_pressed": None, "woken": None, "mail": None,
                  "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
-                 "invest": new_invest(), "entered": None, "skips": [], "leaving": None}
+                 "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None}
         setattr(task, RUN, state)
     return state
 
@@ -926,6 +934,33 @@ def handle_daily_tutorial(task):
     if showing(task, SKIP_TUTORIAL) is None:
         return False
     return stop(task, "Stopped: the tutorial is running (Skip Tutorial shows), and Daily never skips it. Finish the tutorial, then press Start again.")
+
+
+def handle_daily_unlock_banner(task):
+    """Close an unlock banner on its `Tap the screen.`, or stop on one with a button, ahead of every handler that presses.
+
+    The banner leaves the Lobby's Story readable, and its button layout Combatants too, so the Lobby's Menu would
+    otherwise be pressed into it. A caption read without its title and line is a banner still fading in: the frame is
+    taken with nothing pressed. The same line still showing after `TAP_LIMITS[UNLOCK_CLOSE]` presses stops Daily.
+    """
+    banner = unlock_banner.read(task)
+    if banner is None:
+        if not unlock_banner.fading_in(task):
+            return False
+        recognised(task)
+        return True
+    recognised(task)
+    if banner.layout == unlock_banner.BUTTON:
+        return stop(task, unlock_banner.button_stop(banner))
+    state = run_state(task)
+    line = cleaned(banner.line.name)
+    if state["banner_line"] != line:
+        state["banner_line"] = line
+        state["taps"][UNLOCK_CLOSE] = 0
+    if state["taps"][UNLOCK_CLOSE] >= TAP_LIMITS[UNLOCK_CLOSE]:
+        return stop(task, unlock_banner.stuck_stop(banner, TAP_LIMITS[UNLOCK_CLOSE]))
+    task.log_info(unlock_banner.closing(banner))
+    return press(task, UNLOCK_CLOSE, banner.control)
 
 
 def handle_daily_overtime(task):
@@ -3177,6 +3212,14 @@ def back_arrow_lit(task):
     return any(find_icon(frame, path, BACK_ARROW_MATCH, BACK_ARROW_REGION) is not None for path in BACK_ARROWS)
 
 
+def lobby_rescue(task, box):
+    """Say whether a box is the Lobby's own Rescue button, which stays readable under a popup drawn over the Lobby.
+
+    Rescue's own screens title themselves in the top-left corner instead, where `handle_rescue_screen` stops on them.
+    """
+    return cleaned(box.name) in RESCUE_HEADER and in_region(box, LOBBY_RESCUE_REGION, task.width, task.height)
+
+
 def hard_stop_sign(task):
     """Find what on an unknown screen rules out a skip and its press: a word no press may touch, a dialog, or a spend awaiting its outcome.
 
@@ -3187,6 +3230,8 @@ def hard_stop_sign(task):
         What gave it away, in words for the log, or None.
     """
     for box in getattr(task, "all_texts", None) or []:
+        if lobby_rescue(task, box):
+            continue
         if refused(box.name) or cleaned(box.name) in DIALOG_WORDS or REPLENISH in folded(box.name):
             return f"the screen reads {box.name!r}"
     state = run_state(task)
@@ -3310,6 +3355,7 @@ def save_unknown_frame(task, chore=None):
 PAGE_HANDLERS = [
     handle_rescue_screen,
     handle_daily_tutorial,
+    handle_daily_unlock_banner,
     handle_daily_overtime,
     handle_daily_items_obtained,
     handle_daily_attendance,

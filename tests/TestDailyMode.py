@@ -578,6 +578,7 @@ POINTS = {
     daily.RESULT_CLOSE: (0.500, 0.938),
     daily.ESCAPE_BACK: (0.041, 0.046),
     daily.GRAPHICS_CLOSE: (0.932, 0.091),
+    daily.UNLOCK_CLOSE: (0.501, 0.937),
 }
 # What Daily must never press, by where it sits. Power is the icon's centre in 265 (rows 972-1022 of 1080) and the
 # `End` key label under it in 273. Skip Tutorial is a box over three targets, not a point: `TestTutorial` covers it.
@@ -617,6 +618,7 @@ NEVER = {
     "the Carnival's home": (0.898, 0.046),
     "a claimed Path of a Captain tier": (0.302, 0.913),
     "a Path of a Captain tier still locked": (0.605, 0.914),
+    "an unlock banner's Proceed with Tutorial or Go Now": (0.505, 0.635),
 }
 # How close a tap may come to a point before it counts as pressing it: about 19 px across and 11 px down at 1080p. The
 # banner's dots sit 0.015 left of where the Lobby's Menu is tapped, but only on the banner, where Daily taps the X instead.
@@ -626,6 +628,7 @@ NEAR = 0.01
 OWN = (
     spend_guard.handle_rescue_screen,
     daily.handle_daily_tutorial,
+    daily.handle_daily_unlock_banner,
     daily.handle_daily_overtime,
     daily.handle_daily_items_obtained,
     daily.handle_daily_attendance,

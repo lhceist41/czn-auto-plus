@@ -6,6 +6,9 @@ caption each of those screens leads on with: the Lobby's Chaos, the hub's Chaos 
 the prompt's Enter. The Blue Pot's detail and the Formation are pressed by `handle_enter` as before. A target pressed three
 times without the screen moving on, a refused word under a press, and a map still without The Blue Pot after a few seconds stop the run. A run Story handed over never walks.
 
+An unlock banner over any of those screens is closed on its `Tap the screen.`, and one that offers a tutorial or a story
+move stops the run with nothing pressed, also in a run Story handed over, which is never tapped.
+
 The resume prompt also carries Escape, which abandons the open run, and Cancel. Only the Enter box read left of both is
 ever pressed there.
 """
@@ -15,7 +18,7 @@ from collections import Counter
 
 from ok import Logger
 
-from src.en import daily
+from src.en import daily, unlock_banner
 from src.en.enter import BUTTON, enter_box
 from src.en.handlers import insert_before, register
 from src.en.runs import forgetting, stop
@@ -37,6 +40,7 @@ WAKE = "the faded Lobby's sky"
 HUB_CARD = "the Chaos hub's Chaos Manifestation"
 PLANET = "the map's The Blue Pot"
 RESUME_ENTER = "the resume prompt's Enter"
+UNLOCK_CLOSE = "the unlock banner's caption"
 TAP_LIMIT = 3
 
 # What the catalog turns the client's captions into. `Chaos`, `The Blue Pot` and the prompt's line are read as English.
@@ -60,12 +64,13 @@ PLANET_REGION = (0.20, 0.62, 0.50, 0.72)
 RESUME_LINE = "enterthestageinprogress"
 RESUME_LINE_REGION = (0.30, 0.79, 0.70, 0.87)
 RESUME_ENTER_REGION = (0.55, 0.87, 0.72, 0.95)
-# Parked on Chaos for one run: how often each target was pressed, when the faded Lobby was last woken, and since when the
-# map has read without The Blue Pot.
+# Parked on Chaos for one run: how often each target was pressed, when the faded Lobby was last woken, since when the
+# map has read without The Blue Pot, and the line of the unlock banner whose caption was last pressed.
 TAPS = "_en_chaos_walk_taps"
 WOKEN = "_en_chaos_walk_woken"
 NO_PLANET_SINCE = "_en_chaos_walk_no_planet_since"
-MARKS = (TAPS, WOKEN, NO_PLANET_SINCE)
+BANNER_LINE = "_en_chaos_walk_banner_line"
+MARKS = (TAPS, WOKEN, NO_PLANET_SINCE, BANNER_LINE)
 
 # How long the map may read its title and Content Introduction without The Blue Pot before Chaos stops. The map fades in
 # with those two legible first: one capture 2.5 s after that read still showed the planet barely visible. Kept under the
@@ -151,6 +156,35 @@ def press_box(task, target, box):
     return press(task, target, centre_of(box, task.width, task.height), box)
 
 
+def handle_unlock_banner(task):
+    """Close an unlock banner on its `Tap the screen.`, or stop on one with a button, which nothing presses.
+
+    The banner hides the Lobby's Combatants or its Chaos, so without this the walk declines the Lobby and upstream's Lobby
+    stop says the walk could not go on. Ahead of the walk, this also sees a run's own screens, so it acts only on a banner
+    read whole on one pass, and takes no other frame: a caption fading in alone is left to the handlers below. A run Story
+    handed over is stopped on the button layout but never tapped. The caption counts afresh for each banner, told by its
+    line, and the same line still showing after `TAP_LIMIT` presses stops the run.
+    """
+    if type(task).__name__ != CHAOS_MODE:
+        return False
+    banner = unlock_banner.read(task)
+    if banner is None:
+        return False
+    if banner.layout == unlock_banner.BUTTON:
+        return stop(task, unlock_banner.button_stop(banner))
+    if getattr(task, RELAYED, False):
+        return False
+    taps = vars(task).setdefault(TAPS, Counter())
+    line = cleaned(banner.line.name)
+    if vars(task).get(BANNER_LINE) != line:
+        vars(task)[BANNER_LINE] = line
+        taps[UNLOCK_CLOSE] = 0
+    if taps[UNLOCK_CLOSE] >= TAP_LIMIT:
+        return stop(task, unlock_banner.stuck_stop(banner, TAP_LIMIT))
+    task.log_info(unlock_banner.closing(banner))
+    return press_box(task, UNLOCK_CLOSE, banner.control)
+
+
 def handle_resume_prompt(task):
     """Enter the Chaos run still open, on the prompt's Enter, and on nothing else that prompt shows.
 
@@ -232,8 +266,9 @@ def handle_chaos_faded_lobby(task):
     return press(task, WAKE, daily.TARGETS[daily.WAKE])
 
 
-# The prompt first, since it opens over the map, then each screen of the way in, last to first.
-HANDLERS = (handle_resume_prompt, handle_manifestation_planet, handle_chaos_hub, handle_chaos_lobby, handle_chaos_faded_lobby)
+# The unlock banner first, since it opens over any screen, then the prompt, since it opens over the map, then each screen of
+# the way in, last to first.
+HANDLERS = (handle_unlock_banner, handle_resume_prompt, handle_manifestation_planet, handle_chaos_hub, handle_chaos_lobby, handle_chaos_faded_lobby)
 
 
 def install():
