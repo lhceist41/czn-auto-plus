@@ -163,7 +163,7 @@ class TestSkip(Skip):
         self.run_screens([FACILITIES, PARK_VIEW, PAGE, EVENT_LIST, LOBBY])
         self.assertPressed(daily.EVENT, daily.PANEL_CLOSE, daily.PARK_LEAVE, daily.PAGE_LEAVE, daily.EVENT_LEAVE)
         self.assertEqual(["esc"], self.task.keys)
-        self.assertStopped("Daily finished")
+        self.assertStopped("Daily finished: mail claimed; Dream Park skipped; ")
         self.assertIn("skipped the Dream Park visit on an unknown screen (its frame was not saved)", self.task.notifications[0])
 
     def test_a_skipped_mail_reads_as_skipped_and_its_popup_is_closed(self):
@@ -177,6 +177,22 @@ class TestSkip(Skip):
         self.run_screens([LOBBY])
         self.assertStopped("Daily finished: mail skipped;")
         self.assertNotIn("no mail to claim", self.task.notifications[0])
+
+    def test_a_skipped_park_visit_reads_as_skipped_on_the_finish_line(self):
+        self.finish_chores()
+        self.state()["steps"][daily.PARK] = daily.SKIPPED
+        self.state()["skips"].append((daily.PARK, None))
+        self.run_screens([LOBBY])
+        self.assertStopped("Daily finished: mail claimed; Dream Park skipped; Activity: ")
+        self.assertNotIn("Dream Park:", self.task.notifications[0])
+        self.assertIn("skipped the Dream Park visit on an unknown screen (its frame was not saved)", self.task.notifications[0])
+
+    def test_a_park_visit_that_ran_keeps_its_counts_on_the_finish_line(self):
+        self.finish_chores()
+        self.state()["park"]["upgrades"] = 2
+        self.run_screens([LOBBY])
+        self.assertStopped("Daily finished: mail claimed; Dream Park: 2 upgrades, 0 achievement claims; Activity: ")
+        self.assertNotIn("Dream Park skipped", self.task.notifications[0])
 
     def test_the_skip_saves_its_frame_named_by_the_chore_and_the_finish_line_names_it(self):
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)

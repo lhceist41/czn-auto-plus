@@ -50,6 +50,7 @@ from src.en.game_data import COMBATANTS
 from src.en.spend_guard import (ACCOUNT, DELETION, MONEY, PURCHASE, RESCUE_HEADER, RESCUE_PHRASES, RETREAT, COMPACT_SKIP_DIALOG, cleaned,
                                 folded, handle_rescue_screen, marker_in, shown)
 from src.en.story import AFTER_TAP, SKIP_IMAGE, SKIP_MATCH, find_icon, grey, tap
+from src.en.stuck_stop import HELD
 
 logger = Logger.get_logger(__name__)
 
@@ -610,15 +611,15 @@ def run_state(task):
         unknown screen, the Mail screen and the attendance popup were first seen, when Claim All, the wake, Claim Reward
         and the attendance popup's X were last pressed, what the mail step found, the park visit's own state and the Activity
         and Achievement claims' own state, and the invest step's. Then the chore whose own entry was pressed and that is
-        not done yet, each skip as `(step name, frame path or None)`, the way back to the Lobby after a skip, or None, and
-        the line of the unlock banner whose caption was last pressed.
+        not done yet, each skip as `(step name, frame path or None)`, the way back to the Lobby after a skip, or None, the
+        line of the unlock banner whose caption was last pressed, and when a frame last passed the bot unheld.
     """
     state = vars(task).get(RUN)
     if state is None:
         state = {"steps": {step.name: PENDING for step in STEPS}, "taps": Counter(), "started": time.monotonic(),
                  "lobby_seen": None, "unknown_since": None, "mail_seen": None, "claim_pressed": None, "woken": None, "mail": None,
                  "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
-                 "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None}
+                 "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None, "unheld": None}
         setattr(task, RUN, state)
     return state
 
@@ -961,6 +962,25 @@ def handle_daily_unlock_banner(task):
         return stop(task, unlock_banner.stuck_stop(banner, TAP_LIMITS[UNLOCK_CLOSE]))
     task.log_info(unlock_banner.closing(banner))
     return press(task, UNLOCK_CLOSE, banner.control)
+
+
+def handle_daily_held_time(task):
+    """Move the overtime clocks on past a hold through the debug port, and never take the frame.
+
+    Ahead of the stuck stop, which takes `remote`'s hold marker off on its first pass after a hold. The marker says only
+    that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it.
+    """
+    state = run_state(task)
+    now = time.monotonic()
+    last, state["unheld"] = state["unheld"], now
+    if last is None or not vars(task).get(HELD):
+        return False
+    held = now - last
+    state["started"] += held
+    for clock in (state["park"], state["invest"]):
+        if clock["started"] is not None:
+            clock["started"] += held
+    return False
 
 
 def handle_daily_overtime(task):
@@ -3160,9 +3180,10 @@ def handle_daily_lobby(task):
     settle_recount(task)
     steps = state["steps"]
     mail = "mail claimed" if state["mail"] == "claimed" else "mail skipped" if steps["mail"] == SKIPPED else "no mail to claim"
+    park = "Dream Park skipped" if steps[PARK] == SKIPPED else park_summary(state["park"])
     invested = invest_summary(state["invest"])
     skipped = {name for name, value in steps.items() if value == SKIPPED}
-    return runs.stop(task, f"Daily finished: {mail}; {park_summary(state['park'])}; {claims_summary(state['claims'], skipped)}"
+    return runs.stop(task, f"Daily finished: {mail}; {park}; {claims_summary(state['claims'], skipped)}"
                            f"{'; ' + invested if invested else ''}{skipped_words(task)}.")
 
 
@@ -3346,13 +3367,15 @@ def save_unknown_frame(task, chore=None):
 
 
 # The run loop takes the first handler returning True. `remote` puts its handler first and `stuck_stop` its stop ahead
-# of the Rescue stop. Overlays come before what they cover, the banner's weak check after every text check, and the Lobby
+# of the Rescue stop, so the held-time check, which never takes a frame, sees a hold before the stop forgets it.
+# Overlays come before what they cover, the banner's weak check after every text check, and the Lobby
 # last of the known screens, so a popup is never taken for a clean Lobby. The park's dialogs and stories come before the
 # panels under them, its panels before the park view drawn beside them, and Dream Park's and The Path of a Captain's
 # pages before the Event list they sit in. The invest step's result cards come before the panels they cover, its panels
 # before the Details tabs under them. None of upstream's generic handlers is here: its Lobby stop would end Daily on its first frame, and its blind
 # taps and centred Confirm press what Daily never reads.
 PAGE_HANDLERS = [
+    handle_daily_held_time,
     handle_rescue_screen,
     handle_daily_tutorial,
     handle_daily_unlock_banner,

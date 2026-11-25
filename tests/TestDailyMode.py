@@ -626,6 +626,7 @@ NEAR = 0.01
 
 # Daily's own handlers in the order they must run, which the shape test holds the module to.
 OWN = (
+    daily.handle_daily_held_time,
     spend_guard.handle_rescue_screen,
     daily.handle_daily_tutorial,
     daily.handle_daily_unlock_banner,
@@ -1613,6 +1614,114 @@ class TestStops(Daily):
         self.assertEqual(0, self.task.disabled)
 
 
+class TestHeldTime(Daily):
+    """A hold through the debug port as `remote` marks it, with the stuck stop behind the held-time check as installed."""
+
+    def setUp(self):
+        super().setUp()
+        stuck = stuck_stop.stopping(types.SimpleNamespace(is_frame_stuck=lambda task, stuck_threshold_seconds=0: False))
+        self.loop = [daily.handle_daily_held_time, stuck, daily.handle_daily_overtime]
+
+    def run_pass(self):
+        """One unheld pass of the held-time check, the stuck stop and the overtime stop."""
+        return any(handler(self.task) for handler in self.loop)
+
+    def hold(self, seconds):
+        """Hold the bot: `remote` takes every frame and marks the task, so nothing behind it runs."""
+        self.tick(seconds)
+        setattr(self.task, stuck_stop.HELD, True)
+
+    def under_way(self, name):
+        """Stand in the park visit or the invest step, every chore before it done, its clock started by a pass."""
+        steps = self.state()["steps"]
+        for step in daily.STEPS:
+            if step.name == name:
+                break
+            steps[step.name] = daily.DONE
+        self.assertFalse(self.run_pass())
+
+    def test_time_held_before_the_park_does_not_count_toward_the_run(self):
+        self.assertFalse(self.run_pass())
+        self.tick(daily.RUN_SECONDS - 60)
+        self.assertFalse(self.run_pass())
+        self.hold(300)
+        self.assertFalse(self.run_pass())
+        self.tick(59)
+        self.assertFalse(self.run_pass())
+        self.assertEqual(0, self.task.disabled)
+        self.tick()
+        self.assertTrue(self.run_pass())
+        self.assertStopped("Daily ran for 10 minutes")
+
+    def test_time_held_in_the_park_or_the_invest_step_does_not_count_toward_its_clock_or_the_run(self):
+        for name, what in ((daily.PARK, "the Dream Park visit"), (daily.INVEST, "the invest step")):
+            with self.subTest(step=name):
+                self.task = Task()
+                self.under_way(name)
+                clock = self.state()["park" if name == daily.PARK else "invest"]
+                started, run_started = clock["started"], self.state()["started"]
+                self.tick(daily.PARK_SECONDS - 60)
+                self.assertFalse(self.run_pass())
+                self.hold(300)
+                self.assertFalse(self.run_pass())
+                self.assertEqual((started + 300, run_started + 300), (clock["started"], self.state()["started"]))
+                self.tick(59)
+                self.assertFalse(self.run_pass())
+                self.assertEqual(0, self.task.disabled)
+                self.tick()
+                self.assertTrue(self.run_pass())
+                self.assertStopped(f"{what} ran for 10 minutes")
+
+    def test_an_unheld_run_stops_at_the_same_limits(self):
+        for name, seconds, message in ((None, daily.RUN_SECONDS, "Daily ran for 10 minutes"),
+                                       (daily.PARK, daily.PARK_SECONDS, "the Dream Park visit ran for 10 minutes"),
+                                       (daily.INVEST, daily.INVEST_SECONDS, "the invest step ran for 10 minutes")):
+            with self.subTest(step=name):
+                self.task = Task()
+                if name is None:
+                    self.assertFalse(self.run_pass())
+                else:
+                    self.under_way(name)
+                run_started = self.state()["started"]
+                for _ in range(seconds - 1):
+                    self.tick()
+                    self.assertFalse(self.run_pass())
+                self.assertEqual(run_started, self.state()["started"])
+                self.tick()
+                self.assertTrue(self.run_pass())
+                self.assertStopped(message)
+
+    def test_each_hold_is_moved_past_once_and_the_time_around_it_still_counts(self):
+        self.assertFalse(self.run_pass())
+        self.tick(200)
+        self.assertFalse(self.run_pass())
+        self.hold(1000)
+        self.assertFalse(self.run_pass())
+        self.assertFalse(hasattr(self.task, stuck_stop.HELD))
+        started = self.state()["started"]
+        self.tick(200)
+        self.assertFalse(self.run_pass())
+        self.assertEqual(started, self.state()["started"])
+        self.hold(1000)
+        self.assertFalse(self.run_pass())
+        self.tick(199)
+        self.assertFalse(self.run_pass())
+        self.assertEqual(0, self.task.disabled)
+        self.tick()
+        self.assertTrue(self.run_pass())
+        self.assertStopped("Daily ran for 10 minutes")
+
+    def test_a_hold_before_the_first_pass_moves_nothing_and_the_check_never_takes_a_frame(self):
+        self.hold(1000)
+        self.assertFalse(self.run_pass())
+        started = self.state()["started"]
+        self.tick(5)
+        self.hold(5)
+        self.assertFalse(daily.handle_daily_held_time(self.task))
+        self.assertEqual(started + 10, self.state()["started"])
+        self.assertEqual([], self.task.clicks)
+
+
 class TestRefusals(Daily):
 
     def test_a_target_over_a_box_that_must_never_be_pressed_stops_instead(self):
@@ -2359,7 +2468,7 @@ def registered_installs():
 
 class TestHandlerList(unittest.TestCase):
 
-    def test_after_every_install_daily_runs_remote_the_stuck_stop_the_rescue_stop_then_its_own_and_nothing_generic(self):
+    def test_after_every_install_daily_runs_remote_the_held_time_the_stuck_stop_the_rescue_stop_then_its_own_and_nothing_generic(self):
         """10: an upstream handler inserted with no mode named would otherwise reach Daily's list."""
         self.assertEqual([handler.__name__ for handler in OWN], [handler.__name__ for handler in PRISTINE])
         real = {name: sys.modules[name] for name, _ in handlers.each_list()}
@@ -2372,7 +2481,7 @@ class TestHandlerList(unittest.TestCase):
                 for install in installs:
                     install()
         names = [handler.__name__ for handler in copies[daily.__name__].PAGE_HANDLERS]
-        self.assertEqual(["handle_remote", "stop_when_stuck"] + [handler.__name__ for handler in OWN], names)
+        self.assertEqual(["handle_remote", OWN[0].__name__, "stop_when_stuck"] + [handler.__name__ for handler in OWN[1:]], names)
         for name in FORBIDDEN:
             self.assertNotIn(name, names)
         self.assertIn("handle_non_battle_page", [handler.__name__ for handler in copies["utils_story"].PAGE_HANDLERS])
@@ -2518,7 +2627,8 @@ class TestStuckStopReachesDaily(unittest.TestCase):
         with mock.patch.dict(sys.modules, {daily.__name__: module}):
             for _ in range(INSTALLS):
                 stuck_stop.install(fake_utils)
-        self.assertEqual(["handle_remote", "stop_when_stuck", "handle_rescue_screen"], [handler.__name__ for handler in module.PAGE_HANDLERS[:3]])
+        self.assertEqual(["handle_remote", "handle_daily_held_time", "stop_when_stuck", "handle_rescue_screen"],
+                         [handler.__name__ for handler in module.PAGE_HANDLERS[:4]])
         self.assertEqual(len(PRISTINE) + 2, len(module.PAGE_HANDLERS))
 
 
