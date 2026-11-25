@@ -23,7 +23,9 @@
 
 - **Daily:** claims attendance, all mail, the ready Activity rewards and achievements, the Nightmare Carnival's attendance and The
   Path of a Captain's tiers, runs Nightmare Dream Park with the park's own profit while the event is on, and promotes and
-  levels the Combatants you name from materials you already own.
+  levels the Combatants you name from materials you already own. With Spend Aether in Simulation on, it first spends
+  spare Aether in Simulation on what those Combatants are short of, or on Combatant Level Up Materials when you name
+  none.
 - **Chaos Manifestation:** walks from the Lobby to The Blue Pot and plays whole runs: routes, events, cards, shops,
   equipment and fights.
 - **Sortie:** plays whole Sortie runs and picks every card in its fights itself.
@@ -157,6 +159,29 @@ counter does not read. It is written as short only once it has read the same way
 message names it, it says "counter unread". A Combatant whose card is not on the Combatant List's visible row is
 skipped. Empty, the default, skips this step.
 
+With **Spend Aether in Simulation** on (off by default), Daily spends Aether in Combat Training's Simulation stages
+after Dream Park and before investing. It farms the Promotion and Potential materials `data/farm_goals.json` says the
+Goal Combatants are short of: the first in the list first, and for each one its Promotion before its Partner's
+Promotion and its Potential nodes. That file is the one an earlier Daily's invest step wrote, and it counts only when
+it is less than 3 days old. With nothing in it to farm, or no such file, Daily farms the Potential Materials stage of
+the first Goal Combatant's attribute, or Combatant Level Up Materials when Goal Combatants is empty. Each stage is
+entered at Difficulty 3, or at Difficulty 2 where 3 is locked or was lost in the last 7 days; a loss at Difficulty 2
+ends the step. One run costs 20 Aether and Combat Efficiency multiplies it, up to x6: Daily sets it to what the
+material still needs and the Aether allows, and enters a Difficulty 3 stage it has not won there in the last 7 days at
+x1 first. It spends only Aether above **Aether to Keep** (0 by default) and never more than it read when the step
+began, makes at most 12 entries a Daily, starts none once the step has run 9 minutes and stops if the step runs 15. In
+the fight it turns the game's Auto on; on the result it presses Confirm, never Retry or Next Difficulty. It never
+recharges Aether and never uses Aether Cells, items or Crystals. On the Recharge Aether dialog it presses at most the
+X, nothing at all when the dialog does not read clearly, and then stops. After every fight it stops unless Aether fell
+by no more than that entry's cost and the Aether Cells count stayed the same. Aether that rises during a fight by more
+than it refills by itself ends the step for this run. The step is skipped while an open Chaos run locks Simulation.
+Unlike the other chores it is never skipped on a screen Daily does not know: Daily stops there with nothing pressed and
+says where the game is and how to get back. `data/sim_record.json` keeps each stage's wins, losses and entries for the
+next Daily (an entry Daily stopped during counts as a loss), and a material whose count has not risen after farming it
+on two days is left alone for 7 days. Neither file needs editing. The finish message says how much Aether went into how
+many entries, on which stage, Difficulty and Combat Efficiency, the Aether count before and after, why the step ended,
+and any material left alone.
+
 ### Chaos Manifestation
 
 - Started on the Lobby, the Chaos hub or the Chaos Manifestation map, it walks to **The Blue Pot** and starts there.
@@ -214,9 +239,10 @@ skipped. Empty, the default, skips this step.
 - **May spend outside a run:** event currency for Re-observe (on by default), and Credits or Chaos Orbs for Zero System
   merges, up to 3 per Codex by default. Daily spends Dream Park's own profit and, for the Goal Combatants you set, the
   Units, Manuals, certificates, Combat Memories, Support Data and Growth Stones a Promotion, Level Up or Potential node
-  costs, never below Units to Keep.
+  costs, never below Units to Keep. With Spend Aether in Simulation on, Daily also spends Aether in Simulation, never
+  below Aether to Keep; it never recharges Aether or uses Aether Cells for it.
 - **Weekly and daily items:** Loot Certification Cards for Chaos loot and Reason for Sortie loot. When they run out, the
-  rest of that run's loot is left; Aether is never used.
+  rest of that run's loot is left; Aether is never used for loot.
 - **Deletes only what you set:** after a run it can delete stored saves worth a size you set or less. The default, 0,
   keeps every save. **Treat Breakdown**, which spends a Communication Pass or gold to treat a Mental Breakdown, is off
   by default.
@@ -294,8 +320,14 @@ python main_debug.py    # debug mode, with extra logging and a local control por
 | `i18n/` | The two translation catalogs |
 | `scripts/` | Offline tools, not shipped |
 
-Local files the app writes: `configs/` (your settings), `logs/`, `screenshots/` (emptied at each start) and
-`data/fights.jsonl`, a record of every fight the bot plays itself, kept to two files of about 8 MB at most.
+Local files the app writes: `configs/` (your settings), `logs/`, `screenshots/` (emptied at each start),
+`data/fights.jsonl`, a record of every fight the bot plays itself, kept to two files of about 8 MB at most, and two
+files of Daily's. `data/farm_goals.json` holds what each Goal Combatant is still short of, and the Simulation step
+reads it. Daily's invest step writes it only with Goal Combatants set, whole again each time it learns more, so an
+edit lasts only until the next invest step. `data/sim_record.json` holds the Simulation step's wins, losses and
+entries and what it farmed. Daily writes it only with Spend Aether in Simulation on, at each entry and each result.
+Deleting it resets what the step remembers: each stage is tried at Difficulty 3 again, first at x1, and materials it
+had left alone are farmed again.
 
 ### Translations
 
