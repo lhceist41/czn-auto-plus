@@ -255,7 +255,8 @@ class TestKillFirst(unittest.TestCase):
 
     def test_a_boss_board_plans_in_well_under_a_tenth_of_a_second(self):
         # Seven attacks of one point that each do something different against a boss on 4000 and three minions, the board whose search
-        # grew with every distinct hit. The best of three runs from empty caches keeps a busy moment on the machine from failing it.
+        # grew with every distinct hit. The thread's own CPU time leaves out the time other programs hold the CPU. Windows counts it in
+        # clock ticks of about 16 ms, often charged whole while threads share a core, so the best of three runs from empty caches is kept.
         names = ("Anchor", "Azure Flame", "Blaster Swing", "Break Armor", "Bright Flame", "Chain Fire", "Dagger Throw")
         figures = dict(zip(names, (101, 113, 127, 139, 151, 163, 177)))
         fixed = [{"name": name, "cost": 1} for name in figures]
@@ -270,9 +271,9 @@ class TestKillFirst(unittest.TestCase):
             for _ in range(3):
                 cards.searched.cache_clear()
                 cards.at_best.cache_clear()
-                started = time.perf_counter()
+                started = time.thread_time()
                 chosen = cards.lethal(fixed, state)
-                took.append(time.perf_counter() - started)
+                took.append(time.thread_time() - started)
         self.assertLess(min(took), 0.1)
         self.assertEqual([(names[0], 0.3), (names[1], 0.85), (names[3], 0.7), (names[4], 0.3), (names[5], 0.7), (names[6], 0.85)],
                          [(card["name"], target) for card, target in chosen])

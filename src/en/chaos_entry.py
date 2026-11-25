@@ -31,7 +31,8 @@ logger = Logger.get_logger(__name__)
 
 CHAOS_MODE = "ChaosMode"
 CHAOS_LIST = ("utils_chaos",)
-# Every walk handler goes just ahead of this one, so the auto stop, the stuck stop and the hold still see each frame first.
+# The walk goes ahead of this tap, so the auto stop, the stuck stop and the hold still see each frame first. Battle's devour note,
+# put ahead of the same tap later, ends up between the walk and the tap, which is harmless because the note never takes a frame.
 ANCHOR = "handle_close_page"
 
 # What the walk presses, by name, and how often each may be pressed in one run.
