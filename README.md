@@ -141,11 +141,15 @@ or has a Promotion ready that only Units to Keep holds back, so the Combat Memor
 use stay for it. What each one is
 still short of is written to `data/farm_goals.json` and named in the finish message. The file is written again each time
 Daily learns more, so a stop keeps what was read (a stop before Daily first writes it leaves the file from the run
-before). It marks each Goal Combatant `visited`, `partial` or `unvisited`. The marks say how far each visit got, not
-that every panel was read: any Combatant may be short of more than its lines show, above all one marked `partial`. A
-Promotion panel whose button does not read Promotions is left by its back arrow even when its counter does not read;
-where the finish message names it as short, it says "counter unread". A Combatant whose card is not on the Combatant
-List's visible row is skipped. Empty, the default, skips this step.
+before). It marks each Goal Combatant `visited`, `partial` or `unvisited`. `visited` means Daily got through the whole
+visit with every panel read whole and every spend taking effect. `partial` means the visit ended early or the step
+stopped during it, or a panel or its counter was left unread, the Stats button at the level cap did not read
+Promotions, the Partner's upgrade button did not read, a Potential node opened a panel with another name, or a spend
+changed nothing; such a Combatant may be short of more than its lines show. A Promotion panel whose button does not
+read Promotions, or a Potential node panel whose button does not read Activate, is left by its back arrow even when its
+counter does not read. It is written as short only once it has read the same way for 3 seconds, and where the finish
+message names it, it says "counter unread". A Combatant whose card is not on the Combatant List's visible row is
+skipped. Empty, the default, skips this step.
 
 ### Chaos Manifestation
 
