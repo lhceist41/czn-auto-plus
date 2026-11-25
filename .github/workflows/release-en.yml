@@ -7,14 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version as YEAR.MMDD.N, e.g. 2026.1101.2. Leave blank for today (UTC) and the next free N.'
-        required: false
+        description: 'Version as MAJOR.MINOR.PATCH, e.g. 1.0.0. CHANGELOG.md needs a "## v1.0.0" section for it, which becomes the release notes.'
+        required: true
         type: string
-      prerelease:
-        description: 'Mark the release as a pre-release'
-        required: false
-        default: false
-        type: boolean
 
 jobs:
   release:
@@ -24,6 +19,12 @@ jobs:
 
     env:
       PYTHONIOENCODING: 'UTF-8'
+      # No leading zeros, since pyappify reads v1.01.0 as v1.1.0, and a major of at most three digits, so a
+      # year.MMDD version from upstream's line cannot be typed in by habit.
+      VERSION_PATTERN: '(0|[1-9]\d{0,2})\.(0|[1-9]\d*)\.(0|[1-9]\d*)'
+      # The action checks the launcher out by tag name and cannot take a commit, so the commit is checked below.
+      PYAPPIFY_VERSION: 'v1.2.8'
+      PYAPPIFY_COMMIT: 'e0c6087e6769e5b5569201552aac2489b413129b'
 
     steps:
       - name: Configure git
@@ -35,53 +36,51 @@ jobs:
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git config --global user.name "github-actions[bot]"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
-      # pyappify only sees tags matching ^v?\d+\.\d+\.\d+$, so no "en" marker can go in the tag name and a same-day
-      # counter cannot be a fourth part. Versions are year.MMDD.N, where N counts releases on that UTC day. The parts
-      # compare as numbers, so this stays clear of upstream's v1.2.x line and outranks the old year.MM.DD tags.
-      # pyappify also seeds the offline installer by cloning git_url and checking out the newest release tag on the
-      # remote, so a release is only correct when the tag being built is that newest tag. Tagging after the build
-      # shipped a v2026.8.30 installer that held v2026.8.26 and updated itself on first launch.
-      - name: Settle the tag and check it will be the newest on origin
+      - name: Settle the tag
+        shell: pwsh
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          $version = "$env:VERSION_INPUT".Trim()
+          if (-not [regex]::IsMatch($version, '^' + $env:VERSION_PATTERN + '$', 'ECMAScript')) {
+            Write-Error "Version must look like 1.0.0 (no leading zeros, major at most three digits), got '$version'."
+            exit 1
+          }
+          "TAG=v$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Releasing as v$version"
+
+      # The release body is the curated CHANGELOG.md section for this version, so a release without one stops
+      # here, long before anything reaches origin.
+      - name: Take the release notes from CHANGELOG.md
         shell: pwsh
         run: |
-          function Get-VersionKey($tag) {
-            # pyappify compares the parts as numbers rather than as text, so pad them into a key that sorts the same way.
-            return (($tag.TrimStart('v') -split '\.') | ForEach-Object { '{0:D6}' -f [int]$_ }) -join '.'
-          }
-          $refs = git ls-remote --tags origin 'refs/tags/v*'
-          if ($LASTEXITCODE -ne 0) {
-            Write-Error "git ls-remote failed, cannot read the tags on origin."
+          $heading = "## $env:TAG"
+          $lines = [System.IO.File]::ReadAllLines((Join-Path $PWD 'CHANGELOG.md'), [System.Text.Encoding]::UTF8)
+          $starts = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].TrimEnd() -ceq $heading) { $i } })
+          if ($starts.Count -ne 1) {
+            Write-Error "CHANGELOG.md needs exactly one '$heading' section, found $($starts.Count)."
             exit 1
           }
-          $names = @($refs) -replace '^\S+\s+refs/tags/', '' -replace '\^\{\}$', ''
-          $version = "${{ inputs.version }}".Trim()
-          if (-not $version) {
-            $date = (Get-Date).ToUniversalTime().ToString('yyyy.MMdd')
-            $taken = $names | ForEach-Object { if ($_ -match "^v$date\.(\d+)$") { [int]$Matches[1] } }
-            $version = "$date.$([int]($taken | Measure-Object -Maximum).Maximum + 1)"
+          $section = New-Object System.Collections.Generic.List[string]
+          for ($i = $starts[0] + 1; $i -lt $lines.Count -and -not $lines[$i].StartsWith('## ', [System.StringComparison]::Ordinal); $i++) {
+            $section.Add($lines[$i])
           }
-          $parsed = [datetime]::MinValue
-          if ($version -notmatch '^(\d{4}\.\d{4})\.[1-9]\d*$' -or
-              -not [datetime]::TryParseExact($Matches[1], 'yyyy.MMdd', [cultureinfo]::InvariantCulture, 'None', [ref]$parsed)) {
-            Write-Error "Version must look like 2026.1101.1, got '$version'."
+          $text = ($section -join "`n").Trim()
+          if (-not $text) {
+            Write-Error "The '$heading' section of CHANGELOG.md is empty."
             exit 1
           }
-          $tag = "v$version"
-          $tagKey = Get-VersionKey $tag
-          $newer = @($names | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' -and (Get-VersionKey $_) -ge $tagKey } | Sort-Object -Unique)
-          if ($newer) {
-            Write-Error "origin already has $($newer -join ', '), which outrank or match $tag. Release a newer version."
-            exit 1
-          }
-          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "Releasing as $tag, the newest tag on origin"
+          $path = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          [System.IO.File]::WriteAllText($path, "$text`n", (New-Object System.Text.UTF8Encoding $false))
+          "RELEASE_NOTES=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Get-Content -LiteralPath $path
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
 
@@ -118,6 +117,132 @@ jobs:
           Write-Host "pyappify.yml points at $expected"
           Get-Content pyappify.yml
 
+      # pyappify ranks every tag with one to four number parts, any name prefix and a pre-release word, and an
+      # installed copy moves to the newest one on origin and from then on follows the git_url inside it. This
+      # fork allows only vX.Y.Z, so any other tag name, a tag not older than this release, or a tag whose
+      # pyappify.yml points elsewhere stops the release before the tag goes up.
+      - name: Check every tag on origin stays on this fork's update line
+        shell: pwsh
+        env:
+          EXPECTED_GIT_URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          function Get-VersionParts($tag) {
+            if (-not [regex]::IsMatch($tag, '^v' + $env:VERSION_PATTERN + '$', 'ECMAScript')) { return $null }
+            return @($tag.Substring(1).Split('.') | ForEach-Object { [long]::Parse($_, [cultureinfo]::InvariantCulture) })
+          }
+          # Part by part as integers, the way pyappify ranks them, so 1.10.0 is above 1.9.0.
+          function Compare-Version($a, $b) {
+            for ($i = 0; $i -lt 3; $i++) {
+              if ($a[$i] -lt $b[$i]) { return -1 }
+              if ($a[$i] -gt $b[$i]) { return 1 }
+            }
+            return 0
+          }
+          function Test-GitObject($rev) {
+            $ErrorActionPreference = 'Continue'
+            git cat-file -e $rev 2>$null
+            return $LASTEXITCODE -eq 0
+          }
+          function Get-TagManifest($commit) {
+            $ErrorActionPreference = 'Continue'
+            $text = git show "$commit^{commit}:pyappify.yml" 2>$null
+            if ($LASTEXITCODE -ne 0) { return $null }
+            return ,@($text)
+          }
+
+          $newParts = Get-VersionParts $env:TAG
+          if ($null -eq $newParts) {
+            Write-Error "$env:TAG is not a vX.Y.Z tag."
+            exit 1
+          }
+          $listing = git ls-remote --tags origin
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "git ls-remote failed, cannot read the tags on origin."
+            exit 1
+          }
+          # An annotated tag lists its own object and then a peeled '^{}' line holding the commit. Dictionaries,
+          # not hashtables, so tag names stay case-sensitive.
+          $names = New-Object System.Collections.Generic.List[string]
+          $direct = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+          $peeled = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+          foreach ($line in @($listing)) {
+            # The first release has no tags, and an empty listing arrives as a single null line.
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            if ($line -cnotmatch '^([0-9a-f]{40,64})\trefs/tags/(.+?)(\^\{\})?$') {
+              Write-Error "Unexpected line from git ls-remote: '$line'."
+              exit 1
+            }
+            $sha, $name, $isPeeled = $Matches[1], $Matches[2], [bool]$Matches[3]
+            if (-not $names.Contains($name)) { $names.Add($name) }
+            if ($isPeeled) { $peeled[$name] = $sha } else { $direct[$name] = $sha }
+          }
+
+          $problems = New-Object System.Collections.Generic.List[string]
+          foreach ($name in $names) {
+            $parts = Get-VersionParts $name
+            if ($null -eq $parts) {
+              $problems.Add("$name is not a vX.Y.Z tag")
+              continue
+            }
+            if ((Compare-Version $parts $newParts) -ge 0) {
+              $problems.Add("$name is not older than $env:TAG")
+              continue
+            }
+            $commit = if ($peeled.ContainsKey($name)) { $peeled[$name] } else { $direct[$name] }
+            if (-not (Test-GitObject $commit)) {
+              git fetch --no-tags --quiet origin "refs/tags/$name"
+              if ($LASTEXITCODE -ne 0) {
+                Write-Error "Could not fetch $name from origin."
+                exit 1
+              }
+            }
+            $manifest = Get-TagManifest $commit
+            if ($null -eq $manifest) {
+              $problems.Add("$name has no readable pyappify.yml")
+              continue
+            }
+            # Each line naming git_url is compared whole, as this fork's URL in quotes closed on that line, so nothing
+            # after the URL, no value on a later line and no key form but the plain one can pass.
+            $wanted = '^\s*(- +)?git_url: +(["''])' + [regex]::Escape($env:EXPECTED_GIT_URL) + '\2(\s+#.*)?\s*$'
+            $entries = @($manifest | Where-Object { $_ -notmatch '^\s*#' -and $_ -match 'git_url' })
+            if ($entries.Count -eq 0) {
+              $problems.Add("$name declares no git_url")
+              continue
+            }
+            foreach ($entry in $entries) {
+              if ($entry -cnotmatch $wanted) { $problems.Add("$name has a git_url line that is not exactly this fork's: '$($entry.Trim())'") }
+            }
+          }
+          if ($problems.Count) {
+            foreach ($problem in $problems) { Write-Host "::error::$problem" }
+            Write-Error "origin holds $($problems.Count) tag problem(s) that would move players off $env:EXPECTED_GIT_URL. Release nothing until they are gone."
+            exit 1
+          }
+          Write-Host "$($names.Count) tag(s) on origin, all vX.Y.Z, older than $env:TAG and pointing at $env:EXPECTED_GIT_URL"
+
+      - name: Check the launcher tag still points at the pinned commit
+        shell: pwsh
+        run: |
+          $ref = "refs/tags/$env:PYAPPIFY_VERSION"
+          $lines = git ls-remote https://github.com/ok-oldking/pyappify.git $ref "$ref^{}"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "git ls-remote failed, cannot read the launcher's tags."
+            exit 1
+          }
+          $direct = $null
+          $peeled = $null
+          foreach ($line in @($lines)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            $sha, $name = $line -split "`t", 2
+            if ($name -ceq $ref) { $direct = $sha } elseif ($name -ceq "$ref^{}") { $peeled = $sha }
+          }
+          $commit = if ($peeled) { $peeled } else { $direct }
+          if ($commit -cne $env:PYAPPIFY_COMMIT) {
+            Write-Error "pyappify $env:PYAPPIFY_VERSION is at '$commit', pinned at $env:PYAPPIFY_COMMIT."
+            exit 1
+          }
+          Write-Host "pyappify $env:PYAPPIFY_VERSION is still at $env:PYAPPIFY_COMMIT"
+
       # The tag goes up only once the tests have passed, but it has to be on origin before the build, since that
       # is where the clone pyappify seeds the installer from will look for it.
       - name: Create and push the tag
@@ -139,7 +264,10 @@ jobs:
           python -m ok.update.inline_ok_requirements --tag ${{ env.TAG }}
 
       - name: Build
-        uses: ok-oldking/pyappify-action@master
+        uses: ok-oldking/pyappify-action@a987e9ade9d7517f97b38636c0e07b44fd5ef379 # v1.1.10
+        with:
+          app_version: ${{ env.TAG }}
+          version: ${{ env.PYAPPIFY_VERSION }}
 
       - name: Add version to build filenames
         shell: pwsh
@@ -150,20 +278,16 @@ jobs:
           Get-ChildItem -Path pyappify_dist
 
       - name: Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ env.TAG }}
           name: ${{ env.TAG }}
           draft: false
-          prerelease: ${{ inputs.prerelease }}
-          generate_release_notes: true
+          # pyappify tells a pre-release by the tag name alone, so this flag would not hold anyone back.
+          prerelease: false
+          generate_release_notes: false
           files: pyappify_dist/**
-          body: |
-            Windows installers for the Global (English) client, built from `${{ github.ref_name }}`
-            and released as `${{ env.TAG }}`.
-
-            Download an installer below. Do not download the source archives - they do not include the
-            packaged dependencies.
+          body_path: ${{ env.RELEASE_NOTES }}
 
       # Deleting the tag here would race a re-run, so name the commands and leave the call to whoever is releasing.
       - name: Say how to remove the tag if the release failed

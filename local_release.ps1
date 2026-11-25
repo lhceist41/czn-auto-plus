@@ -21,12 +21,16 @@ param(
     [switch]$KeepScratch
 )
 
+# Releases go out only through the workflow, which checks every tag on origin and pins the build; this script does neither.
+Write-Host 'Releases on this fork run only through the release workflow (.github/workflows/release-en.yml).' -ForegroundColor Red
+exit 1
+
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $env:PYTHONIOENCODING = 'UTF-8'
 
 $RepoRoot = $PSScriptRoot
-$ExpectedGitUrl = 'https://github.com/steve1316/ok-czn-english.git'
+$ExpectedGitUrl = 'https://github.com/lhceist41/czn-auto-plus.git'
 $PyappifyActionRepo = 'https://github.com/ok-oldking/pyappify-action.git'
 
 # PowerShell hoists the trap below to the top of the scope, so this has to be set before anything can fail.
@@ -263,5 +267,5 @@ if (-not $KeepScratch) {
 Write-Host ''
 Write-Host "Built $Tag from $commit." -ForegroundColor Green
 Write-Host 'Publishing the release is still manual:' -ForegroundColor Yellow
-Write-Host "  Create the release at https://github.com/steve1316/ok-czn-english/releases/new?tag=$Tag"
+Write-Host "  Create the release at https://github.com/lhceist41/czn-auto-plus/releases/new?tag=$Tag"
 Write-Host "  Upload every file in $OutDir"

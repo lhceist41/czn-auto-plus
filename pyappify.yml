@@ -1,12 +1,12 @@
 # pyappify re-reads this file from the checked-out tree on every launch and replaces the installed profile list
 # with it, so a merge that restored upstream's China profile would ship an installer that swaps itself for
-# upstream's CN code. The release workflow asserts git_url points at this fork before it builds.
-name: "ok-czn"
+# upstream's CN code. The release workflow and tests/TestReleaseConfig.py both check that git_url points at this fork.
+name: "czn-auto-plus"
 icon: "icons/icon.ico"
 uac: true
 profiles:
   - name: "en"
-    git_url: "https://github.com/steve1316/ok-czn-english.git"
+    git_url: "https://github.com/lhceist41/czn-auto-plus.git"
     admin: true
     main_script: "main.py"
     requires_python: "3.12"
