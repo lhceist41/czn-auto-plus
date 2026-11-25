@@ -156,7 +156,6 @@ config = {
                 'github': 'https://github.com/lhceist41/czn-auto-plus',
                 'share': 'https://github.com/lhceist41/czn-auto-plus/releases',
                 'faq': 'https://github.com/lhceist41/czn-auto-plus',
-                'sponsor': 'local'
             }
         },
     'screenshots_folder': "screenshots", #截图存放目录, 每次重新启动会清空目录

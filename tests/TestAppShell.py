@@ -441,6 +441,25 @@ class TestSettingsPage(unittest.TestCase):
         self.assertEqual(game_language.ENGLISH, rows[-1].combo_box.currentText())
 
 
+class TestAboutPage(unittest.TestCase):
+    """The About page links only to this project, and the installer carries no donation codes."""
+
+    def test_the_about_page_builds_with_no_sponsor_link(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance() or QApplication([])
+        for links in config["links"].values():
+            self.assertNotIn("sponsor", links)
+        about_tab = import_ui("about.AboutTab", "AboutTab")(config, pyappify_module=types.SimpleNamespace())
+        self.assertIsNotNone(app)
+        self.assertEqual(["github", "faq", "share"], list(about_tab.link_buttons))
+
+    def test_the_installer_does_not_pack_the_reward_codes(self):
+        packed = (REPO_ROOT / "deploy.txt").read_text(encoding="utf-8").split()
+        self.assertEqual([], [path for path in packed if "reward_code" in path])
+
+
 class TestEmulatorConnect(unittest.TestCase):
     """Refresh dials an emulator only once something is listening on its port."""
 

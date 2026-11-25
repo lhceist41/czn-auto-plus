@@ -642,17 +642,5 @@ msgstr "App Language"
 msgid "The language of this app's menus and settings."
 msgstr "The language of this app's menus and settings."
 
-msgid "赞赏支持"
-msgstr "Sponsor"
-
-msgid "如果喜欢这个工具，可以赞赏up主持续开发~感谢"
-msgstr "If you like this tool, you can tip the author to support development. Thank you!"
-
-msgid "微信赞赏"
-msgstr "WeChat"
-
-msgid "支付宝赞赏"
-msgstr "Alipay"
-
 msgid "德朗商店免费刷新次数用完后，仅当信用点大于该值且足够支付刷新价格时才付费刷新。"
 msgstr "Once the Dellang Shop's free refreshes run out, pay to refresh only when credits are above this value and cover the price."
