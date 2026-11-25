@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#241C40"/>
+      <stop offset="1" stop-color="#0C0A14"/>
+    </linearGradient>
+    <linearGradient id="route" gradientUnits="userSpaceOnUse" x1="64" y1="64" x2="192" y2="192">
+      <stop offset="0" stop-color="#D9CCFF"/>
+      <stop offset="1" stop-color="#8F6BFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="url(#tile)"/>
+  <rect x="3" y="3" width="250" height="250" rx="53" fill="none" stroke="#4A3D78" stroke-width="6"/>
+  <polyline points="64,64 192,64 64,192 120,192" fill="none" stroke="url(#route)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#0C0A14" stroke="#F2EEE8" stroke-width="16">
+    <circle cx="64" cy="64" r="22"/>
+    <circle cx="192" cy="64" r="22"/>
+    <circle cx="64" cy="192" r="22"/>
+  </g>
+  <g fill="#FF9A3C">
+    <rect x="152" y="176" width="80" height="32" rx="7"/>
+    <rect x="176" y="152" width="32" height="80" rx="7"/>
+  </g>
+</svg>
