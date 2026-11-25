@@ -126,10 +126,16 @@ The Path of a Captain, then visits Nightmare
 Dream Park while the event runs. In the park it ranks up, builds and upgrades rides, buys the park skills AI Automation
 and Another Happy Day and claims the park's achievements, all with the park's own profit: it presses a price only when it
 reads as park profit, and stops on a Crystal or money price. Daily stops on the Lobby and presses nothing else, except
-for one press back when a chore sits on a screen Daily does not know for 30 seconds, and the X of Graphic Settings when
-that press opens it: it skips that chore and goes on with the next, at most twice a run, and the finish message names
-each skip. On a dialog, while a spend awaits its outcome, or when the screen stays unknown after that press, it stops
-with nothing more pressed.
+for an unlock banner's caption (below), one press back when a chore sits on a screen Daily does not know for 30
+seconds, and the X of Graphic Settings when that press opens it: it skips that chore and goes on with the next, at most
+twice a run, and the finish message names each skip. On a dialog, while a spend awaits its outcome, or when the screen
+stays unknown after that press, it stops with nothing more pressed.
+
+When the game shows a banner for something your level or the story just unlocked, Daily closes it with a tap on its
+`Tap the screen.` caption, at most 3 times for the same banner, and stops naming the banner if it still shows. While a
+banner is still fading in, Daily waits with nothing pressed. A banner with Proceed with Tutorial or Go Now stops Daily at
+once with nothing pressed, since starting a tutorial or a story move stays your choice: press it, finish what it opens,
+then press Start again.
 
 With **Goal Combatants** set, Daily ends by investing in them, one at a time in the list's order, from materials and Units
 you already hold: each one's Promotion, Level Up to the cap, its Partner's Promotion and Level Up, and Potential node 01,
@@ -155,6 +161,10 @@ skipped. Empty, the default, skips this step.
 
 - Started on the Lobby, the Chaos hub or the Chaos Manifestation map, it walks to **The Blue Pot** and starts there.
   On the prompt to resume an open run it presses only Enter. Other Chaos maps are not walked to yet.
+- Closes an unlock banner with a tap on its `Tap the screen.` caption, at most 3 times for the same banner, and stops
+  naming it if it still shows. A banner with Proceed with Tutorial or Go Now stops the run with nothing pressed, so
+  starting a tutorial or a story move stays your choice. In a run Story handed over, a banner is never tapped, and only
+  one with a button stops the run.
 - Plays whole runs: routes, Unidentified Areas, card rewards, removals, Epiphanies, shops, Safe Zones and equipment.
 - The game's own auto-battle unlocks at Captain Lv 30, and from then the bot turns it on. Until then the bot plays the
   cards itself, as in Sortie, and stops the run if a fight makes no progress for 3 minutes.
@@ -221,8 +231,8 @@ The app sends a Windows notification:
 - when a mode starts, and when a Chaos or Sortie run finishes;
 - in Chaos and Sortie, after a minute on one unchanged screen, repeated every few minutes while it lasts;
 - when the bot stops a mode with a message of its own, with the reason and what to do: for example a dialog that would
-  spend or delete, Skip Tutorial, the five-minute stop below, Daily's stops, and Sortie started on the Lobby, or Chaos
-  when it cannot walk from there.
+  spend or delete, Skip Tutorial, an unlock banner with Proceed with Tutorial or Go Now, the five-minute stop below,
+  Daily's stops, and Sortie started on the Lobby, or Chaos when it cannot walk from there.
 
 A few stops the base project makes on screens a mode does not handle send no notification and show only in the log:
 Story on the Lobby, and the Ark City screen.
