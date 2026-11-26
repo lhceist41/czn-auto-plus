@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import cv2
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -40,11 +41,31 @@ PARTNER_LIST = (
     ("Controller Additional Effect", 0.830, 0.588), ("Increase the assigned Combatant's", 0.846, 0.648), ("Defense by8%.", 0.783, 0.676),
     ("© Add Rei's partner", 0.155, 0.939), ("31/1000", 0.436, 0.934), ("Dismantle", 0.603, 0.937), ("强化", 0.785, 0.938), ("Assign", 0.939, 0.939),
 )
+# Dream Park's Recruit Manager as OCR read it on the frame a skip was saved from, its X not read. Esc does not close it.
+RECRUIT_MANAGER = (
+    ("<", 0.040, 0.045), ("16", 0.100, 0.045), ("The Superstar of the Amusement Park World", 0.323, 0.047), ("9.79M", 0.959, 0.046),
+    ("Recruit Manager", 0.499, 0.137), ("Management Profit: 76 /s", 0.212, 0.262), ("Manager Info", 0.293, 0.364),
+    ("Management Bonus", 0.707, 0.365), ("Mika", 0.687, 0.481), ("o Management Profit", 0.740, 0.551), ("130/5s", 0.924, 0.553),
+    ("Deployment Effects", 0.628, 0.664), ("● When [Merry-Go-Round] is deployed, Management Profit +70", 0.757, 0.703),
+    ("O When managing with [Renoa], +180 Management Profit", 0.740, 0.747), ("O When Amusement Park [Comfort] is 300 or higher, +200", 0.742, 0.793),
+    ("Management Profit", 0.644, 0.822), ("A", 0.432, 0.863), ("Recruit", 0.500, 0.936),
+)
+# The X pictures are the region `POPUP_CLOSE_REGION`, x 1804-1919 and y 102-204 of 1080p, cut from that frame and from
+# the Lobby, the park view and the Event's Dream Park page of the same run; the last two draw the back arrow lit.
+X_CORNERS = ("daily_popup_x_recruit", "daily_popup_x_lobby", "daily_popup_x_park_view", "daily_popup_x_event_page")
 
 
 def corner(name):
     """Give a frame holding one saved capture's top-left corner, black elsewhere."""
     return placed(name, CORNER)
+
+
+def recruit_manager(x="daily_popup_x_recruit", arrow="daily_back_covered_recruit"):
+    """Give the skip's frame of Recruit Manager as Daily matches it: its dimmed back arrow and its X, black elsewhere."""
+    frame = corner(arrow)
+    if x is not None:
+        frame = np.maximum(frame, placed(x, daily.POPUP_CLOSE_REGION))
+    return frame
 
 
 class Skip(Daily):
@@ -135,6 +156,42 @@ class TestArrow(unittest.TestCase):
 
     def test_no_frame_matches_nothing(self):
         self.assertFalse(daily.back_arrow_lit(self.Frame(None)))
+
+
+class TestPopupX(unittest.TestCase):
+    """The X of a popup Esc does not close, matched on the near-white pixels in the top-right region only."""
+
+    def find(self, frame, region=daily.POPUP_CLOSE_REGION):
+        return daily.find_icon(frame, daily.POPUP_CLOSE_IMAGE, daily.POPUP_CLOSE_MATCH, region)
+
+    def test_the_x_matches_on_recruit_manager_at_its_x(self):
+        point = self.find(recruit_manager())
+        self.assertIsNotNone(point)
+        self.assertAlmostEqual(0.976, point[0], delta=0.003)
+        self.assertAlmostEqual(0.137, point[1], delta=0.003)
+
+    def test_the_lobby_the_park_view_and_a_page_with_a_lit_arrow_do_not_match(self):
+        for name in X_CORNERS[1:]:
+            with self.subTest(corner=name):
+                self.assertIsNone(self.find(placed(name, daily.POPUP_CLOSE_REGION)))
+
+    def test_the_x_outside_the_region_does_not_match(self):
+        """Toward where the Notice board's, the Mail popup's and the attendance popup's X sit, and up toward the Menu."""
+        for where, region in (("left", (0.90, 0.095, 0.96, 0.19)), ("up", (0.94, 0.03, 1.0, 0.125))):
+            with self.subTest(where=where):
+                frame = placed("daily_popup_x_recruit", region)
+                self.assertIsNotNone(self.find(frame, (0.0, 0.0, 1.0, 1.0)))
+                self.assertIsNone(self.find(frame))
+
+    def test_matched_by_brightness_the_park_view_would_score_higher(self):
+        """Negative control for the mask: on grey, the park view scores above what the white mask gives it."""
+        def score(frame, mask):
+            patch = story.patch_of(frame, daily.POPUP_CLOSE_REGION)
+            template = story.icon_template(daily.POPUP_CLOSE_IMAGE, frame.shape[0], mask)
+            return cv2.minMaxLoc(cv2.matchTemplate(mask(patch), template, cv2.TM_CCOEFF_NORMED))[1]
+        frame = placed("daily_popup_x_park_view", daily.POPUP_CLOSE_REGION)
+        self.assertLess(score(frame, story.white_mask), daily.POPUP_CLOSE_MATCH / 2)
+        self.assertGreater(score(frame, story.grey), score(frame, story.white_mask))
 
 
 class TestSkip(Skip):
@@ -326,6 +383,76 @@ class TestSkip(Skip):
         self.unknown_for(NEW_POPUP, corner("daily_back_light"))
         self.run_screens([SETTINGS] * 3)
         self.assertPressed(daily.ESCAPE_BACK)
+
+
+class TestSkipOnRecruitManager(Skip):
+    """A skip on a park popup that ignores Esc closes it by its X and walks home by the park's own back arrows."""
+
+    def to_recruit_manager(self):
+        self.to_park()
+        self.run_screens([MENU])
+        self.assertEqual(daily.PARK, self.state()["entered"])
+
+    def test_the_skip_presses_the_x_once_and_goes_home(self):
+        self.to_recruit_manager()
+        self.unknown_for(RECRUIT_MANAGER, recruit_manager())
+        self.assertPressed(daily.EVENT, daily.POPUP_CLOSE)
+        self.assertIn(f"pressing {daily.POPUP_CLOSE}", self.task.logged)
+        self.assertEqual([], self.task.keys)
+        self.assertFalse(self.state()["leaving"]["esc"])
+        self.run_screens([PARK_VIEW, PAGE, EVENT_LIST, LOBBY])
+        self.assertPressed(daily.EVENT, daily.POPUP_CLOSE, daily.PARK_LEAVE, daily.PAGE_LEAVE, daily.EVENT_LEAVE)
+        self.assertStopped("Daily finished: mail claimed; Dream Park skipped; ")
+        self.assertNothingForbidden()
+
+    def test_without_the_x_the_skip_sends_esc_as_before(self):
+        self.to_recruit_manager()
+        self.unknown_for(RECRUIT_MANAGER, recruit_manager(x=None))
+        self.assertPressed(daily.EVENT)
+        self.assertEqual(["esc"], self.task.keys)
+        self.assertTrue(self.state()["leaving"]["esc"])
+
+    def test_a_lit_arrow_is_pressed_instead_of_the_x(self):
+        self.to_recruit_manager()
+        self.unknown_for(RECRUIT_MANAGER, recruit_manager(arrow="daily_back_light"))
+        self.assertPressed(daily.EVENT, daily.ESCAPE_BACK)
+        self.assertEqual([], self.task.keys)
+
+    def test_a_frame_reading_as_the_lobby_gets_no_x(self):
+        self.entered("activity")
+        self.state()["unknown_since"] = self.clock.now - daily.UNKNOWN_SECONDS
+        self.assertTrue(daily.handle_daily_unknown_screen(self.task.show(LOBBY, recruit_manager())))
+        self.assertNoPress()
+        self.assertEqual(daily.SKIPPED, self.state()["steps"]["activity"])
+
+    def test_a_dialogs_button_stops_with_the_x_unpressed(self):
+        self.to_recruit_manager()
+        self.unknown_for(RECRUIT_MANAGER + (("Confirm", 0.65, 0.72),), recruit_manager())
+        self.assertPressed(daily.EVENT)
+        self.assertEqual([], self.task.keys)
+        self.assertStopped(UNKNOWN_STOP)
+
+    def test_a_popup_still_open_after_the_x_gets_no_second_press_and_stops(self):
+        self.to_recruit_manager()
+        self.unknown_for(RECRUIT_MANAGER, recruit_manager())
+        self.tick()
+        self.unknown_for(RECRUIT_MANAGER, recruit_manager(), seconds=daily.LEAVE_SECONDS)
+        self.assertPressed(daily.EVENT, daily.POPUP_CLOSE)
+        self.assertEqual([], self.task.keys)
+        self.assertStopped("Stopped: Daily skipped the Dream Park visit on a screen it does not know and could not get back to the Lobby.")
+
+    def test_a_second_skip_gets_its_own_x(self):
+        """The X counts afresh for each skip, as the other skip presses do."""
+        self.to_recruit_manager()
+        self.unknown_for(RECRUIT_MANAGER, recruit_manager())
+        self.run_screens([PARK_VIEW, PAGE, EVENT_LIST])
+        # As the Lobby ends the way home, ahead of a chore that leaves Daily on another such popup.
+        self.state()["leaving"] = None
+        self.state()["steps"]["activity"] = daily.PENDING
+        self.state()["entered"] = "activity"
+        self.unknown_for(NEW_POPUP, recruit_manager())
+        self.assertEqual(2, sum(1 for x, y in self.task.clicks if abs(x - 0.976) < 0.005 and abs(y - 0.137) < 0.005))
+        self.assertEqual(0, self.task.disabled)
 
 
 class TestNoEscOnTheLobby(Skip):

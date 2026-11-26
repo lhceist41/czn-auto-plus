@@ -149,7 +149,9 @@ ACTIVATE = "a node panel's Activate"
 NODE_LEAVE = "the node panel's back arrow"
 RESULT_CLOSE = "an upgrade result's caption"
 ESCAPE_BACK = "the back arrow on a screen Daily does not know"
+POPUP_CLOSE = "the X of a popup Daily does not know"
 GRAPHICS_CLOSE = "the Graphic Settings' X"
+TITLE_TAP = "the title screen's TOUCH TO START"
 UNLOCK_CLOSE = "the unlock banner's caption"
 SIM_ENTRY = "the Lobby's Simulation"
 COMBAT_TRAINING = "the Simulation hub's Combat Training"
@@ -265,7 +267,9 @@ TARGETS = {
     NODE_LEAVE: BACK,
     RESULT_CLOSE: None,
     ESCAPE_BACK: BACK,
+    POPUP_CLOSE: None,
     GRAPHICS_CLOSE: (0.932, 0.091),
+    TITLE_TAP: None,
     UNLOCK_CLOSE: None,
     SIM_ENTRY: None,
     COMBAT_TRAINING: None,
@@ -310,7 +314,7 @@ DRAG_DURATION = 2
 # up to 10 cards and the next stage may have ready ones, and one milestone press took every reached tier. An achievement
 # category's Claim All counts afresh for each category. One press on a Carnival day took every pending day, and The Path
 # of a Captain has five tiers. The invest step's way between its screens counts afresh as each screen shows
-# (`INVEST_ARRIVALS`), and its spends afresh for each goal unit, so each spend limit is that unit's own. The two presses
+# (`INVEST_ARRIVALS`), and its spends afresh for each goal unit, so each spend limit is that unit's own. The presses
 # of a skip count afresh for each skip, so each is made once a skip at most. The unlock banner's caption counts afresh
 # for each banner, told by its line, since one level can raise two banners in a row. A Simulation entry's presses count
 # afresh for each entry, and the Difficulty steps for each formation visit; Recharge Aether's X goes once a run.
@@ -325,7 +329,7 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               CARNIVAL_BANNER: 3, CARNIVAL_TAB: 2, CARNIVAL_DAY: 2, CARNIVAL_LEAVE: 3, CAPTAIN_ENTRY: 3, CAPTAIN_CLAIM: 6,
               INVEST_ENTRY: 3, UNIT_CARD: 3, LIST_LEAVE: 3, DETAILS_LEAVE: 3, STATS_TAB: 3, PARTNERS_TAB: 3, POTENTIAL_TAB: 3,
               OPEN_PROMOTION: 3, OPEN_LEVEL_UP: 3, PARTNER_UPGRADE: 3, PANEL_LEAVE: 3, NODE_01_ENTRY: 3, NODE_02_ENTRY: 3, NODE_LEAVE: 3,
-              RESULT_CLOSE: 3, PROMOTE: 2, LEVEL_UP: 6, AUTO_REGISTER: 8, ACTIVATE: 10, ESCAPE_BACK: 1, GRAPHICS_CLOSE: 1,
+              RESULT_CLOSE: 3, PROMOTE: 2, LEVEL_UP: 6, AUTO_REGISTER: 8, ACTIVATE: 10, ESCAPE_BACK: 1, POPUP_CLOSE: 1, GRAPHICS_CLOSE: 1, TITLE_TAP: 3,
               UNLOCK_CLOSE: 3, SIM_ENTRY: 3, COMBAT_TRAINING: 3, **{tab: 3 for tab in SIM_TABS.values()}, SIM_STAGE: 3, DIFF_RIGHT: 3,
               DIFF_LEFT: 3, LOCKED_CLOSE: 2, EFF_MINUS: 10, EFF_PLUS: 10, SIM_ENTER: 2, HIGHER_ENTER: 1, PREP_TICK: 1, PREP_ENTER: 2, AUTO: 2,
               RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3}
@@ -540,6 +544,14 @@ LEAVE_SECONDS = 30
 BACK_ARROWS = tuple(Path(__file__).with_name("images") / f"back_arrow_{style}.png" for style in ("light", "dark"))
 BACK_ARROW_REGION = (0.0, 0.0, 0.09, 0.095)
 BACK_ARROW_MATCH = 0.8
+# A popup the park draws across the whole width, as Recruit Manager, closes on the white X at the right of its title bar
+# and ignores Esc. Cut from Recruit Manager at 1080p and matched on the near-white pixels: its X, at (0.976, 0.137) on
+# the bar, and the Amusement Park Rank screen's X in the same style scored 0.965 or more over 5,248 saved captures, every
+# other frame 0.32 at most. The region starts below the Skip Tutorial pill, the Lobby's Menu and the banner's X, and
+# right of the Notice board's, the Mail popup's, the attendance popup's and Graphic Settings' X, so none of those fits.
+POPUP_CLOSE_IMAGE = Path(__file__).with_name("images") / "popup_close.png"
+POPUP_CLOSE_REGION = (0.94, 0.095, 1.0, 0.19)
+POPUP_CLOSE_MATCH = 0.8
 # What reads on a screen where one press could commit something: a dialog's buttons, the Enter key's hint under a card,
 # and Replenish, compared whole except Replenish, since `Enter Amusement Park` is a plain button.
 DIALOG_WORDS = ("确认", "confirm", "取消", "cancel", "进入", "enter")
@@ -550,6 +562,11 @@ UNLOCK_SIM_REFUSED = ("retry", "nextdifficulty")
 REPLENISH = "replenish"
 # Esc on the Lobby opens this page, which its X closes with nothing changed.
 GRAPHICS_TITLE = ("Graphic Settings", (0.10, 0.06, 0.28, 0.12))
+# The title screen's caption, read as `TOUCHTOSTART` at (0.501-0.503, 0.800-0.801) on every game start captured. One tap
+# on it logs in and opens the Notice board; `Repair Resources` at (0.124, 0.887) is never pressed. A tap the game is still
+# answering is not repeated before `TITLE_WAIT`.
+TITLE_CAPTION = ("TOUCH TO START", (0.40, 0.76, 0.60, 0.84))
+TITLE_WAIT = 5
 FADED_SECONDS = 20
 FADED_CONFIDENCE = 0.7
 # Right of this the Lobby writes its captions, Story to Combatants, and the right of its top bar. A faded Lobby reads at
@@ -790,8 +807,8 @@ def run_state(task):
         and the attendance popup's X were last pressed, what the mail step found, the park visit's own state and the Activity
         and Achievement claims' own state, and the invest step's. Then the chore whose own entry was pressed and that is
         not done yet, each skip as `(step name, frame path or None)`, the way back to the Lobby after a skip, or None, the
-        line of the unlock banner whose caption was last pressed, when a frame last passed the bot unheld, and the
-        Simulation step's own state.
+        line of the unlock banner whose caption was last pressed, when a frame last passed the bot unheld, the
+        Simulation step's own state, and when the title screen's caption was last tapped.
     """
     state = vars(task).get(RUN)
     if state is None:
@@ -799,7 +816,7 @@ def run_state(task):
                  "lobby_seen": None, "unknown_since": None, "mail_seen": None, "claim_pressed": None, "woken": None, "mail": None,
                  "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
                  "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None, "unheld": None,
-                 "sim": new_sim()}
+                 "sim": new_sim(), "title_tapped": None}
         setattr(task, RUN, state)
     return state
 
@@ -4363,7 +4380,7 @@ def hard_stop_sign(task):
 
 
 def skip_chore(task, frame):
-    """Skip the chore under way and press once toward the Lobby: the lit back arrow, else Esc where the screen cannot be the Lobby.
+    """Skip the chore under way and press once toward the Lobby: the lit back arrow, else where the screen cannot be the Lobby a popup's X, else Esc.
 
     Each chore's own screens then leave by the way the chore leaves them once done, and the Lobby starts the next.
 
@@ -4383,7 +4400,7 @@ def skip_chore(task, frame):
     claims = state["claims"]
     # A claim pressed before the skip would otherwise count as one that opened nothing on the next chore's screen.
     claims["pending"] = claims["recount"] = None
-    for target in (ESCAPE_BACK, GRAPHICS_CLOSE):
+    for target in (ESCAPE_BACK, POPUP_CLOSE, GRAPHICS_CLOSE):
         state["taps"][target] = 0
     if name == INVEST and state["invest"]["goals"]:
         save_goals(task)
@@ -4393,10 +4410,31 @@ def skip_chore(task, frame):
     if on_lobby(task) or reads_as_faded_lobby(task):
         task.log_info("not pressing Esc: the screen may be the Lobby, where Esc opens Graphic Settings")
         return True
+    point = find_icon(frame_of(task), POPUP_CLOSE_IMAGE, POPUP_CLOSE_MATCH, POPUP_CLOSE_REGION)
+    if point is not None:
+        x, y = point[0] * task.width, point[1] * task.height
+        return press(task, POPUP_CLOSE, Spot("X", x - 1, y - 1, 2, 2))
     state["leaving"]["esc"] = True
     task.log_info("pressing Esc")
     task.send_key("esc")
     return True
+
+
+def handle_daily_title_screen(task):
+    """Tap the title screen's caption to log in, at most once per `TITLE_WAIT` and `TAP_LIMITS` times a run.
+
+    After the last tap the title is a screen Daily does not know, so it stops there as on any other.
+    """
+    box = showing(task, TITLE_CAPTION)
+    state = run_state(task)
+    if box is None or state["taps"][TITLE_TAP] >= TAP_LIMITS[TITLE_TAP]:
+        return False
+    recognised(task)
+    now = time.monotonic()
+    if state["title_tapped"] is not None and now - state["title_tapped"] < TITLE_WAIT:
+        return True
+    state["title_tapped"] = now
+    return press(task, TITLE_TAP, box)
 
 
 def handle_daily_unknown_screen(task):
@@ -4480,6 +4518,7 @@ def save_unknown_frame(task, chore=None):
 # before the Details tabs under them. Recharge Aether's stop comes right behind the overtime stop, ahead of every handler
 # that presses; the Simulation's dialogs come before the screens under them, and while an entry is under way its last
 # handler takes every frame the others do not know, so nothing below presses on a loading frame or the victory scene.
+# The title screen comes after every known screen, so its tap goes only where none of them reads.
 # None of upstream's generic handlers is here: its Lobby stop would end Daily on its first frame, and its blind
 # taps and centred Confirm press what Daily never reads.
 PAGE_HANDLERS = [
@@ -4533,6 +4572,7 @@ PAGE_HANDLERS = [
     handle_daily_lobby_menu,
     handle_daily_lobby,
     handle_daily_faded_lobby,
+    handle_daily_title_screen,
     handle_daily_unknown_screen,
 ]
 

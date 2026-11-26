@@ -30,6 +30,18 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 
 CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes), and runs on [ok-script](https://github.com/ok-oldking/ok-script) with the [pyappify](https://github.com/ok-oldking/pyappify) installer. Thanks to all of them.
 
+## 2026-11-26
+
+Daily logs in from the game's title screen by itself, and a skip on a Dream Park popup that ignores Esc now closes the popup by its X.
+
+### Changed
+
+- **Daily:** started on the game's title screen, Daily now taps `TOUCH TO START` to log in, at most once every 5 seconds and 3 times a run. If the title still shows after that, Daily stops 30 seconds later, as on any screen it does not know.
+
+### Fixed
+
+- **Daily:** when Daily skips a chore on a popup that dims the back arrow and draws a white X at the right of its title bar, as Dream Park's Recruit Manager does, its one press is now that X instead of Esc, which such popups ignore. Before, the popup stayed open and Daily stopped 30 seconds later. Otherwise the press is the lit back arrow or Esc, as before.
+
 ## 2026-11-25
 
 Daily can spend spare Aether in Simulation on what the Goal Combatants are short of (off by default, never recharging), Daily skips a chore stuck on a screen it does not know instead of stopping, saves a picture of that screen and goes on investing after a Level Up reaches the cap, Daily and Chaos close the game's unlock banners and stop on one that offers a tutorial or a story move, Chaos waits a moment for The Blue Pot on a map still fading in, the fight record tells wins and losses on the Global client, the finish message says when Dream Park was skipped, and the Recharge Aether dialog is cancelled more reliably.

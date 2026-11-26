@@ -142,7 +142,7 @@ version.
 
 | Mode | Start it on |
 | --- | --- |
-| Daily | The Lobby |
+| Daily | The Lobby, or the game's title screen |
 | Chaos | The Lobby, the Chaos hub, the Chaos Manifestation map, or the prompt to resume a run still open |
 | Sortie | Sortie's own screens in the game |
 | Story | Inside Story, on a chapter |
@@ -178,10 +178,12 @@ The Path of a Captain, then visits Nightmare
 Dream Park while the event runs. In the park it ranks up, builds and upgrades rides, buys the park skills AI Automation
 and Another Happy Day and claims the park's achievements, all with the park's own profit: it presses a price only when it
 reads as park profit, and stops on a Crystal or money price. Daily stops on the Lobby and presses nothing else, except
-for an unlock banner's caption (below), one press back when a chore sits on a screen Daily does not know for 30
-seconds, and the X of Graphic Settings when that press opens it: it skips that chore and goes on with the next, at most
-twice a run, and the finish message names each skip. On a dialog, while a spend awaits its outcome, or when the screen
-stays unknown after that press, it stops with nothing more pressed.
+for an unlock banner's caption (below), `TOUCH TO START` when it starts on the game's title screen (at most 3 taps a
+run), one press when a chore sits on a screen Daily does not know for 30 seconds, and the X of Graphic Settings when
+that press opens it. That press is the popup's X when the screen shows a popup with a white X at the right of its title
+bar, as Dream Park's Recruit Manager does, and otherwise one press back. Daily then skips that chore and goes on with
+the next, at most twice a run, and the finish message names each skip. On a dialog, while a spend awaits its
+outcome, or when the screen stays unknown after that press, it stops with nothing more pressed.
 
 When the game shows a banner for something your level or the story just unlocked, Daily closes it with a tap on its
 `Tap the screen.` caption, at most 3 times for the same banner, and stops naming the banner if it still shows. While a

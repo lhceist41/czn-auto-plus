@@ -213,6 +213,11 @@ SETTINGS = (
     ("Game Resolution", 0.173, 0.307), ("1920×1080", 0.808, 0.304), ("Screen Mode", 0.161, 0.378), ("Full Screen", 0.796, 0.376),
     ("Reset", 0.680, 0.892), ("Apply", 0.917, 0.894),
 )
+# The game's title screen as OCR read it at a game start, the build line bottom left.
+TITLE = (
+    ("ready", 0.032, 0.035), ("CHAOS", 0.507, 0.368), ("ZERO", 0.484, 0.468), ("NIGHTMARE", 0.568, 0.568), ("TOUCHTOSTART", 0.502, 0.800),
+    ("Repair Resources", 0.124, 0.887), ("cznlive:853 R:178 tenm:ja o:en w:global", 0.119, 0.969), ("©Smilegate. All Rights Reserved.", 0.500, 0.983),
+)
 
 # 474, the Lobby during the tutorial: its Skip Tutorial pill covers the Menu point. The player's name is left out.
 TUTORIAL_LOBBY = (
@@ -577,7 +582,9 @@ POINTS = {
     daily.NODE_LEAVE: (0.041, 0.046),
     daily.RESULT_CLOSE: (0.500, 0.938),
     daily.ESCAPE_BACK: (0.041, 0.046),
+    daily.POPUP_CLOSE: (0.976, 0.137),
     daily.GRAPHICS_CLOSE: (0.932, 0.091),
+    daily.TITLE_TAP: (0.502, 0.800),
     daily.UNLOCK_CLOSE: (0.501, 0.937),
     daily.SIM_ENTRY: (0.874, 0.353),
     daily.COMBAT_TRAINING: (0.144, 0.690),
@@ -698,6 +705,7 @@ OWN = (
     daily.handle_daily_lobby_menu,
     daily.handle_daily_lobby,
     daily.handle_daily_faded_lobby,
+    daily.handle_daily_title_screen,
     daily.handle_daily_unknown_screen,
 )
 # Upstream's generic handlers: a Lobby stop that would end Daily on its first frame, blind taps and a centred Confirm.
@@ -1258,6 +1266,44 @@ class TestBanner(Daily):
         self.assertEqual([], self.task.clicks)
 
 
+class TestTitleScreen(Daily):
+    """A Daily started on the title screen taps its caption to log in, and stops as on any unknown screen once that does nothing."""
+
+    def test_the_caption_gets_one_tap_and_daily_goes_on_to_the_notice_board(self):
+        """The game answers the tap within a few seconds; the title showing meanwhile gets no second tap."""
+        for _ in range(daily.TITLE_WAIT):
+            self.assertTrue(run_pass(self.task.show(TITLE)))
+            self.tick()
+        self.assertTrue(run_pass(self.task.show(NOTICE)))
+        self.assertPressed(daily.TITLE_TAP, daily.NOTICE_CLOSE)
+        self.assertIn(f"pressing {daily.TITLE_TAP}", self.task.logged)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNothingForbidden()
+
+    def test_a_title_that_stays_gets_its_taps_spaced_then_the_unknown_screen_stop(self):
+        stop = "Stopped: Daily does not know this screen and pressed nothing for 30s. Go back to the Lobby, then press Start again."
+        limit = daily.TAP_LIMITS[daily.TITLE_TAP]
+        for _ in range(limit * daily.TITLE_WAIT + daily.UNKNOWN_SECONDS + 1):
+            if not self.task.enabled:
+                break
+            run_pass(self.task.show(TITLE))
+            self.tick()
+        self.assertPressed(*[daily.TITLE_TAP] * limit)
+        self.assertStopped(stop)
+
+    def test_the_caption_read_elsewhere_gets_no_tap(self):
+        """Only where the title draws it: the dice roll's `TOUCH` sits at (0.50, 0.63)."""
+        moved = tuple((name, x, 0.630 if name == "TOUCHTOSTART" else y) for name, x, y in TITLE)
+        self.assertFalse(daily.handle_daily_title_screen(self.task.show(moved)))
+        self.assertTrue(daily.handle_daily_title_screen(self.task.show(TITLE)))
+        self.assertPressed(daily.TITLE_TAP)
+
+    def test_a_screen_daily_knows_comes_before_the_caption(self):
+        """A Lobby that also read the caption is still the Lobby."""
+        self.assertTrue(run_pass(self.task.show(LOBBY + (("TOUCHTOSTART", 0.502, 0.800),))))
+        self.assertPressed(daily.MENU)
+
+
 class TestFadedLobby(Daily):
 
     def test_a_faded_lobby_moments_after_a_lobby_read_gets_the_menu_tap(self):
@@ -1649,7 +1695,7 @@ class TestStops(Daily):
                    daily.SKILL_UPGRADE: 30, daily.HAPPY_DAY_UPGRADE: 30, daily.GUIDE_CLAIM: 15, daily.SCHEDULE_CLAIM: 2, daily.GOAL_CLAIM: 6,
                    daily.MILESTONE_CLAIM: 2, daily.LOG_CLAIM: 2, daily.CATEGORY_CLAIM: 2, daily.CARNIVAL_TAB: 2, daily.CARNIVAL_DAY: 2,
                    daily.CAPTAIN_CLAIM: 6, daily.PROMOTE: 2, daily.LEVEL_UP: 6, daily.AUTO_REGISTER: 8, daily.ACTIVATE: 10,
-                   daily.ESCAPE_BACK: 1, daily.GRAPHICS_CLOSE: 1, daily.LOCKED_CLOSE: 2, daily.EFF_MINUS: 10, daily.EFF_PLUS: 10,
+                   daily.ESCAPE_BACK: 1, daily.POPUP_CLOSE: 1, daily.GRAPHICS_CLOSE: 1, daily.LOCKED_CLOSE: 2, daily.EFF_MINUS: 10, daily.EFF_PLUS: 10,
                    daily.SIM_ENTER: 2, daily.HIGHER_ENTER: 1, daily.PREP_TICK: 1, daily.PREP_ENTER: 2, daily.AUTO: 2, daily.RESULT_CONFIRM: 2,
                    daily.RECHARGE_CLOSE: 1}
         self.assertEqual({target: special.get(target, 3) for target in POINTS}, daily.TAP_LIMITS)
