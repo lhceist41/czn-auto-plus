@@ -1,9 +1,10 @@
 """Check that Chaos passes the closing screens of the run that reaches the run limit, then stops on a Chaos start screen.
 
-The screens are the boxes OCR read off the Global client after a won run, as the bot logged them once the catalog had
-mapped them: Exploration Results, the run result before and after its Confirm draws, Saving battle data, the Save Data
-collection with its Next, Save complete, a blank frame, then The Blue Pot's detail or the Team Formation. A position the
-log did not give is placed where the screen shows that line. What the closing must never do: press anything on a Save
+The screens are the boxes OCR read off the Global client after a won run and a lost one, as the bot logged them once
+the catalog had mapped them: Exploration Results, the run result before and after its Confirm draws, Saving battle
+data, the Save Data collection with its Next, Save complete, a blank frame, then The Blue Pot's detail or the Team
+Formation. After a lost run a TIP page follows Save Data, which the closing does not pass. A position the log did not
+give is placed where the screen shows that line. What the closing must never do: press anything on a Save
 Data screen but its Next, press a box outside the Next button, delete a save, act on a dialog, or stop a run Story relayed.
 """
 
@@ -39,6 +40,51 @@ RESULT_PAGE = [("探险结果", 0.625, 0.122), ("Exploration Lv. 15", 0.20, 0.20
 RUN_RESULT_EARLY = [("Lv.24", 0.6104, 0.1139), ("+0", 0.876, 0.1231), ("(500/4500)", 0.9302, 0.1222), ("MVP", 0.087, 0.2023),
                     ("The Blue Pot", 0.6854, 0.237), ("Chaos Size I Small", 0.6969, 0.2731), ("Phase 1", 0.9323, 0.2769), ("Reward", 0.624, 0.6259)]
 RUN_RESULT = RUN_RESULT_EARLY + [("200", 0.60, 0.72), ("150", 0.66, 0.72), ("进入", 0.807, 0.887), ("确认", 0.917, 0.917)]
+# A won run's result and a lost one's, which reads no `MVP`, as logged.
+WON_RESULT = [("Lv.12", 0.610, 0.114), ("+0", 0.867, 0.123), ("(1800/2600)", 0.926, 0.122), ("MVP", 0.087, 0.202), ("The BlúePot", 0.681, 0.237),
+              ("Chaos Size I Small", 0.694, 0.274), ("Phase 1", 0.929, 0.277), ("Reward", 0.607, 0.627), ("1,200", 0.609, 0.747),
+              ("150", 0.673, 0.747), ("进入", 0.807, 0.887), ("确认", 0.917, 0.917)]
+LOST_RESULT = [("Lv.13", 0.610, 0.114), ("+0(400/2700)", 0.920, 0.122), ("The BlúePot", 0.682, 0.237), ("Chaos Size I Small", 0.694, 0.274),
+               ("Phase 1", 0.929, 0.277), ("Reward", 0.604, 0.625), ("Battle failed", 0.299, 0.717), ("Sync failed", 0.298, 0.760),
+               ("600", 0.613, 0.747), ("进入", 0.807, 0.887), ("确认", 0.918, 0.918)]
+# What followed both lost runs on file: Save Data, then a TIP page with two `Move` buttons and its own Next, then the Team
+# Formation once a hand pressed that Next. The second loss's result too.
+SAVE_DATA_AFTER_LOSS = [("存储数据收集完成", 0.501, 0.110), ("日", 0.210, 0.604), ("0/100pt", 0.109, 0.657), ("0/100pt", 0.427, 0.658),
+                        ("20/100pt", 0.746, 0.658), ("▼12500 TB", 0.228, 0.782), ("18600TB", 0.555, 0.783), ("21150 TB", 0.876, 0.783),
+                        ("日", 0.968, 0.732), ("进入", 0.815, 0.881), ("下一步", 0.934, 0.918)]
+TIP = [("TIP", 0.501, 0.287), ("The Blue Pot", 0.501, 0.345), ("推荐", 0.411, 0.395), ("Lv.5", 0.622, 0.395), ("推荐", 0.411, 0.460),
+       ("Enemy Info", 0.398, 0.523), ("Details", 0.587, 0.522), ("Q", 0.628, 0.519),
+       ("You can further upgrade your Agents through the methods below.", 0.499, 0.597), ("Combatant Promotion Materials", 0.431, 0.671),
+       ("D", 0.627, 0.670), ("Move", 0.666, 0.672), ("Partner Promotion Materials", 0.419, 0.744), ("∇", 0.625, 0.740), ("Move", 0.665, 0.745),
+       ("进入", 0.813, 0.881), ("下一步", 0.934, 0.917), ("1-101J- 1-1E5-1DC0DEH", 0.500, 0.969)]
+LOST_RESULT_AGAIN = [("Lv.13", 0.609, 0.114), ("+0(1600/2700)", 0.915, 0.122), ("The Blúe Pot", 0.681, 0.237), ("Chaos Size | Small", 0.693, 0.272),
+                     ("Phase 1", 0.929, 0.277), ("Reward", 0.604, 0.625), ("Battle failed", 0.299, 0.717), ("Sync failed", 0.298, 0.760),
+                     ("600", 0.613, 0.747), ("进入", 0.807, 0.887), ("确认", 0.918, 0.918)]
+SAVE_DATA_AFTER_LOSS_AGAIN = [("存储数据收集完成", 0.501, 0.110), ("0/100pt", 0.109, 0.657), ("0/100pt", 0.426, 0.658), ("0/100pt", 0.742, 0.657),
+                              ("15500 TB", 0.239, 0.781), ("24020TB", 0.552, 0.781), ("日", 0.968, 0.732), ("▼ 11950 TB", 0.866, 0.784),
+                              ("进入", 0.815, 0.881), ("下一步", 0.934, 0.918)]
+TIP_AGAIN = [("0", 0.281, 0.030), ("000", 0.706, 0.029), ("TIP", 0.501, 0.287), ("The Blue Pot", 0.501, 0.345), ("推荐", 0.411, 0.395),
+             ("Lv.5", 0.622, 0.394), ("推荐", 0.411, 0.460), ("Enemy Info", 0.398, 0.522), ("Details", 0.587, 0.522), ("Q", 0.628, 0.519),
+             ("You can further upgrade your Agents through the methods below.", 0.499, 0.597), ("Combatant Promotion Materials", 0.431, 0.671),
+             ("D", 0.627, 0.670), ("Move", 0.666, 0.672), ("Partner Promotion Materials", 0.420, 0.744), ("∇", 0.625, 0.741), ("Move", 0.665, 0.745),
+             ("进入", 0.813, 0.881), ("下一步", 0.934, 0.917), ("1-101J- J1-155 -1DC 0DEH", 0.499, 0.969)]
+# Story's Battle Mission results, as logged: `MVP`, `Reward` and the same Confirm, with the mission where Chaos reads its size.
+BATTLE_MISSION_RESULTS = {
+    "B1": [("Lv.06", 0.610, 0.114), ("+400", 0.868, 0.122), ("(800/1500)", 0.931, 0.122), ("MVP", 0.087, 0.200),
+           ("Chapter 1. Black Rose", 0.713, 0.238), ("B1 Battle Missions", 0.693, 0.272), ("Win the battle", 0.662, 0.357),
+           ("Win the battle within 15 turns", 0.710, 0.430), ("Win the battle within 12 turns", 0.711, 0.502), ("Reward", 0.606, 0.626),
+           ("45", 0.615, 0.746), ("36,000", 0.779, 0.746), ("Next Mission", 0.693, 0.918), ("确认", 0.917, 0.917)],
+    "B2": [("Lv. 06", 0.610, 0.114), ("+400", 0.859, 0.120), ("（1200/1500)", 0.927, 0.122), ("MVP", 0.087, 0.201),
+           ("B2 Battle Missions", 0.694, 0.272), ("Chapter 1. Black'Rose", 0.714, 0.240), ("C", 0.244, 0.333), ("Win the battle", 0.662, 0.357),
+           ("Win the battle within 15 turns", 0.710, 0.430), ("Win the battle within 12 turns", 0.711, 0.502), ("Reward", 0.607, 0.627),
+           ("45", 0.615, 0.746), ("36,000", 0.779, 0.746), ("E1", 0.591, 0.887), ("Next Mission", 0.693, 0.918), ("进入", 0.807, 0.887),
+           ("确认", 0.917, 0.917)],
+    # B4's, its mission line read as two boxes.
+    "B4 split": [("Lv. 09", 0.611, 0.114), ("+400", 0.866, 0.122), ("(400/2300)", 0.932, 0.122), ("MVP", 0.086, 0.200),
+                 ("Chapter 1. Black Rose", 0.714, 0.240), ("B4 Battle", 0.664, 0.273), ("Missions", 0.723, 0.274), ("Win the battle", 0.662, 0.357),
+                 ("Win the battle within 15 turns", 0.709, 0.430), ("Win the battle within 12 turns", 0.711, 0.502), ("Reward", 0.607, 0.627),
+                 ("45", 0.615, 0.745), ("36,000", 0.779, 0.746), ("Next Mission", 0.693, 0.918), ("进入", 0.807, 0.887), ("确认", 0.917, 0.916)],
+}
 SAVING = [("Saving battle data", 0.5005, 0.112), ("20/100pt", 0.1115, 0.6565), ("0/100pt", 0.4245, 0.6583), ("40/100pt", 0.7448, 0.6546),
           ("1407 TB", 0.2474, 0.7833), ("1155 TB", 0.5698, 0.7833), ("1176 TB", 0.8849, 0.7833)]
 # The Save Data collection: three saves, the `进入` key hint on the Next button's top edge, and Next.
@@ -328,6 +374,54 @@ class TestWonRun(RunEndCase):
         task.lit = True
         self.assertIs(True, self.run_on(task, RUN_RESULT))
         self.assertEqual(["确认"], task.pressed())
+
+
+class TestLostRun(RunEndCase):
+    """A lost last run's result, which reads `Chaos Size` but no `MVP`, gets the won result's Confirm, and Save Data its Next."""
+
+    def test_a_lost_result_gets_its_confirm_save_data_its_next_and_the_tip_page_nothing(self):
+        """Both losses on file showed a TIP page after Save Data, which the closing does not know: it waits, then stops."""
+        for label, frames in (("first loss", [LOST_RESULT, SAVE_DATA_AFTER_LOSS, TIP]),
+                              ("second loss", [LOST_RESULT_AGAIN, SAVE_DATA_AFTER_LOSS_AGAIN, TIP_AGAIN])):
+            with self.subTest(label):
+                task = self.counted()
+                *closing, tip = frames
+                for texts in closing:
+                    self.assertIs(True, self.run_on(task, texts))
+                self.assertEqual([("确认", 0.918, 0.918), ("下一步", 0.934, 0.918)], [click[:3] for click in task.clicks])
+                for _ in range(run_end.CLOSING_SECONDS):
+                    if task.stops:
+                        break
+                    self.assertIs(True, self.run_on(task, tip))
+                self.assertEqual(["确认", "下一步"], task.pressed())
+                self.assertEqual(1, task.stops)
+                self.assertEqual(1, len(task.notifications))
+                self.assertIn(f"Stopped after {LIMIT} runs. The last run's closing screens did not finish", task.notifications[0])
+
+    def test_battle_mission_results_are_not_taken(self):
+        for label, texts in BATTLE_MISSION_RESULTS.items():
+            with self.subTest(label):
+                self.assertIs(False, run_end.run_result(ChaosMode().show(texts)))
+                task = self.counted()
+                for _ in range(run_end.CLOSING_SECONDS + 1):
+                    self.assertIs(True, self.run_on(task, texts))
+                self.assertEqual([], task.clicks)
+                self.assertEqual(1, task.stops)
+                self.assertIn("did not finish", task.notifications[0])
+                # Its mission line is what declines it: without that line it reads as a won result.
+                bare = [entry for entry in texts if "Missions" not in entry[0]]
+                self.assertIs(True, run_end.run_result(ChaosMode().show(bare)))
+
+    def test_a_won_result_behaves_as_today(self):
+        task = self.counted()
+        for texts in (WON_RESULT, SAVE_DATA, FORMATION):
+            self.assertIs(True, self.run_on(task, texts))
+        self.assertEqual(["确认", "下一步"], task.pressed())
+        self.assertEqual([f"Stopped after {LIMIT} runs, on the Team Formation."], task.notifications)
+        for dropped in ("MVP", "Chaos Size"):
+            with self.subTest(f"without {dropped}"):
+                self.assertIs(True, run_end.run_result(ChaosMode().show([entry for entry in WON_RESULT if not entry[0].startswith(dropped)])))
+        self.assertIs(False, run_end.run_result(ChaosMode().show([entry for entry in WON_RESULT if not entry[0].startswith(("MVP", "Chaos Size"))])))
 
 
 class TestSaveData(RunEndCase):

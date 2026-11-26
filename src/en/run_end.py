@@ -41,6 +41,12 @@ RESULT_TITLE_REGION = (0.45, 0.05, 0.80, 0.20)
 # `MVP` too, but never `Reward`.
 MVP = "mvp"
 MVP_REGION = (0.0, 0.12, 0.25, 0.30)
+# A lost run's result shows no `MVP`, but it and every won one read `Chaos Size` at (0.693-0.697, 0.272-0.274). Battle
+# Mission and Promotion Mission results read `MVP` and `Reward` too, with the mission (`B1 Battle Missions`) on that line
+# instead, at times split into `B4 Battle` and `Missions`.
+CHAOS_SIZE = "Chaos Size"
+MISSIONS = "Missions"
+CHAOS_SIZE_REGION = (0.55, 0.24, 0.85, 0.31)
 REWARD = "reward"
 REWARD_REGION = (0.40, 0.50, 0.85, 0.75)
 # Next, read at (0.934-0.940, 0.917-0.918), in upstream's Next region, and the whole box inside the button, which spans
@@ -127,6 +133,13 @@ def next_box(task):
     return next((box for box in getattr(task, "all_texts", None) or []
                  if cleaned(box.name) == NEXT and in_region(box, NEXT_REGION, task.width, task.height)
                  and box.y >= top * task.height and box.y + box.height <= bottom * task.height), None)
+
+
+def run_result(task):
+    """Say whether a Chaos run's result shows, won or lost, and not a result that names a mission on its size line."""
+    return (exact_in(task, REWARD, REWARD_REGION) is not None
+            and (exact_in(task, MVP, MVP_REGION) is not None or text_in_region(task, CHAOS_SIZE, CHAOS_SIZE_REGION) is not None)
+            and text_in_region(task, MISSIONS, CHAOS_SIZE_REGION) is None)
 
 
 def save_data(task):
@@ -280,7 +293,7 @@ def finish_last_run(task):
         if box is not None:
             return press(task, utils, "handle_next_step", box, "the Exploration Results Next", count)
         return wait(task, "Exploration Results has no Next yet", count)
-    if exact_in(task, MVP, MVP_REGION) is not None and exact_in(task, REWARD, REWARD_REGION) is not None:
+    if run_result(task):
         box = exact_in(task, CONFIRM, CONFIRM_REGION)
         if box is not None:
             return press(task, utils, "handle_confirm", box, "the run result's Confirm", count)
