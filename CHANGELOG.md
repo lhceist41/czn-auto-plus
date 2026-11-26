@@ -32,7 +32,7 @@ CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok
 
 ## 2026-11-26
 
-Daily approves waiting policies whose rule picks the right document and claims the ready Exploration rewards, logs in from the game's title screen by itself, spends Aether in Simulation after investing when it does not yet know what the Goal Combatants are short of, claims the Activity rewards its own Simulation and invest steps earned, Chaos finishes the last run's closing screens and keeps its saves before **Stop After This Many Runs** stops it, a skip on a Dream Park popup that ignores Esc now closes the popup by its X, and the app drives only the game window and never starts or contacts an Android emulator. From steve's version, the shop can leave every card on the shelf, and Chaos takes a combatant in Deep Trauma to the Epione Center and stops there for you to treat them.
+Daily approves waiting policies whose rule picks the right document and claims the ready Exploration rewards, logs in from the game's title screen by itself, spends Aether in Simulation after investing when it does not yet know what the Goal Combatants are short of, claims the Activity rewards its own Simulation and invest steps earned, Chaos finishes the last run's closing screens and keeps its saves before **Stop After This Many Runs** stops it, a skip on a Dream Park popup that ignores Esc now closes the popup by its X, and the app drives only the game window and never starts or contacts an Android emulator. From steve's version, the shop can leave every card on the shelf, Chaos takes a combatant in Deep Trauma to the Epione Center and stops there for you to treat them, and the pause before a boss now sends a notification and lets Resume carry on into the fight.
 
 ### New
 
@@ -60,6 +60,7 @@ Daily approves waiting policies whose rule picks the right document and claims t
 - **Chaos Manifestation** and **Sortie:** the shop switch is now **Buy Shop Cards**. Turned off, the shop buys no cards at all, so Credits go only to card removals and equipment. Before, it only left Monster Cards on the shelf. A saved **Buy Monster Cards** setting carries over.
 - **Sortie:** the unused **Discard Priority** list is gone from the settings. Nothing ever read it.
 - **Chaos Manifestation:** with **Treat Breakdown** on, a run whose Nightmare Mode banner names a combatant in Deep Trauma now opens the Epione Center instead of starting untreated, and stops there before any treatment, since the treatment may delete the combatant's save data: treat the combatant yourself, then press Start again. Whatever the settings, Chaos also stops at the **Delete Memories** confirm without pressing it, since that deletes the save and costs Units, and says so in a notification.
+- **Chaos Manifestation** and **Sortie:** with **Auto-Pause Before Boss on Floor** set, the pause before that floor's boss now sends a notification, the Tasks page shows the mode as **Paused** with **Resume**, as it also does after the top bar's **Pause**, and Resume carries on into the boss fight. Before, the pause was silent, the mode still showed as Running, and Resume paused again on the same boss.
 
 ## 2026-11-25
 
