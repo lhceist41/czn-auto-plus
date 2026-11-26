@@ -594,11 +594,27 @@ def asked_to_leave(task, utils):
     return any(utils._get_config_value(task, key, False) is True for key in LEAVE_SETTINGS)
 
 
+def upstream_reads_escape(task, utils):
+    """Say whether upstream's own `handle_escape` reads the box at its point, which it takes only as `逃脱` or `脱逃`.
+
+    Args:
+        task: The running task.
+        utils: Upstream's `utils`, for its box and game text helpers.
+
+    Returns:
+        True when upstream itself would press that box.
+    """
+    box = utils.find_box_at_point(task, *ESCAPE_POINT)
+    return bool(box and (utils._get_game_text(task, "逃脱") in box.name or "脱逃" in box.name))
+
+
 def guarding_escape(original, utils):
-    """Wrap upstream's retreat handler so it presses Escape only when a setting asks the run to leave.
+    """Wrap upstream's retreat handler so it presses Escape only when a setting asks the run to leave, and only as upstream reads it.
 
     Upstream presses any box at the menu's Escape that reads as Retreat, whatever the settings say, and its press is what
-    lets the centred Confirm through the retreat dialog after it.
+    lets the centred Confirm through the retreat dialog after it. The English reading `src/en/farm_start.py` puts over it
+    would press the Global run menu's "Escape" too, a leave never watched on that client, so even an asked leave goes
+    through only upstream's own read.
 
     Args:
         original: `handle_escape`, as currently installed.
@@ -609,7 +625,7 @@ def guarding_escape(original, utils):
     """
     def handle_escape(task):
         if asked_to_leave(task, utils):
-            return original(task)
+            return upstream_reads_escape(task, utils) and original(task)
         box = utils.find_box_at_point(task, *ESCAPE_POINT)
         if box is not None and marker_in([folded(box.name)], RETREAT):
             log_once(task, ESCAPE_LOGGED, f"not pressing {box.name!r}: no setting asks the run to leave")

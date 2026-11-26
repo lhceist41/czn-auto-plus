@@ -40,6 +40,7 @@ UPSTREAM_NAMES = {
     "utils_chaos": (
         "_get_config_value", "_get_game_text", "_move_and_click", "find_box_at_point", "handle_archive_target_member", "handle_battle_auto_check",
         "find_text", "handle_data_collected", "handle_mask_card", "handle_save_target_member", "handle_season_chaos_initial_page", "handle_trauma_center",
+        "handle_memory_elimination", "handle_treat_approve",
     ),
     "utils_sortie": (
         "_get_config_value", "_hand_card_names", "_hand_cards", "_is_card_name", "_move_and_click", "_read_hand_count", "_read_member_slots",

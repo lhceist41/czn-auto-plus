@@ -17,7 +17,7 @@ class Globals(QObject):
         super().__init__()
         # Everything English-only lives under src/en/ so upstream's files stay untouched.
         from src.en import (  # noqa: E501
-            battle, battle_missions, boss, chaos_entry, claims, cursor, dashboard, deck, desire, devices, dialog_ticks, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_restart, forms, frame_log, game_language, guard_health, heal, humanize,
+            battle, battle_missions, boss, chaos_entry, claims, cursor, dashboard, deck, desire, devices, dialog_ticks, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_restart, farm_start, forms, frame_log, game_language, guard_health, heal, humanize,
             kept_forms, language_check, log_text, loot_cards, meditation, memory_limit, monitors, move_on, navigation, obtain, observe, ocr_text, overrides, persona, picker, piles, pins, reobserve, remote, rest, rewards, sections,
             reason, route, run_end, shell, shop, shutdown, skip_tutorial, spend_guard, story, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, upload, zero_system,
         )
@@ -42,6 +42,8 @@ class Globals(QObject):
         # Ahead of pins, so the pinned-card wrappers sit outside this one and every page it ranks is already narrowed to the pinned cards.
         epiphany.apply()
         events.apply()
+        # Ahead of spend_guard, so its Escape guard wraps this module's English Escape tap from outside and nothing presses Escape unasked.
+        farm_start.apply()
         enter.apply()
         chaos_entry.apply()
         pins.apply()
@@ -57,6 +59,8 @@ class Globals(QObject):
         reason.apply()
         loot_cards.apply()
         heal.apply()
+        # After heal.apply, so the Delete Memories stop wraps the English tap that would press it from outside.
+        heal.apply_delete_stop()
         equipment.apply()
         # After equipment: both read on the capture's close tap, and the gear has to be read before the deck read leaves the Combatants tab.
         piles.apply()

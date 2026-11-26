@@ -32,7 +32,7 @@ CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok
 
 ## 2026-11-26
 
-Daily approves waiting policies whose rule picks the right document and claims the ready Exploration rewards, logs in from the game's title screen by itself, spends Aether in Simulation after investing when it does not yet know what the Goal Combatants are short of, claims the Activity rewards its own Simulation and invest steps earned, Chaos finishes the last run's closing screens and keeps its saves before **Stop After This Many Runs** stops it, a skip on a Dream Park popup that ignores Esc now closes the popup by its X, and the app drives only the game window and never starts or contacts an Android emulator.
+Daily approves waiting policies whose rule picks the right document and claims the ready Exploration rewards, logs in from the game's title screen by itself, spends Aether in Simulation after investing when it does not yet know what the Goal Combatants are short of, claims the Activity rewards its own Simulation and invest steps earned, Chaos finishes the last run's closing screens and keeps its saves before **Stop After This Many Runs** stops it, a skip on a Dream Park popup that ignores Esc now closes the popup by its X, and the app drives only the game window and never starts or contacts an Android emulator. From steve's version, the shop can leave every card on the shelf, and Chaos takes a combatant in Deep Trauma to the Epione Center and stops there for you to treat them.
 
 ### New
 
@@ -51,6 +51,12 @@ Daily approves waiting policies whose rule picks the right document and claims t
 - **Chaos Manifestation:** when a run reaches **Stop After This Many Runs**, Chaos now passes that run's closing screens with the presses every other run gets: Next on Exploration Results, Confirm on the run result and Next on Save Data. It stops once the Team Formation, The Blue Pot's detail, the Chaos Manifestation map, the Chaos hub or the Lobby shows. It presses nothing else on the way and stops with nothing pressed when a dialog or a save's details open there, or when the closing screens have not finished after 45 seconds. The save threshold is not applied to that last run, so all its saves are kept. Before, Chaos stopped on the run result with its Confirm still up and the run's saves not yet stored.
 - **Story:** a Chaos stage that Story hands to Chaos mode now ignores **Stop After This Many Runs**, so the handed-over run is never stopped before it gets back to the chapter map. Each hand-over starts the run count again.
 - **Game window:** the app now drives only the Chaos Zero Nightmare window. Open the game yourself first: the app does not start it, and a mode started before the game is open waits up to 2 minutes for the game's window instead of taking the first device in the list. The app never launches or contacts an Android emulator such as MuMu Player installed on the same PC, and the device list shows only the game window. Before, a start made while the game was closed could pick an installed emulator and launch it, and the app asked running emulators for a screenshot whenever it listed devices.
+
+### From steve's version
+
+- **Chaos Manifestation** and **Sortie:** the shop switch is now **Buy Shop Cards**. Turned off, the shop buys no cards at all, so Credits go only to card removals and equipment. Before, it only left Monster Cards on the shelf. A saved **Buy Monster Cards** setting carries over.
+- **Sortie:** the unused **Discard Priority** list is gone from the settings. Nothing ever read it.
+- **Chaos Manifestation:** with **Treat Breakdown** on, a run whose Nightmare Mode banner names a combatant in Deep Trauma now opens the Epione Center instead of starting untreated, and stops there before any treatment, since the treatment may delete the combatant's save data: treat the combatant yourself, then press Start again. Whatever the settings, Chaos also stops at the **Delete Memories** confirm without pressing it, since that deletes the save and costs Units, and says so in a notification.
 
 ## 2026-11-25
 

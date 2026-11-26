@@ -23,6 +23,8 @@ PORTRAIT_REGION = (0.079, 0.092, 0.209, 0.675)
 PORTRAIT_THRESHOLD = 0.6
 # How far from the portrait a card still counts as being on its row. Upstream's own tolerance.
 ROW_TOLERANCE = 0.25
+# Upstream's Farm Gaps flag. Unused here, but `farm_start` imports it from this module.
+GAP_KEY = "刷空档"
 # The operations worth steering. Duplicating is left alone, since a copy helps whoever holds the original.
 ROW_ACTIONS = ("移除", "闪光", "灵光")
 # Names this change in the shared record of what a function already carries.

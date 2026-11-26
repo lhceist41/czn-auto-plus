@@ -535,21 +535,66 @@ class TestMeditation(unittest.TestCase):
 
 
 class TestHealing(unittest.TestCase):
-    """The Trauma Center pays Credits even with a Communication Pass in hand."""
+    """The Trauma Center never treats as wrapped, even with a Communication Pass in hand."""
 
-    def test_credits_are_paid_while_a_pass_is_held(self):
-        # Against upstream's own handler, so a renamed switch fails here. Unwrapped it takes the pass, which shows the switch is what moves it.
-        credits, pass_ = (0.702, 0.924), (0.798, 0.924)
-        for handler, expected in ((heal.paying_credits(utils_chaos.handle_trauma_center, utils_chaos), credits), (utils_chaos.handle_trauma_center, pass_)):
-            with self.subTest("wrapped" if expected is credits else "unwrapped"):
+    def test_the_treatment_is_left_to_the_player_while_a_pass_is_held(self):
+        # Against upstream's own handler. Unwrapped it takes the pass; wrapped it stops before any treatment tap, which leads to Delete Memories.
+        for wrapped in (True, False):
+            with self.subTest("wrapped" if wrapped else "unwrapped"):
                 clicked = []
-                task = SimpleNamespace(config={}, default_config={}, log_info=lambda message: None, sleep=lambda seconds: None,
-                                       ocr=lambda *region: [FakeBox("1", 0.95, 0.92)])
+                task = SimpleNamespace(name="自动卡厄思模式", config={}, default_config={}, log_info=lambda message: None, sleep=lambda seconds: None,
+                                       ocr=lambda *region: [FakeBox("1", 0.95, 0.92)], notification=lambda *args, **kwargs: None,
+                                       disable=lambda: clicked.append("disabled"))
+                handler = heal.paying_credits(utils_chaos.handle_trauma_center, utils_chaos) if wrapped else utils_chaos.handle_trauma_center
                 with mock.patch.multiple(utils_chaos, find_box_at_point=lambda *args: FakeBox("创伤中心", 0.125, 0.049),
                                          _get_game_text=lambda task_, text: text, find_text=lambda *args: None,
                                          _move_and_click=lambda task_, x, y: clicked.append((x, y))):
                     self.assertIs(True, handler(task))
-                self.assertEqual(expected, clicked[-1])
+                if wrapped:
+                    self.assertEqual(["disabled"], clicked)
+                else:
+                    self.assertEqual((0.798, 0.924), clicked[-1])
+
+    @staticmethod
+    def treatment_screen(*texts, treat=True):
+        """Build a Chaos task on one of the Global treatment screens.
+
+        Args:
+            texts: The screen's OCR boxes, as captured live.
+            treat: The Treat Breakdown switch.
+
+        Returns:
+            A `(task, tapped)` pair: the task, and the names of the boxes it taps.
+        """
+        tapped = []
+        task = SimpleNamespace(width=1920, height=1080, all_texts=list(texts), config={heal.TREAT: treat}, default_config={},
+                               click_box=lambda box: tapped.append(box.name), log_info=lambda message: None, sleep=lambda seconds: None)
+        return task, tapped
+
+    def test_deep_trauma_opens_the_epione_center_only_while_treat_breakdown_is_on(self):
+        # A wrong tap here costs Credits and a combatant's Frail Data for good, so the player's own Nightmare Mode and the switch both hold it off.
+        deep_trauma = "Nightmare Mode has been activated as there is a Combatant who is in 'Deep Trauma'"
+        for why, banner, treat, opens in (("deep trauma", deep_trauma, True, True), ("switched off", deep_trauma, False, False),
+                                          ("the player's own choice", "Via the button, you have activated Nightmare Mode.", True, False)):
+            with self.subTest(why):
+                task, tapped = self.treatment_screen(FakeBox("Nightmare Mode", 0.123, 0.059), FakeBox(banner, 0.648, 0.061, width=1000),
+                                                     FakeBox(heal.CENTER, 0.112, 0.916, width=200), FakeBox("确认", 0.922, 0.918), treat=treat)
+                with mock.patch.dict(sys.modules, {"utils_chaos": utils_chaos}):
+                    self.assertIs(opens, heal.handle_deep_trauma(task))
+                self.assertEqual([heal.CENTER] if opens else [], tapped)
+
+    def test_upstreams_treatment_taps_read_the_global_labels(self):
+        # Against upstream's own handlers, which return False on these captures, so the English read is what presses them.
+        delete = (FakeBox("Delete", 0.579, 0.682, width=110, height=36), FakeBox("Memories", 0.593, 0.723, width=150, height=36),
+                  FakeBox("24,000", 0.764, 0.702), FakeBox("取消", 0.347, 0.700))
+        done = (FakeBox("Memory deletion complete.", 0.492, 0.838, width=460),)
+        for wrapper, handler, texts, expected in ((heal.pressing_delete, utils_chaos.handle_memory_elimination, delete, "Delete"),
+                                                  (heal.tapping_through, utils_chaos.handle_treat_approve, done, "Memory deletion complete.")):
+            with self.subTest(handler.__name__):
+                task, tapped = self.treatment_screen(*texts)
+                self.assertIs(False, handler(task))
+                self.assertIs(True, wrapper(handler)(task))
+                self.assertEqual([expected], tapped)
 
 
 if __name__ == "__main__":

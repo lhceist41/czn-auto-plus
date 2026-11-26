@@ -21,7 +21,7 @@ from src.en.meditation import MEDITATE
 from src.en.overrides import DESIRE_FACTION, EXTRACT_SPARE, FARMED_COMBATANT, SMART_CARD_PLAY
 from src.en.reobserve import MODIFIER_BLACKLIST, REOBSERVE, SAVE_LIMIT_KEY
 from src.en.rest import SHOP_SETTING
-from src.en.shop import BUY_MONSTER_CARDS, PAID_THRESHOLD, TAKE_MONSTER_REWARDS
+from src.en.shop import BUY_CARDS, PAID_THRESHOLD, TAKE_MONSTER_REWARDS
 from src.en.zero_system import CODEX, CODEX_MERGE, CODEX_SEASON, MAX_MERGES
 
 logger = Logger.get_logger(__name__)
@@ -35,11 +35,11 @@ TOP = [FARMED_COMBATANT, "领取奖励(只使用验证卡)", "领取奖励", "�
 # the keys it carries, so a section with none of them is not drawn. A key in neither list stays above everything.
 SECTIONS = [
     ("Map", ["路线优先级", "任务优先级", "拉黑任务"]),
-    ("Battle", [SMART_CARD_PLAY, "出牌优先级", "丢弃卡牌优先级"]),
+    ("Battle", [SMART_CARD_PLAY, "出牌优先级"]),
     ("Cards", ["获得卡牌优先级", "卡牌奖励优先级", TAKE_MONSTER_REWARDS, "移除卡牌列表", "复制卡牌列表", "闪光卡牌列表", "闪光优先级", "首层刷特定闪光",
                "生命值大于多少优先闪光(百分比)"]),
     ("Equipment", [EXTRACT_SPARE, "装备1号位优先级", "装备2号位优先级", "装备3号位优先级"]),
-    ("Safe Zone", [SHOP_SETTING, BUY_MONSTER_CARDS, PAID_THRESHOLD, MEDITATE, "治疗崩溃"]),
+    ("Safe Zone", [SHOP_SETTING, BUY_CARDS, PAID_THRESHOLD, MEDITATE, "治疗崩溃"]),
     ("Saves", ["保留大于多少TB的存档"]),
     ("Season 3 - Persona", ["指定面具卡牌", "面具卡牌刻印"]),
     ("Season 4 - Desire", [DESIRE_FACTION]),

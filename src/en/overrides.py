@@ -18,7 +18,7 @@ from src.en.heal import PAY_CREDITS
 from src.en.reobserve import DEFAULT_BLACKLIST, MODIFIER_BLACKLIST, MODIFIERS, REOBSERVE
 from src.en.meditation import MAX_STRESS, MEDITATE, MIN_HP_PERCENT
 from src.en.rest import SHOP_SETTING
-from src.en.shop import BUY_MONSTER_CARDS, PAID_THRESHOLD, TAKE_MONSTER_REWARDS
+from src.en.shop import BUY_CARDS, OLD_BUY_CARDS, PAID_THRESHOLD, TAKE_MONSTER_REWARDS
 from src.en.zero_system import (ANY, CHAOS_MERGE, CODEX, CODEX_MERGE, CODEX_OPTIONS, CODEX_SEASON, DEFAULT_MAX_MERGES, MAX_MERGES, MERGE_OPTIONS,
                                  NORMAL_MERGE, SEASON_OPTIONS)
 
@@ -28,6 +28,8 @@ logger = Logger.get_logger(__name__)
 # into the config file, and the leading underscore keeps it out of the settings UI.
 SETTINGS_VERSION = 1
 VERSION_KEY = "_en_settings_version"
+# Fork settings saved under an older key, as old -> new. A saved value moves across, since `Config` would drop the old key and re-seed the new one.
+RENAMED = {OLD_BUY_CARDS: BUY_CARDS}
 
 # Route Priority values are internal labels, never OCR text, so they must stay exactly as upstream writes
 # them. `ok.po` translates them for display, and ModifyListDialog stores the canonical value.
@@ -41,7 +43,8 @@ SMART_CARD_PLAY = "Smart Card Play"
 PLAYS_ITS_OWN_CARDS = "出牌优先级"
 # Upstream settings taken off both modes. `Config` drops a saved key it no longer declares, so upstream reads its own default.
 # Upstream's Meditation list and threshold are replaced by `MEDITATE`. Its Credits switch is read as on by `heal.py`.
-DROPPED = ("优先移除基础牌", "需要冥想的卡牌", "多少信用点以上冥想", PAY_CREDITS)
+# Its discard list is read nowhere.
+DROPPED = ("优先移除基础牌", "需要冥想的卡牌", "多少信用点以上冥想", PAY_CREDITS, "丢弃卡牌优先级")
 # The combatant whose save data the run farms. `src/en/navigation.py` reads it to recognise the tab. Only Chaos
 # declares it, which makes it the marker for Chaos-only settings.
 FARMED_COMBATANT = "刷存档主战员"
@@ -68,7 +71,6 @@ LIST_OPTIONS = {
     "闪光卡牌列表": CARDS,
     "卡牌奖励优先级": CARDS,
     "获得卡牌优先级": CARDS,
-    "丢弃卡牌优先级": CARDS,
     PLAYS_ITS_OWN_CARDS: CARDS,
     "装备1号位优先级": EQUIPMENT,
     "装备2号位优先级": EQUIPMENT,
@@ -110,7 +112,6 @@ DESCRIPTIONS = {
     "闪光优先级": "Epiphany targets, matched loosely against a card's name and its description, so a few keywords are enough. Order matters.",
     "卡牌奖励优先级": "Preferred cards when a reward offers a choice.",
     "获得卡牌优先级": "Preferred cards when the run offers a card to obtain.",
-    "丢弃卡牌优先级": "Cards to throw away first when the run asks you to discard.",
     PLAYS_ITS_OWN_CARDS: "Order to play cards in battle. Needs Show Keybinds turned on in the game's Settings,"
                          " Keybinds tab.",
     DESIRE_FACTION: "Which Desire faction to build towards. Every Desire card and event option pushes this one higher.",
@@ -140,7 +141,7 @@ DESCRIPTIONS = {
     "拉黑任务": "Never take an Unidentified Area option whose description matches one of these.",
     "领取奖励(只使用验证卡)": "Takes the Settlement's Additional Loot with one of the four weekly Loot Certification Cards.",
     "领取奖励": "Claims the Chaos Loot at the end of a Sortie with Reason.",
-    "治疗崩溃": "Visit the Epione Center when a Combatant hits a Mental Breakdown, instead of running on under the Stress. When off, a run that needs treatment stops at the Epione Center.",
+    "治疗崩溃": "Visit the Epione Center when a Combatant hits a Mental Breakdown or is in Deep Trauma, instead of running on untreated. The run stops there before any treatment, since the treatment may delete the combatant's save data, so you treat them yourself. When off, the run goes on untreated, and stops only if it reaches the Epione Center with someone to treat.",
     "生命值大于多少优先闪光(百分比)": "Only spend an Epiphany while the Combatant's health is above this percentage.",
     "第几层boss前自动暂停": "Stop and hand back control before the boss on this floor. Never Pause runs the whole map unattended.",
     "几轮后停止(0为不停止)": "Stop the bot after this many finished runs. Zero keeps it going.",
@@ -148,7 +149,7 @@ DESCRIPTIONS = {
     "保留大于多少TB的存档": "After a run, delete each stored save worth this many TB or less. Zero keeps every save.",
     PAID_THRESHOLD: "Pay Credits to reroll the Dellang Shop after its free refreshes, only while holding more than this many.",
     SHOP_SETTING: "Visit the Dellang Shop when a Safe Zone offers one.",
-    BUY_MONSTER_CARDS: "Let the Dellang Shop buy Monster Cards. Turn it off to keep the Credits for card removals and equipment.",
+    BUY_CARDS: "Let the Dellang Shop buy cards. Turn it off to spend Credits only on card removals and equipment.",
     TAKE_MONSTER_REWARDS: "Take Monster Cards from a battle's card reward. Turn it off to skip them.",
     EXTRACT_SPARE: "Extract every piece of equipment for Credits instead of equipping it, except a Mythic.",
     MEDITATE: "At a Safe Zone, pay for Meditation to re-roll the Epiphany on a card your build preset pinned.",
@@ -251,9 +252,10 @@ def reshape(task):
     if PLAYS_ITS_OWN_CARDS in task.default_config:
         task.default_config[SMART_CARD_PLAY] = True
 
-    # Both Chaos and Sortie declare the shop switch. Monster Cards narrows it, and Meditation is the Safe Zone's other paid choice, so both sit right under it.
+    # Both Chaos and Sortie declare the shop switch. Buying cards narrows it, and Meditation is the Safe Zone's other paid choice,
+    # so both sit right under it.
     if SHOP_SETTING in task.default_config:
-        added = {BUY_MONSTER_CARDS: True, MEDITATE: True}
+        added = {BUY_CARDS: True, MEDITATE: True}
         rows = [(key, value) for key, value in task.default_config.items() if key not in added]
         under = [key for key, _ in rows].index(SHOP_SETTING) + 1
         task.default_config.clear()
@@ -304,7 +306,7 @@ def reshape(task):
 
 
 def migrate_saved_config(task):
-    """Drop settings saved before this fork re-shaped them, once.
+    """Drop settings saved before this fork re-shaped them, once, and carry a renamed setting's value across.
 
     A config written against upstream's defaults holds Chinese card and combatant names that can never match
     English OCR, so it has to be re-seeded. This runs before `Config` is built, editing the file the same way
@@ -316,10 +318,16 @@ def migrate_saved_config(task):
     """
     path = get_relative_path(Config.config_folder, f"{task.__class__.__name__}.json")
     data = read_json_file(path)
-    if not isinstance(data, dict) or data.get(VERSION_KEY) == SETTINGS_VERSION:
+    if not isinstance(data, dict):
+        return
+    renamed = [old for old in RENAMED if old in data]
+    for old in renamed:
+        data.setdefault(RENAMED[old], data.pop(old))
+    stale = data.get(VERSION_KEY) != SETTINGS_VERSION
+    if not (renamed or stale):
         return
 
-    dropped = [key for key in MANAGED_KEYS if key in data and key not in KEEPS_CHINESE]
+    dropped = [key for key in MANAGED_KEYS if key in data and key not in KEEPS_CHINESE] if stale else []
     for key in dropped:
         del data[key]
     data[VERSION_KEY] = SETTINGS_VERSION

@@ -80,7 +80,9 @@ ZERO_SYSTEM = [*((f"Zero System Codex ({name})", ("name", name, None))
 # so a need dropped from the table fails a test: its label, then how the real-install test undoes it.
 PINS = {
     "ChaosMode": ("utils_chaos", dict([
-        *spend_pins(CAPTIONS), carrying("handle_trauma_center", heal.TAG), *FAINT_MEMORY, *EQUIPMENT, *ZERO_SYSTEM,
+        *spend_pins(CAPTIONS), carrying("handle_trauma_center", heal.TAG), carrying("handle_memory_elimination", heal.STOP_TAG),
+        (f"Delete Memories stop (handle_delete_memories ahead of {CONFIRM})", ("before", "handle_delete_memories", CONFIRM)),
+        *FAINT_MEMORY, *EQUIPMENT, *ZERO_SYSTEM,
         *(carrying(name, farm_restart.TAG)
           for name in ("handle_event_task", "handle_card_reward", "handle_disable_adaptation_distortion")),
         STUCK_STOP, LANGUAGE_CHECK])),
@@ -98,17 +100,17 @@ PINS = {
 }
 # Daily's Rescue stop is in its own list, so upstream's lists meet it with no install run.
 STATIC = {"DailyMode": ("Rescue stop (handle_rescue_screen)", "Recharge Aether stop (handle_daily_sim_recharge ahead of handle_daily_sim_formation)")}
-# Each guard module whose install raising refuses a start with every need met: the guard's label and the modes it refuses.
+# Each guard module whose install raising refuses a start with every need met: per guard it installs, its label and the modes it refuses.
 RAISED = {
-    "src.en.spend_guard": ("spend guard", ("ChaosMode", "SortieMode", "StoryMode")),
-    "src.en.reason": ("Reason only", ("SortieMode",)),
-    "src.en.heal": ("Credits-only healing", ("ChaosMode", "SortieMode")),
-    "src.en.memory_limit": ("Faint Memory limit", ("ChaosMode", "SortieMode")),
-    "src.en.equipment": ("equipment rules", ("ChaosMode", "SortieMode")),
-    "src.en.zero_system": ("Zero System Codex rules", ("ChaosMode",)),
-    "src.en.farm_restart": ("farm restart off", ("ChaosMode",)),
-    "src.en.stuck_stop": ("stuck stop", ("ChaosMode", "SortieMode", "StoryMode", "DailyMode")),
-    "src.en.language_check": ("Game Language check", ("ChaosMode", "SortieMode", "StoryMode")),
+    "src.en.spend_guard": (("spend guard", ("ChaosMode", "SortieMode", "StoryMode")),),
+    "src.en.reason": (("Reason only", ("SortieMode",)),),
+    "src.en.heal": (("Credits-only healing", ("ChaosMode", "SortieMode")), ("Delete Memories stop", ("ChaosMode",))),
+    "src.en.memory_limit": (("Faint Memory limit", ("ChaosMode", "SortieMode")),),
+    "src.en.equipment": (("equipment rules", ("ChaosMode", "SortieMode")),),
+    "src.en.zero_system": (("Zero System Codex rules", ("ChaosMode",)),),
+    "src.en.farm_restart": (("farm restart off", ("ChaosMode",)),),
+    "src.en.stuck_stop": (("stuck stop", ("ChaosMode", "SortieMode", "StoryMode", "DailyMode")),),
+    "src.en.language_check": (("Game Language check", ("ChaosMode", "SortieMode", "StoryMode")),),
 }
 
 # Every handler-list `apply` from `src/globals.py` on the vendored modes, run twice as two task loads would, then the
@@ -525,7 +527,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 32, "SortieMode": 27, "StoryMode": 8, "DailyMode": 3},
+        self.assertEqual({"ChaosMode": 34, "SortieMode": 27, "StoryMode": 8, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):
@@ -535,10 +537,10 @@ class TestGuardHealth(unittest.TestCase):
             for label in needs:
                 with self.subTest(mode=name, need=label):
                     self.assertEqual([label], result["undone"][f"{name} {label}"])
-        for module, (label, modes) in RAISED.items():
+        for module, guards in RAISED.items():
             for name in PINS:
                 with self.subTest(raised=module, mode=name):
-                    expected = [f"{label} (its install raised)"] if name in modes else []
+                    expected = [f"{label} (its install raised)" for label, modes in guards if name in modes]
                     self.assertEqual(expected, result["raised"][module][name])
 
     def test_a_claims_wrapper_over_a_guarded_handler_still_counts(self):

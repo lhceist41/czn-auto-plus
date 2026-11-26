@@ -300,7 +300,8 @@ then press Start again. A Lobby without its Chaos caption skips this step.
   otherwise on the strongest card that has none yet. When every card already carries one, only a listed card takes it.
 - **Removals** follow your list and keep pinned cards. **Copies** take only cards on your list.
 - **Meditation**, at a Safe Zone, re-rolls the Epiphany on a card your build preset pinned. On by default.
-- **Monster Cards** can be bought in shops or skipped as rewards, each on its own switch.
+- **Shop cards** stay on the shelf with Buy Shop Cards off, so Credits go only to removals and equipment.
+  **Monster Card** rewards can be skipped on their own switch.
 - **Equipment** goes to the combatant the game marks "Recommended", and a Mythic piece is never passed over. Extracting
   spare equipment for Credits is off by default.
 
@@ -319,8 +320,10 @@ then press Start again. A Lobby without its Chaos caption skips this step.
 - **Weekly and daily items:** Loot Certification Cards for Chaos loot and Reason for Sortie loot. When they run out, the
   rest of that run's loot is left; Aether is never used for loot.
 - **Deletes only what you set:** after a run it can delete stored saves worth a size you set or less. The default, 0,
-  keeps every save. The run that reaches **Stop After This Many Runs** keeps all its saves. **Treat Breakdown**, which
-  spends a Communication Pass or gold to treat a Mental Breakdown, is off by default.
+  keeps every save. The run that reaches **Stop After This Many Runs** keeps all its saves. **Treat Breakdown** is off
+  by default. With it on, a run visits the Epione Center for a Mental Breakdown or a combatant in Deep Trauma and stops
+  there before any treatment, since the treatment may delete the combatant's save data: treat them yourself, then press
+  Start again. It never presses **Delete Memories**, which deletes the save and costs Units.
 - **Game prompts:** it ticks "Do not show" on both Story skip dialogs (until your next login) and on Battle Prep (for
   the day).
 - **Policies:** Daily approves waiting policies in Ark City's Policy Office by the rule under [Daily](#daily), which

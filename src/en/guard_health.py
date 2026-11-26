@@ -159,6 +159,12 @@ GUARDS = (
     )}),
     # Sortie's list holds no Trauma Center, so there only a raise counts.
     Guard("Credits-only healing", heal.__name__, (CHAOS, SORTIE), {CHAOS: (tagged("handle_trauma_center", heal.TAG),)}),
+    # Only Chaos's list holds the Delete Memories confirm, and it deletes a save whatever Treat Breakdown says, so every Chaos start needs it.
+    Guard("Delete Memories stop", heal.__name__, (CHAOS,), {CHAOS: (
+        tagged("handle_memory_elimination", heal.STOP_TAG),
+        Need(f"Delete Memories stop ({heal.handle_delete_memories.__name__} ahead of {CONFIRM})", heal.handle_delete_memories.__name__,
+             before=CONFIRM),
+    )}),
     Guard("Faint Memory limit", memory_limit.__name__, (CHAOS, SORTIE), {CHAOS: FAINT_MEMORY, SORTIE: FAINT_MEMORY}),
     Guard("equipment rules", equipment.__name__, (CHAOS, SORTIE), {CHAOS: EQUIPMENT, SORTIE: EQUIPMENT}),
     # No setting says whether a Chaos run will reach Zero System, so every Chaos start needs it.
