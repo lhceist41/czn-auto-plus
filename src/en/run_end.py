@@ -1,10 +1,10 @@
 """Pass the closing screens of the Chaos run that reaches the run limit, then stop on the screen the next run starts from.
 
 Upstream's stop for `几轮后停止(0为不停止)` reads no screen and fires on the first frame after the run is counted, so Chaos
-stopped on that run's result with its Confirm still up and its saves not yet stored. Now Chaos presses the result's
-Confirm and the Next of the Exploration Results and Save Data screens, the same presses every other run gets, and stops
-once the Team Formation or The Blue Pot's detail shows. It presses nothing else on the way: no save is ever deleted, and
-the save threshold is not applied to that last run, so all its saves are kept.
+would stop on that run's result with its Confirm still up and its saves not yet stored. Instead, Chaos presses the
+result's Confirm and the Next of the Exploration Results and Save Data screens, the same presses every other run gets,
+and stops once the Team Formation or The Blue Pot's detail shows. It presses nothing else on the way: no save is ever
+deleted, and the save threshold is not applied to that last run, so all its saves are kept.
 """
 
 import time

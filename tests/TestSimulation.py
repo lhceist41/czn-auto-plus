@@ -931,6 +931,17 @@ class TestDialogs(Sim):
         self.frames(FIGHT, AUTO_OFF, count=2, seconds=0.2)
         self.assertEqual([], self.task.clicks)
 
+    def test_a_read_that_is_not_white_starts_the_hold_again(self):
+        """White reads further apart than the hold, broken by a banner, press nothing until white has held unbroken that long."""
+        self.entered()
+        self.frames(FIGHT, AUTO_BANNER, count=daily.AUTO_DELAY + 1)
+        self.frames(FIGHT, AUTO_OFF, count=1)
+        self.frames(FIGHT, AUTO_BANNER, count=2)
+        self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD)
+        self.assertEqual([], self.task.clicks)
+        self.frames(FIGHT, AUTO_OFF, count=1)
+        self.assertPressed(daily.AUTO)
+
     def test_white_reads_after_a_lit_one_never_press(self):
         """Read white as long as the hold and longer, once the icon has read lit: the fight runs on to the overtime stop."""
         self.entered()

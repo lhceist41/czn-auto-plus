@@ -2433,6 +2433,19 @@ class TestLateClaims(Claims):
         self.assertPressed(daily.MENU, daily.ACTIVITY, daily.SCHEDULE_TAB, daily.SCHEDULE_CLAIM, daily.SCHEDULE_CLAIM, daily.ITEMS_CLOSE,
                            daily.WEEKLY_TAB, daily.LOG_TAB, daily.ACTIVITY_CLOSE)
 
+    def test_every_activity_tap_count_starts_the_late_pass_at_nothing(self):
+        """Each Activity button the first pass may have pressed to its limit gets the whole allowance back, not only the schedule's."""
+        self.entry_made()
+        targets = (daily.GUIDE_CLAIM, daily.STAGE_CLAIM, daily.SCHEDULE_CLAIM, daily.GOAL_CLAIM, daily.MILESTONE_CLAIM, daily.LOG_CLAIM,
+                   daily.ACTIVITY_CLOSE)
+        for target in targets:
+            self.state()["taps"][target] = daily.TAP_LIMITS[target]
+        self.run_screens([LOBBY])
+        self.assertPressed(daily.MENU)
+        for target in targets:
+            with self.subTest(target):
+                self.assertEqual(0, self.state()["taps"][target])
+
 
 class TestMenuLimitOverTheWholeRun(Claims):
     """Five Menu presses in a run, one per menu chore and the late claims, each counted afresh once its screen shows."""
@@ -2696,19 +2709,20 @@ def stand_in(module):
 def registered_installs():
     """Rebuild every handler-list edit the app registers, in the order `src/globals.py` applies the modules.
 
-    Each `register(...)` inside a module's `apply` is evaluated in that module's own namespace, with any function `apply`
-    defines for it, so the edits are the app's own without running the rest of `apply`, which patches the framework.
+    Each `register(...)` inside a module's `apply` (or any other `apply...` function `src/globals.py` calls, such as
+    `spend_guard.apply_run_menus`) is evaluated in that module's own namespace, with any function it defines for it, so the
+    edits are the app's own without running the rest of it, which patches the framework.
 
     Returns:
         The install callables.
     """
     source = (REPO_ROOT / "src" / "globals.py").read_text(encoding="utf-8")
     installs = []
-    for name in re.findall(r"^\s*(\w+)\.apply\(\)", source, re.M):
+    for name, function in re.findall(r"^\s*(\w+)\.(apply\w*)\(\)", source, re.M):
         module = importlib.import_module(f"src.en.{name}")
         module_source = Path(module.__file__).read_text(encoding="utf-8")
         for node in ast.parse(module_source).body:
-            if not (isinstance(node, ast.FunctionDef) and node.name == "apply"):
+            if not (isinstance(node, ast.FunctionDef) and node.name == function):
                 continue
             namespace = dict(vars(module))
             for statement in node.body:

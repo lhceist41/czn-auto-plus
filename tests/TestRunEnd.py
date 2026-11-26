@@ -21,8 +21,6 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 
 import utils  # noqa: E402
 import utils_chaos  # noqa: E402
-import utils_sortie  # noqa: E402
-import utils_story  # noqa: E402
 
 from src.en import handlers, run_end, story_relay  # noqa: E402
 from src.en.screen import centre_of  # noqa: E402
@@ -547,17 +545,14 @@ class TestInstall(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        # An earlier module in the shared run may have dropped a mode from `sys.modules`; the real ones are read here.
-        modes = {module.__name__: module for module in (utils, utils_chaos, utils_sortie, utils_story)}
-        with mock.patch.dict(sys.modules, modes):
-            cls.lists = installed_lists()
+        cls.lists = installed_lists()
 
     def test_chaos_order_ahead_of_upstreams_stop(self):
-        """The registered installs carry the debug hold; the app's own apply sequence carries the run-menu hold as well."""
+        """The registered installs carry the debug hold, which the app's own apply sequence leaves out."""
         names = self.lists["utils_chaos"]
         self.assertEqual(1, names.count("finish_last_run"))
-        self.assertEqual(["handle_remote", "restore_stuck_clock", "stop_when_stuck", "check_game_language", "handle_story_chapter_map",
-                          "finish_last_run", "handle_auto_stop"], names[:names.index("handle_auto_stop") + 1])
+        self.assertEqual(["handle_remote", "restore_stuck_clock", "stop_when_stuck", "check_game_language", "handle_run_menu",
+                          "handle_story_chapter_map", "finish_last_run", "handle_auto_stop"], names[:names.index("handle_auto_stop") + 1])
         replayed = whole_list_replay()
         self.assertEqual([], replayed["failed"])
         app = replayed["names"]["ChaosMode"]

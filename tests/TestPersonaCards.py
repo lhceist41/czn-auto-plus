@@ -102,10 +102,15 @@ class TestInstall(unittest.TestCase):
         self.chaos.recognize_cards = self.utils.recognize_cards
         self.chaos.handle_mask_card = self.handler()
         self.chaos.PAGE_HANDLERS = [self.chaos.handle_mask_card]
+        self.saved = sys.modules.get("utils_chaos")
         sys.modules["utils_chaos"] = self.chaos
 
     def tearDown(self):
-        sys.modules.pop("utils_chaos", None)
+        # Put back whatever was there: a later module reading the real Chaos mode must still find it.
+        if self.saved is None:
+            sys.modules.pop("utils_chaos", None)
+        else:
+            sys.modules["utils_chaos"] = self.saved
 
     @staticmethod
     def handler():

@@ -304,8 +304,8 @@ Activity counts.
 - **Weekly and daily items:** Loot Certification Cards for Chaos loot and Reason for Sortie loot. When they run out, the
   rest of that run's loot is left; Aether is never used for loot.
 - **Deletes only what you set:** after a run it can delete stored saves worth a size you set or less. The default, 0,
-  keeps every save. The run that reaches your run limit keeps all its saves. **Treat Breakdown**, which spends a
-  Communication Pass or gold to treat a Mental Breakdown, is off by default.
+  keeps every save. The run that reaches **Stop After This Many Runs** keeps all its saves. **Treat Breakdown**, which
+  spends a Communication Pass or gold to treat a Mental Breakdown, is off by default.
 - **Game prompts:** it ticks "Do not show" on both Story skip dialogs (until your next login) and on Battle Prep (for
   the day).
 - **Your settings stay on your PC:** the config sharing the base project offers is switched off.
