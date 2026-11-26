@@ -222,7 +222,8 @@ ends the step. One run costs 20 Aether and Combat Efficiency multiplies it, up t
 material still needs and the Aether allows, and enters a Difficulty 3 stage it has not won there in the last 7 days at
 x1 first. It spends only Aether above **Aether to Keep** (0 by default) and never more than it read when the step
 began, makes at most 12 entries a Daily, starts none once the step has run 9 minutes and stops if the step runs 15. In
-the fight it turns the game's Auto on; on the result it presses Confirm, never Retry or Next Difficulty. It never
+the fight it presses the game's Auto only after Auto has shown off for 5 seconds, and never once it has shown on in
+that fight; on the result it presses Confirm, never Retry or Next Difficulty. It never
 recharges Aether and never uses Aether Cells, items or Crystals. On the Recharge Aether dialog it presses at most the
 X, nothing at all when the dialog does not read clearly, and then stops. After every fight it stops unless Aether fell
 by no more than that entry's cost and the Aether Cells count stayed the same. Aether that rises during a fight by more

@@ -114,6 +114,13 @@ GREY = composed(("sim_enter_grey", ENTER_CROP), ("sim_minus_white", MINUS_CROP),
 UNDER_DIALOG = composed(("sim_enter_lit", ENTER_CROP), ("sim_minus_recharge_confirm", MINUS_CROP), ("sim_plus_white", PLUS_CROP))
 AUTO_ON = composed(("sim_auto_on", AUTO_CROP))
 AUTO_OFF = composed(("sim_auto_off", AUTO_CROP))
+# Auto over the fight's moving backdrop: lit over blue and over sky, where a share of saturated pixels reads low; white
+# over blue, where it reads high; white over dark; and a fight's banner drawn over the icon.
+AUTO_ON_BLUE = composed(("sim_auto_on_blue", AUTO_CROP))
+AUTO_ON_SKY = composed(("sim_auto_on_sky", AUTO_CROP))
+AUTO_OFF_BLUE = composed(("sim_auto_off_blue", AUTO_CROP))
+AUTO_OFF_DARK = composed(("sim_auto_off_dark", AUTO_CROP))
+AUTO_BANNER = composed(("sim_auto_banner", AUTO_CROP))
 # What no Simulation path may press, as button extents `(left, top, right, bottom)` measured on the 1080p captures: Recharge
 # Aether's `确认`, `Retry` and `Next Difficulty`, each on a screen that shows it, and the Aether counter with its `+` on a
 # formation or result and on the stage list. The list's counter lies where a fight shows Auto, so it is left out on fights.
@@ -702,24 +709,98 @@ class TestDialogs(Sim):
         self.frames(FIGHT, AUTO_ON, count=2)
         self.assertEqual([], self.task.clicks)
 
-    def test_auto_that_stays_white_after_two_presses_stops(self):
+    def test_auto_that_stays_white_after_two_presses_stops_with_the_frame_saved(self):
         self.entered()
-        self.frames(FIGHT, AUTO_ON, count=6)
-        self.frames(FIGHT, AUTO_OFF, count=15)
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(FIGHT, AUTO_OFF, count=30)
         self.assertPressed(daily.AUTO, daily.AUTO)
         self.assertStopped("game Auto did not turn on")
+        save.assert_called_once_with(self.task)
 
-    def test_auto_white_on_two_frames_gets_one_press_and_lit_none(self):
+    def test_a_fight_that_starts_white_and_stays_white_gets_one_press(self):
         self.entered()
-        self.frames(FIGHT, AUTO_ON, count=6)
+        self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD)
         self.assertEqual([], self.task.clicks)
-        self.frames(FIGHT, AUTO_OFF, count=3)
+        self.frames(FIGHT, AUTO_OFF, count=1)
+        self.assertPressed(daily.AUTO)
+        self.frames(FIGHT, AUTO_ON, count=10)
         self.assertPressed(daily.AUTO)
 
-    def test_a_fight_over_five_minutes_stops(self):
+    def test_white_over_a_blue_backdrop_gets_its_press(self):
+        """The backdrop alone lifts this frame's share of saturated pixels to a lit reading."""
+        self.entered()
+        self.frames(FIGHT, AUTO_OFF_BLUE, count=daily.AUTO_HOLD + 1)
+        self.assertPressed(daily.AUTO)
+
+    def test_the_live_sequence_of_lit_two_dim_reads_and_lit_presses_nothing(self):
+        """Lit over a dark backdrop, then the same lit ring over blue on two fast frames, as the press of the live fight saw it."""
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=6)
+        self.frames(FIGHT, AUTO_ON_BLUE, count=2, seconds=0.2)
+        self.frames(FIGHT, AUTO_ON, count=2)
+        self.frames(FIGHT, AUTO_ON_SKY, count=1)
+        self.frames(FIGHT, AUTO_ON, count=2)
+        self.assertEqual([], self.task.clicks)
+
+    def test_two_white_reads_inside_the_hold_press_nothing(self):
+        """Two white reads within one dip, with no lit read before them, as at the start of a fight under a banner."""
+        self.entered()
+        self.frames(FIGHT, AUTO_BANNER, count=daily.AUTO_DELAY + 1)
+        self.frames(FIGHT, AUTO_OFF, count=2, seconds=0.2)
+        self.frames(FIGHT, AUTO_BANNER, count=3)
+        self.frames(FIGHT, AUTO_OFF, count=2, seconds=0.2)
+        self.assertEqual([], self.task.clicks)
+
+    def test_white_reads_after_a_lit_one_never_press(self):
+        """Read white as long as the hold and longer, once the icon has read lit: the fight runs on to the overtime stop."""
+        self.entered()
+        with mock.patch.object(daily, "auto_on", side_effect=[True] + [False] * 40):
+            self.frames(FIGHT, count=40)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_the_icon_reads_gold_as_lit_white_as_off_and_a_banner_as_unknown(self):
+        for name, frame, lit in (("lit", AUTO_ON, True), ("lit over blue", AUTO_ON_BLUE, True), ("lit over sky", AUTO_ON_SKY, True),
+                                 ("white", AUTO_OFF, False), ("white over blue", AUTO_OFF_BLUE, False), ("white over dark", AUTO_OFF_DARK, False),
+                                 ("banner", AUTO_BANNER, None), ("black", composed(), None), ("no frame", None, None)):
+            with self.subTest(frame=name):
+                self.assertIs(lit, daily.auto_on(self.task.show(FIGHT, frame)))
+
+    def test_a_fight_over_five_minutes_stops_with_the_frame_saved(self):
+        self.entered()
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(FIGHT, AUTO_ON, count=2, seconds=daily.FIGHT_SECONDS)
+        self.assertStopped("Finish or leave the fight first")
+        save.assert_called_once_with(self.task)
+
+    def test_the_overtime_stop_writes_the_frame_to_the_unknown_folder(self):
         self.entered()
         self.frames(FIGHT, AUTO_ON, count=2, seconds=daily.FIGHT_SECONDS)
-        self.assertStopped("Finish or leave the fight first")
+        self.assertStopped("ran for 5 minutes")
+        self.assertEqual(1, len(list(self.unknown_folder.glob("*.png"))))
+
+    def test_a_fight_outside_an_entry_stops_with_the_frame_saved(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.sim()["entry"]["entered"] = None
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(FIGHT, AUTO_ON, count=1)
+        self.assertStopped("a fight showed outside an entry")
+        save.assert_called_once_with(self.task)
+
+    def test_the_other_simulation_stops_save_as_before(self):
+        """Battle Prep's level stop saves nothing; the unknown frame during an entry is saved once, by its own handler."""
+        self.entered()
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(edited(PREP, ("Recommended Lv. 20", "Recommended Lv. 30")), count=1)
+        self.assertStopped("recommends Lv. 30")
+        save.assert_not_called()
+        self.setUp()
+        self.entered()
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames((), count=31)
+        self.assertStopped("during a Simulation entry")
+        save.assert_called_once_with(self.task)
 
     def test_content_locked_by_a_chaos_run_skips_the_step(self):
         self.task.show(LOBBY)

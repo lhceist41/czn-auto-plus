@@ -606,7 +606,8 @@ KEEP_SETTING = "Aether to Keep"
 # The step's own time, the time a fight may take, and how late in the step an entry may still start so that its whole
 # fight fits. How long a formation may offer no allowed press, or the counters stay unread after a fight, before the step
 # ends or Daily stops; how long a result waits before its `确认` is pressed again; how long an entry's formation must
-# stand unchanged before `Enter` is pressed again; how long a fight shows before Auto is judged; one Aether a 6 minutes.
+# stand unchanged before `Enter` is pressed again; how long a fight shows before Auto is judged, and how long Auto must
+# read white with no other read between, longer than the 3 s a banner was seen to cover it; one Aether a 6 minutes.
 SIM_SECONDS = 900
 FIGHT_SECONDS = 300
 ENTER_CUTOFF = SIM_SECONDS - (FIGHT_SECONDS + 60)
@@ -614,6 +615,7 @@ SIM_IDLE_SECONDS = 30
 RESULT_RETRY = 5
 ENTER_RETRY = 10
 AUTO_DELAY = 3
+AUTO_HOLD = 5
 REGEN_SECONDS = 360
 # The `Recommended` level Battle Prep shows for each Difficulty.
 PLAN_LEVEL = {1: 1, 2: 10, 3: 20, 4: 30}
@@ -681,16 +683,21 @@ PREP_TICK_LINE_REGION = (0.42, 0.70, 0.62, 0.74)
 PREP_TICKED_REGION = (0.38, 0.70, 0.43, 0.75)
 PREP_CANCEL_REGION = (0.30, 0.80, 0.40, 0.86)
 PREP_ENTER_REGION = (0.60, 0.80, 0.73, 0.86)
-# A fight: the R, Ctrl and Q keycaps at y 0.08 and the party's HP `N/N` at (0.212, 0.038). Auto's icon at (0.831, 0.054):
-# lit, 0.82-0.83 of the patch above saturation 60; white, 0.26.
+# A fight: the R, Ctrl and Q keycaps at y 0.08 and the party's HP `N/N` at (0.212, 0.038). Auto's icon at (0.831, 0.054)
+# is a gold ring when lit and a white one when off, over a backdrop that moves. On every frame of three live fights the
+# lit ring was 0.05-0.55 of the patch in gold and the white one 0.000, with 0.15-0.20 near white; a fight's banner
+# over it was 0.11-0.12 near white and no gold. A share of all saturated pixels read the backdrop instead.
 KEYCAPS = (("r", (0.81, 0.06, 0.85, 0.10)), ("ctrl", (0.87, 0.06, 0.92, 0.10)), ("q", (0.94, 0.06, 0.98, 0.10)))
 PARTY_HP_REGION = (0.17, 0.02, 0.26, 0.06)
 HP = re.compile(r"\d+/\d+")
 AUTO_ICON = (0.820, 0.035, 0.842, 0.072)
-AUTO_LOW = np.array((0, 61, 0))
-AUTO_HIGH = np.array((180, 255, 255))
-AUTO_ON_SHARE = 0.6
-AUTO_OFF_SHARE = 0.4
+AUTO_GOLD_LOW = np.array((8, 61, 120))
+AUTO_GOLD_HIGH = np.array((35, 255, 255))
+AUTO_WHITE_LOW = np.array((0, 0, 190))
+AUTO_WHITE_HIGH = np.array((180, 40, 255))
+AUTO_GOLD_ON = 0.02
+AUTO_GOLD_OFF = 0.005
+AUTO_WHITE_OFF = 0.14
 # A result: `Reward` (0.607, 0.627), `Stage N` (0.914, 0.275), `Retry` (0.615, 0.919) and `确认` (0.917, 0.917). A loss
 # is assumed to read like the Promotion Mission's.
 RESULT_REWARD_REGION = (0.57, 0.60, 0.65, 0.65)
@@ -3619,11 +3626,14 @@ def sim_fight(task):
 
 
 def auto_on(task):
-    """Say whether the fight's Auto icon is lit: True, False for white, None when the frame cannot tell."""
-    share = colour_share(patch_of(frame_of(task), AUTO_ICON), AUTO_LOW, AUTO_HIGH) if frame_of(task) is not None else None
-    if share is None:
+    """Say whether the fight's Auto icon is lit: True for gold, False for white with no gold, None when the frame cannot tell."""
+    patch = patch_of(frame_of(task), AUTO_ICON)
+    if patch is None:
         return None
-    return True if share >= AUTO_ON_SHARE else False if share <= AUTO_OFF_SHARE else None
+    gold = colour_share(patch, AUTO_GOLD_LOW, AUTO_GOLD_HIGH)
+    if gold >= AUTO_GOLD_ON:
+        return True
+    return False if gold <= AUTO_GOLD_OFF and colour_share(patch, AUTO_WHITE_LOW, AUTO_WHITE_HIGH) >= AUTO_WHITE_OFF else None
 
 
 def sim_result(task):
@@ -3826,30 +3836,39 @@ def handle_daily_sim_prep(task):
     return press_sim(task, PREP_ENTER, enter)
 
 
+def sim_fight_stop(task, what):
+    """Stop Daily on a Simulation fight, saving its frame first."""
+    save_unknown_frame(task)
+    return sim_stop(task, what, "a fight", fight=True)
+
+
 def handle_daily_sim_fight(task):
-    """Watch a Simulation fight, turning game Auto on when its icon reads white on two settled frames, and stop one that runs too long."""
+    """Watch a Simulation fight and stop one that runs too long. Game Auto is pressed only after its icon has read white for
+    `AUTO_HOLD` seconds, and never once it has read lit in the fight: a press then would turn it off."""
     if not sim_in_play(task) or not sim_fight(task):
         return False
     sim_arrive(task, "fight")
     sim = sim_state(task)
     entry = sim["entry"]
     if entry is None or entry["entered"] is None:
-        return sim_stop(task, "a fight showed outside an entry Daily made", "a fight", fight=True)
+        return sim_fight_stop(task, "a fight showed outside an entry Daily made")
     now = time.monotonic()
     if entry["fight"] is None:
         entry["fight"] = now
         run_state(task)["taps"][AUTO] = 0
     if now - entry["fight"] >= FIGHT_SECONDS:
-        return sim_stop(task, f"a Simulation fight ran for {FIGHT_SECONDS // 60} minutes. Check that game Auto is on", "a fight", fight=True)
+        return sim_fight_stop(task, f"a Simulation fight ran for {FIGHT_SECONDS // 60} minutes. Check that game Auto is on")
     state = auto_on(task)
-    entry["auto"] = (entry["auto"] + 1) if state is False else 0
+    entry["lit"] = entry["lit"] or state is True
+    entry["white"] = (now if entry["white"] is None else entry["white"]) if state is False else None
     pressed = sim["pressed"].get(AUTO)
-    if state is not False or entry["auto"] < 2 or now - entry["fight"] < AUTO_DELAY or (pressed is not None and now - pressed < NAV_WAIT):
+    if (entry["lit"] or entry["white"] is None or now - entry["white"] < AUTO_HOLD or now - entry["fight"] < AUTO_DELAY
+            or (pressed is not None and now - pressed < NAV_WAIT)):
         return True
     if run_state(task)["taps"][AUTO] >= TAP_LIMITS[AUTO]:
-        return sim_stop(task, "game Auto did not turn on in the Simulation fight", "a fight", fight=True)
+        return sim_fight_stop(task, "game Auto did not turn on in the Simulation fight")
     sim["pressed"][AUTO] = now
-    entry["auto"] = 0
+    entry["white"] = None
     return press_sim(task, AUTO)
 
 
@@ -4062,7 +4081,7 @@ def press_enter(task, form, plan, steady):
     today["entries"].append({"key": plan.key.id if plan.key else None, "stage": plan.stage, "difficulty": plan.difficulty,
                              "efficiency": plan.efficiency, "unknown": plan.unknown, "won": None})
     sim["entry"] = {"plan": plan, "entered": time.monotonic(), "aether": form.aether, "cells": form.cells, "cost": cost, "signature": formation_signature(form),
-                    "retried": False, "higher": None, "fight": None, "auto": 0, "result": None, "confirmed": None}
+                    "retried": False, "higher": None, "fight": None, "white": None, "lit": False, "result": None, "confirmed": None}
     taps = run_state(task)["taps"]
     for target in (SIM_ENTER, HIGHER_ENTER, PREP_ENTER, EFF_MINUS, EFF_PLUS, RESULT_CONFIRM, DIFF_RIGHT, DIFF_LEFT):
         taps[target] = 0
