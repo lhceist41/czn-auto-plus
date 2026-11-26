@@ -44,6 +44,7 @@ Daily logs in from the game's title screen by itself, spends Aether in Simulatio
 ### Fixed
 
 - **Daily:** when Daily skips a chore on a popup that dims the back arrow and draws a white X at the right of its title bar, as Dream Park's Recruit Manager does, its one press is now that X instead of Esc, which such popups ignore. Before, the popup stayed open and Daily stopped 30 seconds later. Otherwise the press is the lit back arrow or Esc, as before.
+- **Game window:** the app now drives only the Chaos Zero Nightmare window. Open the game yourself first: the app does not start it, and a mode started before the game is open waits up to 2 minutes for the game's window instead of taking the first device in the list. The app never launches or contacts an Android emulator such as MuMu Player installed on the same PC, and the device list shows only the game window. Before, a start made while the game was closed could pick an installed emulator and launch it, and the app asked running emulators for a screenshot whenever it listed devices.
 
 ## 2026-11-25
 

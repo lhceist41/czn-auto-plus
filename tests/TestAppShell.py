@@ -1,6 +1,7 @@
 """Check that the game modes run from a Start button, that the scaffold tabs are gone, and that the list draws."""
 
 import os
+import re
 import sys
 import tempfile
 import types
@@ -463,32 +464,6 @@ class TestAboutPage(unittest.TestCase):
         self.assertEqual([], [path for path in packed if "reward_code" in path])
 
 
-class TestEmulatorConnect(unittest.TestCase):
-    """Refresh dials an emulator only once something is listening on its port."""
-
-    CASES = (
-        ("a closed emulator is listed without dialling it", "127.0.0.1:5555", True, {5037}, False),
-        ("a running emulator is still dialled", "127.0.0.1:16384", True, {5037, 16384}, True),
-        ("a phone on the network is always dialled", "192.168.0.20:5555", True, set(), True),
-        ("a caller that asked not to dial is left alone", "127.0.0.1:5555", False, {5555}, False),
-        ("an unreadable port table falls back to dialling", "127.0.0.1:5555", True, None, True),
-    )
-
-    def test_only_a_listening_emulator_is_dialled(self):
-        for why, addr, asked, listening, dialled in self.CASES:
-            with self.subTest(why):
-                calls = []
-                connect = devices.dialling_only_listening(lambda manager, a, try_connect=True: calls.append((a, try_connect)),
-                                                          lambda: listening)
-                connect(object(), addr, asked)
-                self.assertEqual([(addr, dialled)], calls)
-
-    def test_running_emulators_are_found_by_name_and_reported_by_path(self):
-        processes = [types.SimpleNamespace(info={"name": "HD-Player.exe"}, exe=lambda: "C:/BlueStacks_nxt/HD-Player.exe"),
-                     types.SimpleNamespace(info={"name": "chrome.exe"}, exe=lambda: self.fail("a non-emulator's path was read"))]
-        self.assertEqual(["C:/BlueStacks_nxt/HD-Player.exe"], list(devices.emulator_exes(processes)))
-
-
 class TestMonitorLeftOfTheMain(unittest.TestCase):
     """The framework skips geometry at a negative position unless the game is in front, taking it for a minimized window."""
 
@@ -583,6 +558,245 @@ class TestExitStopsAdb(unittest.TestCase):
             shutdown.stop_bundled_adb()
         self.assertTrue(ours.killed)
         self.assertFalse(theirs.killed)
+
+
+class TestOnlyTheGameWindow(unittest.TestCase):
+    """The bot drives the game's own window and never chooses, launches or contacts an Android emulator.
+
+    Upstream's real device manager and start controller run here; adb, window lookups and the launch are fakes that record.
+    """
+
+    SHIELD = "C:/ProgramData/Smilegate/Games/ChaosZeroNightmare/bin/ssr-stove-shield.exe"
+    MUMU = "C:/Program Files/Netease/MuMuPlayerGlobal-12.0/nx_main/MuMuNxMain.exe"
+    # Upstream's records: two installed MuMu instances, the game's stand-in while no game window is open, and the
+    # game window.
+    GAME_CLOSED = {"address": "", "imei": "pc", "device": "windows", "nick": "ssr-xcent.exe", "connected": False,
+                   "real_hwnd": 0, "full_path": SHIELD, "exe": list(config["windows"]["exe"])}
+    GAME = {"address": "", "imei": "pc_16909694", "device": "windows", "nick": "Chaos Zero Nightmare", "connected": True,
+            "real_hwnd": 16909694, "full_path": SHIELD, "exe": list(config["windows"]["exe"]), "width": 1920, "height": 1080}
+
+    class FakeAdb:
+        """The adb client, holding no device."""
+
+        def iter_device(self):
+            return iter(())
+
+        def list(self):
+            return []
+
+    class FakeHandler:
+        """The device manager's worker thread, holding what was posted instead of running it."""
+
+        def __init__(self):
+            self.posted = []
+
+        def post(self, task, **kwargs):
+            self.posted.append(task)
+
+    class WindowsInput:
+        """The window input upstream builds for a Windows device."""
+
+        def __init__(self, capture, hwnd_window):
+            self.capture = capture
+
+    @classmethod
+    def setUpClass(cls):
+        devices.apply()
+
+    def emulator(self, index, connected=False):
+        from ok.alas.emulator_windows import EmulatorInstance
+
+        name = f"MuMuPlayerGlobal-12.0-{index}"
+        return {"address": f"127.0.0.1:{16384 + 32 * index}", "device": "adb", "full_path": self.MUMU,
+                "connected": connected, "imei": name, "player_id": index, "nick": name,
+                "emulator": EmulatorInstance(serial=f"127.0.0.1:{16384 + 32 * index}", name=name, path=self.MUMU)}
+
+    def manager(self, preferred, *records):
+        """Build upstream's device manager without its saved file, listing these records, with every contact faked."""
+        from ok.device.DeviceManager import DeviceManager
+
+        contacts = []
+
+        class Manager(DeviceManager):
+            @property
+            def adb(self):
+                # Recorded at the read, so any adb call upstream makes counts, whatever it asks the client.
+                contacts.append(("adb", "read"))
+                return TestOnlyTheGameWindow.FakeAdb()
+
+        manager = Manager.__new__(Manager)
+        manager.contacts = contacts
+        manager.config = {"preferred": preferred, "pc_full_path": self.SHIELD, "capture": "windows", "selected_exe": "",
+                          "selected_hwnd": 657288, "interaction": ""}
+        manager.device_dict = {record["imei"]: dict(record) for record in records}
+        manager.windows_capture_config = {"exe": list(config["windows"]["exe"])}
+        manager.adb_capture_config = {}
+        manager.browser_config = None
+        manager.exit_event = mock.Mock(is_set=lambda: False)
+        manager.handler = self.FakeHandler()
+        manager.capture_method = None
+        manager.interaction = None
+        manager.hwnd_window = types.SimpleNamespace(title="")
+        manager._device = None
+        manager.resolution_dict = {}
+        manager.win_interaction_class = self.WindowsInput
+        manager.adb_connect = lambda addr, try_connect=True: contacts.append(("adb_connect", addr))
+        manager.ensure_hwnd = lambda title, exe, *args, **kwargs: contacts.append(("window", exe))
+        manager.use_windows_capture = lambda: setattr(manager, "capture_method", mock.Mock(connected=lambda: True))
+        manager.select_hwnd = lambda exe, hwnd: contacts.append(("select", hwnd))
+        # Window lookups stay off the real desktop: each case lists what is open.
+        manager.update_pc_device = lambda: None
+        return manager
+
+    def controller(self):
+        """Build upstream's start controller without its worker thread, waiting no time for the game."""
+        from ok.core.start_controller import StartController
+
+        controller = StartController.__new__(StartController)
+        controller.config = {"windows": {}}
+        controller.exit_event = mock.Mock(is_set=lambda: False)
+        controller.start_timeout = 0
+        controller.start_exe = True
+        controller.start_method = "start"
+        controller.window_stable_seconds = 0
+        controller.starting = False
+        controller.waited = []
+        controller._wait_until_device_ready = lambda refresh_first=True: controller.waited.append(refresh_first) or False
+        return controller
+
+    def start(self, manager):
+        """Run a mode start as upstream does, after its refresh: launch what it picks, or wait for it.
+
+        Returns:
+            What was launched.
+        """
+        from ok import og
+
+        launched = []
+        with mock.patch.object(og, "device_manager", manager), \
+                mock.patch.object(og, "global_config", mock.Mock(get_config=lambda name: {})), \
+                mock.patch("ok.core.start_controller.communicate"), \
+                mock.patch("ok.core.start_controller.is_admin", return_value=True), \
+                mock.patch("ok.core.start_controller.execute",
+                           side_effect=lambda path, **kwargs: launched.append(path) or True):
+            self.controller().start_device(initial_refresh_done=True)
+        return launched
+
+    def refresh(self, manager, installed=(), current=True):
+        """Run upstream's refresh, the installed emulators listed by a fake.
+
+        A mode start passes `current=True`; app start and the device list's Refresh pass False.
+        """
+        fake_manager = mock.Mock(all_emulator_instances=[record["emulator"] for record in installed])
+        with mock.patch("ok.device.DeviceManager.communicate"), \
+                mock.patch("ok.alas.emulator_windows.EmulatorManager", return_value=fake_manager), \
+                mock.patch("ok.device.DeviceManager.find_hwnd", return_value=(None, 0, None, 0, 0, 0, 0, [])):
+            manager.do_refresh(current)
+
+    def test_a_saved_emulator_is_passed_over_for_the_open_game_window(self):
+        manager = self.manager("MuMuPlayerGlobal-12.0-0", self.emulator(0), self.emulator(1), self.GAME)
+        self.assertIsNone(manager.get_preferred_device())
+        self.refresh(manager, [self.emulator(0), self.emulator(1)])
+        self.assertEqual("pc_16909694", manager.config["preferred"])
+        manager.do_start(notify=False)
+        self.assertIsInstance(manager.interaction, self.WindowsInput)
+        self.assertEqual([("select", 16909694), ("window", self.GAME["exe"])], manager.contacts)
+        self.assertEqual([], self.start(manager))
+
+    def test_a_saved_emulator_with_the_game_closed_chooses_and_launches_nothing(self):
+        manager = self.manager("MuMuPlayerGlobal-12.0-0", self.emulator(0), self.emulator(1), self.GAME_CLOSED)
+        self.refresh(manager, [self.emulator(0), self.emulator(1)])
+        self.assertIsNone(manager.get_preferred_device())
+        self.assertEqual("MuMuPlayerGlobal-12.0-0", manager.config["preferred"])
+        self.assertEqual([], self.start(manager))
+        self.assertEqual([], manager.contacts)
+        self.assertEqual([], manager.handler.posted)
+
+    def test_a_start_before_the_game_opens_chooses_nothing_instead_of_the_first_device(self):
+        # Emulators listed first, the saved window gone and no game window yet.
+        manager = self.manager("pc_657288", self.emulator(0), self.emulator(1), self.GAME_CLOSED)
+        with mock.patch.object(devices.logger, "info") as info:
+            self.refresh(manager, [self.emulator(0), self.emulator(1)])
+            self.refresh(manager, [self.emulator(0), self.emulator(1)])
+        self.assertEqual("pc_657288", manager.config["preferred"])
+        self.assertIsNone(manager.get_preferred_device())
+        self.assertEqual([], manager.handler.posted)
+        self.assertEqual([], self.start(manager))
+        self.assertEqual([], manager.contacts)
+        # One plain line while it waits, not one per refresh.
+        self.assertEqual(1, info.call_count)
+        self.assertIn("no Chaos Zero Nightmare window is open", info.call_args.args[0])
+
+    def test_a_start_waits_for_the_game_window_with_a_plain_reason(self):
+        from ok import og
+
+        controller = self.controller()
+        manager = self.manager("MuMuPlayerGlobal-12.0-0", self.emulator(0, connected=True), self.GAME_CLOSED)
+        with mock.patch.object(og, "device_manager", manager):
+            self.assertEqual(devices.NO_GAME_WINDOW, controller.check_device_error())
+        self.assertEqual([], manager.contacts)
+
+    def test_an_emulator_is_never_launched_even_when_handed_to_the_start(self):
+        manager = self.manager("MuMuPlayerGlobal-12.0-0", self.emulator(0), self.GAME_CLOSED)
+        # Stands in for a hole in the device choice: the launch path refuses on its own.
+        manager.get_preferred_device = lambda: manager.device_dict["MuMuPlayerGlobal-12.0-0"]
+        with mock.patch.object(devices.logger, "warning") as warning:
+            self.assertEqual([], self.start(manager))
+        self.assertIn("refused to start MuMuPlayerGlobal-12.0-0", warning.call_args.args[0])
+        self.assertIsNone(manager.get_exe_path(self.emulator(1)))
+
+    def test_a_mode_start_hands_no_adb_device_to_capture_or_input(self):
+        # MuMu running and listening, saved as the device, and no game window: upstream's adb branch would take it.
+        running = self.emulator(0, connected=True)
+        manager = self.manager("MuMuPlayerGlobal-12.0-0", running, self.GAME_CLOSED)
+        self.refresh(manager, [running])
+        manager.do_start(notify=False)
+        self.assertIsNone(manager.interaction)
+        self.assertIsNone(manager.capture_method)
+        self.assertEqual([], manager.contacts)
+
+    def test_app_start_refresh_and_mode_start_contact_no_adb_device_and_list_only_the_game_window(self):
+        # MuMu installed, running and listening on its port: upstream would dial it and ask it for its id and a screenshot.
+        for why, game, current in (("app start or Refresh, game open", self.GAME, False),
+                                   ("app start or Refresh, game closed", self.GAME_CLOSED, False),
+                                   ("mode start, game open", self.GAME, True),
+                                   ("mode start, game closed", self.GAME_CLOSED, True)):
+            with self.subTest(why):
+                manager = self.manager(game["imei"], game)
+                self.refresh(manager, [self.emulator(0, connected=True)], current=current)
+                self.assertEqual([game["imei"]], list(manager.device_dict))
+                self.assertEqual([], [contact for contact in manager.contacts if contact[0].startswith("adb")])
+
+    def test_an_emulator_left_in_the_list_is_never_chosen(self):
+        # Nothing lists an emulator any more; one left there by any other route still never becomes the device.
+        for why, game, chosen in (("game open", self.GAME, "pc_16909694"), ("game closed", self.GAME_CLOSED, "pc_16909694")):
+            with self.subTest(why):
+                manager = self.manager("pc_16909694", self.emulator(0), game)
+                rows = [device["imei"] for device in manager.get_devices()]
+                manager.set_preferred_device(index=rows.index("MuMuPlayerGlobal-12.0-0"))
+                self.assertEqual(chosen, manager.config["preferred"])
+                self.assertEqual([], manager.contacts)
+
+    def test_the_open_game_is_driven_as_before(self):
+        # The order of a normal start: the saved window handle is stale, the game is already open under a new one.
+        manager = self.manager("pc_657288", self.emulator(0), self.emulator(1), self.GAME)
+        self.refresh(manager, [self.emulator(0), self.emulator(1)])
+        self.assertEqual("pc_16909694", manager.config["preferred"])
+        self.assertEqual([manager.do_start], manager.handler.posted)
+        manager.do_start(notify=False)
+        self.assertIs(manager.device_dict["pc_16909694"], manager.get_preferred_device())
+        self.assertIsInstance(manager.interaction, self.WindowsInput)
+        self.assertEqual([("select", 16909694), ("window", self.GAME["exe"])], manager.contacts)
+        self.assertEqual([], self.start(manager))
+
+    def test_the_app_applies_the_guard(self):
+        # `src/globals.py` is the only place it is wired in: without the line every start lists, dials and launches emulators.
+        source = (REPO_ROOT / "src" / "globals.py").read_text(encoding="utf-8")
+        self.assertIn("devices", re.findall(r"^\s*(\w+)\.apply\(\)", source, re.M))
+
+    def test_the_adb_block_stays_empty(self):
+        # Any key there makes every mode start check the resolution over adb, dialling `adb_connect('')` for the window.
+        self.assertFalse(config.get("adb"))
 
 
 if __name__ == "__main__":

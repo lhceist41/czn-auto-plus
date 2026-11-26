@@ -1,8 +1,7 @@
 """Stop the bundled adb server on exit, so the Launcher sees the app as closed.
 
-Upstream scans for Android emulators on every start, which spawns the bundled adb.exe as a detached server that
-outlives the app. The Launcher counts any process running from the install folder as the app, so every relaunch
-asked to Stop App first.
+An earlier version of the app started the bundled adb.exe as a detached server that outlives it. The Launcher counts
+any process running from the install folder as the app, so every relaunch asked to Stop App first.
 """
 
 import atexit

@@ -1,105 +1,178 @@
-"""Keep the device list's Refresh from waiting on Android emulators that are not running.
+"""Drive only the game's own window and never contact an Android emulator or adb.
 
-Upstream's Refresh dials every installed emulator over adb to see whether it is up, and finds which ones run by
-reading every process's command line. A closed emulator is dialled anyway and the scan reads hundreds of processes,
-so each Refresh waited seconds. Only an emulator listening on its port is dialled, and the scan reads names first.
+Upstream falls back to the first listed device when the saved one is missing, so a start made before the game is
+open picks an installed Android emulator, saves it, and launches it. Only the game window is ever chosen, nothing is
+chosen while it is closed, and an emulator is never launched. Emulators and phones are not listed either: upstream
+lists them by asking each over adb for its id and a screenshot, and they are not this app's to touch.
 """
+
+import functools
 
 from ok import Logger
 
 logger = Logger.get_logger(__name__)
 
-# Installed emulators are reached on the loopback address. A phone on the network is not, and is always dialled.
-# Windows refuses a dial to a closed loopback port only after ~2.1s, measured per closed emulator.
-LOOPBACK = "127.0.0.1:"
-# Where an emulator's adb port listens.
-LISTEN_HOSTS = ("127.0.0.1", "0.0.0.0")
+# What a start waits on while the game is closed, instead of upstream's error about a missing device.
+NO_GAME_WINDOW = "Chaos Zero Nightmare is not open: start the game and the bot finds its window"
 
 _patched = False
 
 
-def listening_ports():
-    """Read which local TCP ports something is listening on (~0.5ms).
+def is_game_window(device):
+    """Tell whether a device record is the game's window.
 
-    Returns:
-        The set of port numbers, or None when the port table cannot be read.
-    """
-    import psutil
-
-    try:
-        return {connection.laddr.port for connection in psutil.net_connections(kind="tcp4")
-                if connection.status == psutil.CONN_LISTEN and connection.laddr.ip in LISTEN_HOSTS}
-    except Exception as e:
-        logger.warning(f"could not read the listening ports, so emulators are dialled as usual: {e}")
-        return None
-
-
-def dialling_only_listening(original, read_ports):
-    """Wrap `DeviceManager.adb_connect` so an emulator's address is dialled only while its port is listening.
-
-    Not dialling still checks adb's own device list, so an emulator adb already holds is found.
+    Upstream builds the one Windows record from the configured game executables; while no such window is open the
+    record stands in with window handle 0.
 
     Args:
-        original: The framework's `adb_connect`.
-        read_ports: Reads the listening ports, as `listening_ports` does.
+        device: A record from `DeviceManager.device_dict`, or None.
+
+    Returns:
+        True for the Windows record holding a real window.
+    """
+    return bool(device) and device.get("device") == "windows" and bool(device.get("real_hwnd"))
+
+
+def game_window(device_dict):
+    """Find the game window among the listed devices.
+
+    Args:
+        device_dict: `DeviceManager.device_dict`.
+
+    Returns:
+        The game window's record, or None while the game is closed.
+    """
+    return next((device for device in device_dict.values() if is_game_window(device)), None)
+
+
+def note_once(manager, message):
+    """Log why no device or another device was chosen, once until the reason changes.
+
+    Upstream asks for a device on every refresh, every two seconds while a start waits for the game.
+    """
+    if getattr(manager, "_device_note", None) != message:
+        manager._device_note = message
+        logger.info(message)
+
+
+def preferring_only_the_game_window(original):
+    """Wrap `DeviceManager.get_preferred_device` so it hands out the game window and nothing else.
+
+    Every start, capture, input and adb shell reads its target here, so a saved emulator or a closed game leaves the
+    bot with no target: upstream's start then waits for the window instead of driving another device.
+
+    Args:
+        original: The framework's `get_preferred_device`.
 
     Returns:
         The wrapped method.
     """
-    def adb_connect(self, addr, try_connect=True):
-        if try_connect and str(addr).startswith(LOOPBACK):
-            ports = read_ports()
-            port = str(addr)[len(LOOPBACK):]
-            if ports is not None and port.isdigit() and int(port) not in ports:
-                try_connect = False
-        return original(self, addr, try_connect)
+    @functools.wraps(original)
+    def get_preferred_device(self):
+        device = original(self)
+        return device if is_game_window(device) else None
 
-    return adb_connect
+    return get_preferred_device
 
 
-def emulator_exes(processes):
-    """Yield the executable of every running emulator, reading a path only for a process whose name is an emulator's.
+def choosing_only_the_game_window(original):
+    """Wrap `DeviceManager.set_preferred_device` so only the game window is ever saved as the device to drive.
 
-    Upstream reads every process's command line instead, ~0.5s a Refresh on psutil 6 against ~5ms for the names.
+    Upstream takes the first listed device when the saved one is missing, even the game's stand-in with no window.
+    Choosing anything else, by that fallback, a row in the device list or a saved emulator, takes the game window
+    instead, or chooses nothing while the game is closed.
 
     Args:
-        processes: Processes as `psutil.process_iter(["name"])` yields them.
+        original: The framework's `set_preferred_device`.
 
-    Yields:
-        The full path of each running emulator executable.
+    Returns:
+        The wrapped method.
     """
-    from ok.alas.emulator_windows import Emulator
+    @functools.wraps(original)
+    def set_preferred_device(self, imei=None, index=-1):
+        if index != -1:
+            imei = self.get_devices()[index]["imei"]
+        elif imei is None:
+            imei = self.config.get("preferred")
+        if is_game_window(self.device_dict.get(imei)):
+            self._device_note = None
+        else:
+            window = game_window(self.device_dict)
+            if window is None:
+                note_once(self, "no Chaos Zero Nightmare window is open, so no device is chosen "
+                                f"(not {imei or 'the first listed one'})")
+                return None
+            note_once(self, f"chose the Chaos Zero Nightmare window {window['imei']} instead of {imei}")
+            imei = window["imei"]
+        return original(self, imei)
 
-    for process in processes:
-        if not Emulator.is_emulator(process.info.get("name") or ""):
-            continue
-        try:
-            yield process.exe()
-        except Exception:
-            # Gone, or not ours to read - upstream skips those too.
-            continue
+    return set_preferred_device
 
 
-def running_emulators():
-    """Stand in for `EmulatorManager.iter_running_emulator`, which upstream's emulator discovery calls.
+def refusing_to_start_an_emulator(original):
+    """Wrap `DeviceManager.get_exe_path`, where a start finds what to launch, so it never returns an emulator.
 
-    Yields:
-        The full path of each running emulator executable.
+    Args:
+        original: The framework's `get_exe_path`.
+
+    Returns:
+        The wrapped method.
     """
-    import psutil
+    @functools.wraps(original)
+    def get_exe_path(self, device):
+        if device is not None and device.get("device") != "windows":
+            logger.warning(f"refused to start {device.get('nick') or device.get('imei')} ({device.get('full_path')}): "
+                           f"the bot never starts an emulator")
+            return None
+        return original(self, device)
 
-    yield from emulator_exes(psutil.process_iter(["name"]))
+    return get_exe_path
+
+
+def listing_no_adb_device(self, current=False):
+    """Stand in for `DeviceManager.refresh_emulators` and `refresh_phones`, listing nothing and contacting no adb device.
+
+    Upstream's versions start the adb server, dial every installed emulator and ask each running one and every phone
+    for its id and a screenshot, at app start, on Refresh and on every mode start.
+    """
+    return None
+
+
+def waiting_for_the_game_window(original):
+    """Wrap `StartController.check_device_error` so a start without the game window waits with a plain reason.
+
+    Upstream reads the device's name before checking there is one, so it waited on a TypeError instead.
+
+    Args:
+        original: The framework's `check_device_error`.
+
+    Returns:
+        The wrapped method.
+    """
+    @functools.wraps(original)
+    def check_device_error(self):
+        from ok import og
+
+        if og.device_manager.get_preferred_device() is None:
+            return NO_GAME_WINDOW
+        return original(self)
+
+    return check_device_error
 
 
 def apply():
-    """Have Refresh dial only listening emulators and find running ones by name."""
+    """Drive only the game window, list no emulator or phone, and never contact adb."""
     global _patched
     if _patched:
         return
-    from ok.alas.emulator_windows import EmulatorManager
+    from ok.core.start_controller import StartController
     from ok.device.DeviceManager import DeviceManager
 
-    DeviceManager.adb_connect = dialling_only_listening(DeviceManager.adb_connect, listening_ports)
-    EmulatorManager.iter_running_emulator = staticmethod(running_emulators)
+    DeviceManager.get_preferred_device = preferring_only_the_game_window(DeviceManager.get_preferred_device)
+    DeviceManager.set_preferred_device = choosing_only_the_game_window(DeviceManager.set_preferred_device)
+    DeviceManager.get_exe_path = refusing_to_start_an_emulator(DeviceManager.get_exe_path)
+    DeviceManager.refresh_emulators = listing_no_adb_device
+    DeviceManager.refresh_phones = listing_no_adb_device
+    StartController.check_device_error = waiting_for_the_game_window(StartController.check_device_error)
     _patched = True
-    logger.info("emulators are dialled only while listening, and found running by name")
+    logger.info("only the game window is driven, and no emulator or phone is listed or contacted over adb")

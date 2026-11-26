@@ -217,11 +217,3 @@ class TestUpstreamManifest(unittest.TestCase):
     def test_the_about_tab_still_lists_upstream_by_its_url(self):
         # shell.py swaps the Chaos Zero Nightmare card by this exact URL. A moved repo puts upstream's link back in silence.
         self.assertIn(f'"url": "{shell.UPSTREAM_REPO}"', inspect.getsource(import_ui("about.AboutTab", "AboutTab")))
-
-    def test_the_framework_still_offers_the_emulator_seams(self):
-        # `devices.py` replaces the running-emulator scan and classifies by name with `is_emulator`. A rename leaves the
-        # replacement set on nothing, so Refresh quietly goes back to reading every process's command line.
-        from ok.alas.emulator_windows import Emulator, EmulatorManager
-
-        self.assertTrue(hasattr(EmulatorManager, "iter_running_emulator"))
-        self.assertTrue(Emulator.is_emulator("HD-Player.exe"))

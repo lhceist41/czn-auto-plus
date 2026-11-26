@@ -139,6 +139,7 @@ version.
 4. **Story Auto and Fast Forward:** nothing to set. The bot presses Skip on story scenes and turns the dialogue bar's
    Auto and Fast Forward on by itself.
 5. **Start screen:** open the screen the mode starts from, pick the mode on the **Tasks** page and press **Run task**.
+   Open the game yourself first: the app does not start it, and waits up to 2 minutes for its window.
 
 | Mode | Start it on |
 | --- | --- |
