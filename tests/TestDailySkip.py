@@ -32,8 +32,6 @@ CORNER = (0.0, 0.0, 0.09, 0.095)
 UNKNOWN_STOP = "Stopped: Daily does not know this screen and pressed nothing for 30s. Go back to the Lobby, then press Start again."
 # A popup Daily has never seen, with nothing on it that rules out a press.
 NEW_POPUP = (("Welcome back, Captain", 0.500, 0.300), ("A new season of events has begun", 0.500, 0.450))
-# 073, the Chaos hub: a screen none of Daily's, its light arrow lit.
-CHAOS_HUB = (("Chaos", 0.112, 0.047), ("卡厄思显现", 0.245, 0.800), ("零式系统", 0.710, 0.801))
 # 1019, the Partner List over Details, its dark arrow lit, reading `Dismantle`.
 PARTNER_LIST = (
     ("Partner List ?", 0.145, 0.042), ("Level", 0.785, 0.043), ("Yvonne", 0.781, 0.115), ("Lv.1/10", 0.761, 0.218), ("Check Stats", 0.781, 0.296),
@@ -564,7 +562,7 @@ class TestHardStops(Skip):
     def test_no_chore_entered_stops_with_nothing_pressed(self):
         """A start on a screen none of Daily's, its arrow lit."""
         self.state()
-        self.unknown_for(CHAOS_HUB, corner("daily_back_chaos_hub"))
+        self.unknown_for(NEW_POPUP, corner("daily_back_light"))
         self.assertHardStop("mail")
 
     def test_between_two_chores_nothing_is_skipped(self):

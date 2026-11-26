@@ -624,6 +624,7 @@ POINTS = {
     daily.DOCUMENT_BACK: (0.041, 0.046),
     daily.OFFICE_BACK: (0.041, 0.046),
     daily.ARK_BACK: (0.041, 0.046),
+    daily.CHAOS_FORMATION_BACK: (0.041, 0.046),
 }
 # What Daily must never press, by where it sits. Power is the icon's centre in 265 (rows 972-1022 of 1080) and the
 # `End` key label under it in 273. Skip Tutorial is a box over three targets, not a point: `TestTutorial` covers it.
@@ -713,6 +714,7 @@ OWN = (
     daily.handle_daily_sim_result,
     daily.handle_daily_sim_fight,
     daily.handle_daily_sim_formation,
+    daily.handle_daily_chaos_formation,
     daily.handle_daily_sim_list,
     daily.handle_daily_sim_hub,
     daily.handle_daily_sim_in_entry,

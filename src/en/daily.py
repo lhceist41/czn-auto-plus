@@ -66,6 +66,7 @@ from src.en.game_data import COMBATANTS
 from src.en.spend_guard import (ACCOUNT, DELETION, MONEY, PURCHASE, RESCUE_HEADER, RESCUE_PHRASES, RETREAT, COMPACT_SKIP_DIALOG, cleaned,
                                 folded, handle_rescue_screen, marker_in, shown)
 from src.en.story import AFTER_TAP, SKIP_IMAGE, SKIP_MATCH, find_icon, grey, tap
+from src.en.story_relay import SAVE_LIMIT, SAVE_LIMIT_REGION
 from src.en.stuck_stop import HELD
 
 logger = Logger.get_logger(__name__)
@@ -190,6 +191,7 @@ RECORD_CLOSE = "the Exploration Record's X"
 DETAIL_BACK = "The Blue Pot's back arrow"
 MAP_BACK = "the Chaos Manifestation map's back arrow"
 CHAOS_BACK = "the Chaos hub's back arrow"
+CHAOS_FORMATION_BACK = "the Chaos Manifestation formation's back arrow"
 ARK_ENTRY = "the Lobby's Ark City"
 OFFICE_ENTRY = "Ark City's Policy Office"
 POLICY_CARD = "the Policy Office's policy card"
@@ -324,6 +326,7 @@ TARGETS = {
     DETAIL_BACK: BACK,
     MAP_BACK: BACK,
     CHAOS_BACK: BACK,
+    CHAOS_FORMATION_BACK: BACK,
     ARK_ENTRY: None,
     # The overview reads the Policy Office and the Starshine Diner as one box, so the office is pressed where it opened on
     # the live client, on the building above the label's left half.
@@ -379,7 +382,8 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               DIFF_LEFT: 3, LOCKED_CLOSE: 2, EFF_MINUS: 10, EFF_PLUS: 10, SIM_ENTER: 2, HIGHER_ENTER: 1, PREP_TICK: 1, PREP_ENTER: 2, AUTO: 2,
               RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3, CHAOS_ENTRY: 3, CHAOS_CARD: 3, PLANET: 3,
               REWARD_INFO: 2, RECORD_CLAIM: 2, RECORD_CLOSE: 3, DETAIL_BACK: 3, MAP_BACK: 3, CHAOS_BACK: 3, ARK_ENTRY: 3, OFFICE_ENTRY: 3,
-              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3}
+              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3,
+              CHAOS_FORMATION_BACK: 3}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
 LEVEL_CYCLES = 3
@@ -576,6 +580,8 @@ CAPTAIN_CLAIMS = ("Claim Reward", (0.25, 0.89, 0.99, 0.94))
 # Info at (0.334, 0.900) and the Enter that starts a run at (0.935, 0.899), which nothing here presses.
 DETAIL_PLANET_REGION = (0.65, 0.18, 0.87, 0.25)
 REWARD_INFO_CAPTION = ("Reward Info", (0.25, 0.87, 0.42, 0.93))
+# That Enter is drawn over by the first visit's tutorial dialogue, so the way out of Chaos needs it read.
+DETAIL_ENTER = ("进入", (0.88, 0.86, 0.99, 0.94))
 # The Exploration Record panel over it, and its first card's claim icon: purple on a ready card (0.301 of the patch on the
 # live capture), grey on a claimed or locked one (0.000).
 RECORD_TITLE = ("Exploration Record", (0.25, 0.12, 0.45, 0.19))
@@ -682,6 +688,10 @@ POPUP_CLOSE_MATCH = 0.8
 DIALOG_WORDS = ("确认", "confirm", "取消", "cancel", "进入", "enter")
 # The dialog buttons that rule out closing an unlock banner by its caption.
 UNLOCK_REFUSED = ("确认", "confirm", "取消", "cancel")
+# The dialog buttons that rule out the way out of Chaos, also read with a key hint or a neighbour attached, and `OK` read
+# alone. Not `进入`: The Blue Pot's detail and its formation carry their own.
+LEAVE_REFUSED = ("确认", "取消", "确定")
+LEAVE_REFUSED_WORDS = re.compile(r"\b(?:cancel|confirm)\b", re.IGNORECASE)
 # During the Simulation step a result's own buttons rule it out as well, folded: the caption lies inside `Next Difficulty`.
 UNLOCK_SIM_REFUSED = ("retry", "nextdifficulty")
 REPLENISH = "replenish"
@@ -4517,17 +4527,51 @@ def handle_daily_exploration_record(task):
     return press_settled(task, RECORD_CLOSE)
 
 
+def leaving_chaos(task):
+    """Say whether Daily was started on a Chaos screen and is on its way out: no Lobby read and no chore entered yet."""
+    state = run_state(task)
+    return state["lobby_seen"] is None and state["entered"] is None
+
+
+def dialog_button(text):
+    """Say whether a box reads a dialog's button, alone or with something attached such as a key hint or a merged neighbour."""
+    word = cleaned(text)
+    return word == "ok" or any(button in word for button in LEAVE_REFUSED) or LEAVE_REFUSED_WORDS.search(text) is not None
+
+
+def leave_chaos(task, target):
+    """Press a Chaos screen's back arrow on the way to the Lobby, unless a dialog or a word no press may touch reads, or the arrow is not lit.
+
+    Declining notes nothing, so a screen that keeps declining meets the unknown-screen stop.
+
+    Args:
+        task: The Daily task.
+        target: The screen's back arrow, a key of `TARGETS`.
+
+    Returns:
+        True when the frame is claimed, False when declined.
+    """
+    for box in getattr(task, "all_texts", None) or []:
+        if not lobby_rescue(task, box) and (refused(box.name) or dialog_button(box.name)):
+            return False
+    if not back_arrow_lit(task):
+        return False
+    recognised(task)
+    return press_settled(task, target)
+
+
 def handle_daily_blue_pot(task):
-    """Open the Exploration Record on The Blue Pot's Reward Info, or leave the detail by its back arrow once the chore is done.
+    """Open the Exploration Record on The Blue Pot's Reward Info, or leave the detail by its back arrow once the chore is done or on the way out of Chaos.
 
     The detail's Enter starts a Chaos run and is never pressed. Reward Info is pressed twice at most; still on the detail
     after that, the chore ends.
     """
     if (box_in(task, chaos_entry.MAP_TITLE_REGION, lambda text: text == chaos_entry.MANIFESTATION) is None
             or text_in_region(task, *chaos_entry.MAP_INTRODUCTION) is not None
-            or box_in(task, DETAIL_PLANET_REGION, lambda text: cleaned(text) == chaos_entry.BLUE_POT) is None
-            or not chore_in_play(task, EXPLORATION)):
+            or box_in(task, DETAIL_PLANET_REGION, lambda text: cleaned(text) == chaos_entry.BLUE_POT) is None):
         return False
+    if not chore_in_play(task, EXPLORATION):
+        return leaving_chaos(task) and showing(task, DETAIL_ENTER) is not None and leave_chaos(task, DETAIL_BACK)
     if not chore_active(task, EXPLORATION):
         chore_arrive(task, EXPLORATION, "detail", (PLANET,))
         return press_settled(task, DETAIL_BACK)
@@ -4542,14 +4586,16 @@ def handle_daily_blue_pot(task):
 
 
 def handle_daily_chaos_map(task):
-    """Open The Blue Pot from the Chaos Manifestation map, or leave the map by its back arrow once the chore is done.
+    """Open The Blue Pot from the Chaos Manifestation map, or leave the map by its back arrow once the chore is done or on the way out of Chaos.
 
     A map that has not shown The Blue Pot for `PLANET_WAIT` seconds ends the chore. No other planet, Content Introduction
     or the Loot card counter is ever pressed.
     """
     if (box_in(task, chaos_entry.MAP_TITLE_REGION, lambda text: text == chaos_entry.MANIFESTATION) is None
-            or text_in_region(task, *chaos_entry.MAP_INTRODUCTION) is None or not chore_in_play(task, EXPLORATION)):
+            or text_in_region(task, *chaos_entry.MAP_INTRODUCTION) is None):
         return False
+    if not chore_in_play(task, EXPLORATION):
+        return leaving_chaos(task) and leave_chaos(task, MAP_BACK)
     chore_arrive(task, EXPLORATION, "map", (CHAOS_CARD,))
     exploration = run_state(task)["exploration"]
     if not chore_active(task, EXPLORATION):
@@ -4568,16 +4614,37 @@ def handle_daily_chaos_map(task):
 
 
 def handle_daily_chaos_hub(task):
-    """Open Chaos Manifestation from the Chaos hub, or leave the hub by its back arrow once the chore is done. The Zero System card is never pressed."""
-    if box_in(task, chaos_entry.HUB_TITLE_REGION, chaos_entry.reads_chaos) is None or not chore_in_play(task, EXPLORATION):
+    """Open Chaos Manifestation from the Chaos hub, or leave the hub by its back arrow once the chore is done or on the way out of Chaos.
+
+    The Zero System card is never pressed.
+    """
+    if box_in(task, chaos_entry.HUB_TITLE_REGION, chaos_entry.reads_chaos) is None:
         return False
     card = box_in(task, chaos_entry.HUB_CARD_REGION, lambda text: text == chaos_entry.MANIFESTATION)
     if card is None:
         return False
+    if not chore_in_play(task, EXPLORATION):
+        return leaving_chaos(task) and leave_chaos(task, CHAOS_BACK)
     chore_arrive(task, EXPLORATION, "hub", (CHAOS_ENTRY,))
     if not chore_active(task, EXPLORATION):
         return press_settled(task, CHAOS_BACK)
     return press_settled(task, CHAOS_CARD, card)
+
+
+def chaos_manifestation_formation(task):
+    """Say whether the formation showing is the one Chaos stops on: its header, Chaos Manifestation itself and the save limit line.
+
+    Not The Blue Pot alone, which a Story stage's formation also names just below where this one does.
+    """
+    return (formation_header(task) and box_in(task, CHAOS_FORMATION_REGION, equals(chaos_entry.MANIFESTATION)) is not None
+            and text_in_region(task, SAVE_LIMIT, SAVE_LIMIT_REGION) is not None)
+
+
+def handle_daily_chaos_formation(task):
+    """Leave Chaos Manifestation's formation by its back arrow on the way out of Chaos. Its Enter, which starts a run, is never pressed."""
+    if not leaving_chaos(task) or not chaos_manifestation_formation(task):
+        return False
+    return leave_chaos(task, CHAOS_FORMATION_BACK)
 
 
 def open_exploration(task):
@@ -5003,6 +5070,10 @@ def handle_daily_lobby(task):
         return False
     recognised(task)
     state = run_state(task)
+    if state["lobby_seen"] is None:
+        # The way out of Chaos shares its back arrows with the Exploration chore's way home, which gets them all afresh.
+        for target in (CHAOS_FORMATION_BACK, DETAIL_BACK, MAP_BACK, CHAOS_BACK):
+            state["taps"].pop(target, None)
     state["lobby_seen"] = time.monotonic()
     state["leaving"] = None
     step = pending_step(task)
@@ -5342,6 +5413,7 @@ PAGE_HANDLERS = [
     handle_daily_sim_result,
     handle_daily_sim_fight,
     handle_daily_sim_formation,
+    handle_daily_chaos_formation,
     handle_daily_sim_list,
     handle_daily_sim_hub,
     handle_daily_sim_in_entry,
