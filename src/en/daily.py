@@ -12,7 +12,9 @@ button reads ready, by its caption or its orange or blue face, never a `Move` th
 a row that open nothing stop Daily. The Activity window's two unlabelled middle tabs are never pressed. While the
 Lobby shows the Nightmare Carnival's banner, one press on a pending attendance day claims every pending day; without
 the banner the chore is skipped. The Event list visit opens The Path of a Captain first and claims each reached tier.
-The finish line counts what left the screen where that reads reliably, and the presses where it does not.
+The finish line counts what left the screen where that reads reliably, and the presses where it does not. Once the
+Simulation step has made an entry or the invest step a spend, the Activity window is opened once more at the end, for
+what those earned.
 
 The park spends only its own profit, a free counter that refills while the player is away. Its rows are read by
 `dream_park`, and one is pressed only when its price reads as a plain park number. When the ride it wants is further
@@ -20,13 +22,14 @@ down, the list is dragged a short way, a few times a visit at most. Once a visit
 upgraded while one level pays for itself by the next visit, then Another Happy Day while Happiness lags, and no other
 skill is ever pressed.
 
-With a goal list set, the last chore invests in the listed Combatants, one at a time in the list's order, from materials
+With a goal list set, one of the last chores invests in the listed Combatants, one at a time in the list's order, from materials
 the account already holds: a Promotion, Level Up to the cap, the assigned Partner's Promotion and Level Up, Potential node
 01 on each and node 02 on the first. `invest` reads every panel, and a spend is pressed only when its button reads the go
 word on the same pass as a met counter and a Units cost that leaves the Units to keep. What each one is still short of, and
 how far each was read, is written to `invest.GOALS_FILE` as the step goes. Nothing is merged, replenished, bought or dismantled.
 
-With `Spend Aether in Simulation` on, a step before investing spends the Aether that refills by itself in Combat Training on
+With `Spend Aether in Simulation` on, a step before investing, or after it when no fresh goal file has read every goal
+unit, spends the Aether that refills by itself in Combat Training on
 what that file says the goal units are short of, as `farm_plan` plans it, down to `Aether to Keep`. Aether Cells, orbs and
 Crystals are spent only through Recharge Aether's `确认`, which nothing presses: any line of that dialog gets its X and a
 stop. `Enter` is pressed only on the planned stage, Difficulty and cost read on one pass with a lit face, a result's
@@ -583,7 +586,8 @@ FADED_SCENE_MATCH = 0.8
 WAKE_WAIT = 3
 # How long Claim All gets to open Items Obtained before it is pressed again, or taken as having had nothing to claim.
 CLAIM_WAIT = 5
-# The run's chores before the park, then the park visit, then the invest step, each get their own time.
+# The run's chores before the park, then the park visit, then the invest step, each get their own time. The late Activity
+# claims get the chores' time again on their own clock, since they start long after the run did.
 RUN_SECONDS = 600
 PARK_SECONDS = 600
 INVEST_SECONDS = 600
@@ -744,18 +748,23 @@ PENDING, DONE, SKIPPED = "pending", "done", "skipped"
 Step = namedtuple("Step", "name lobby_entry menu_entry")
 # One entry per chore, in the order they run. Each starts from the Lobby with its entry tap and ends back on the Lobby.
 # The Carnival opens from the Lobby's banner, not the menu, so it comes after the menu's chores.
-# The invest step comes last, so a stop on one of its screens costs none of the chores before it.
+# The invest step comes after the claims and the park, so a stop on one of its screens costs none of them.
 # The Simulation step comes before it: its Aether refills whatever happens, and what it farms today is invested today.
+# Without a fresh goal file that has read every goal unit, it waits for the invest step instead (`sim_waits_for_invest`),
+# so it farms what the goal units are short of. The late claims take what those two earned, whichever ran last.
 STEPS = (Step("mail", MENU, ENVELOPE), Step("activity", MENU, ACTIVITY), Step("achievement", MENU, ACHIEVEMENT_ENTRY),
-         Step("carnival", CARNIVAL_BANNER, None), Step("dream_park", MENU, EVENT), Step("sim", SIM_ENTRY, None), Step("invest", INVEST_ENTRY, None))
+         Step("carnival", CARNIVAL_BANNER, None), Step("dream_park", MENU, EVENT), Step("sim", SIM_ENTRY, None), Step("invest", INVEST_ENTRY, None),
+         Step("late_claims", MENU, ACTIVITY))
 # The claims whose count is read off the screen after Items Obtained closes, as what left it, rather than one per press.
 RECOUNTED = ("milestone", "log", "carnival", "captain")
 PARK = "dream_park"
 INVEST = "invest"
 SIM = "sim"
+LATE = "late_claims"
 # Each chore in the player's words, for a skip.
 CHORE_WORDS = {"mail": "the mail", "activity": "the Activity rewards", "achievement": "the achievements",
-               "carnival": "the Carnival attendance", PARK: "the Dream Park visit", SIM: "the Simulation step", INVEST: "the invest step"}
+               "carnival": "the Carnival attendance", PARK: "the Dream Park visit", SIM: "the Simulation step", INVEST: "the invest step",
+               LATE: "the late Activity rewards"}
 # The menu captions pressed by the box OCR read, for the chores whose menu entry is a text button.
 MENU_ENTRIES = {ACTIVITY: MENU_ACTIVITY, ACHIEVEMENT_ENTRY: MENU_ACHIEVEMENT}
 # Where the park visit stands: reading the Manage panel, upgrading in Facilities, or on its way out to the achievements.
@@ -815,7 +824,7 @@ def run_state(task):
         and Achievement claims' own state, and the invest step's. Then the chore whose own entry was pressed and that is
         not done yet, each skip as `(step name, frame path or None)`, the way back to the Lobby after a skip, or None, the
         line of the unlock banner whose caption was last pressed, when a frame last passed the bot unheld, the
-        Simulation step's own state, and when the title screen's caption was last tapped.
+        Simulation step's own state, when the title screen's caption was last tapped, and when the late claims started.
     """
     state = vars(task).get(RUN)
     if state is None:
@@ -823,7 +832,7 @@ def run_state(task):
                  "lobby_seen": None, "unknown_since": None, "mail_seen": None, "claim_pressed": None, "woken": None, "mail": None,
                  "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
                  "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None, "unheld": None,
-                 "sim": new_sim(), "title_tapped": None}
+                 "sim": new_sim(), "title_tapped": None, "late": {"started": None}}
         setattr(task, RUN, state)
     return state
 
@@ -865,12 +874,13 @@ def new_sim():
         missing from the list, the plan, the entry under way, the after-fight check awaited, the counters the pass before
         read, the screen showing and since when, when guarded targets and any Simulation target were last pressed, when a
         formation started offering no press, whether the list was dragged this visit, why the step ended, whether the
-        Lobby read since, why no more entries go today, the Aether last checked, and the notes for the finish line.
+        Lobby read since, why no more entries go today, the Aether last checked, the notes for the finish line, and
+        whether the step waits for the invest step, None until the Lobby decides it.
     """
     return {"started": None, "start": None, "cap": None, "opened": None, "units": None, "keys": None, "record": None,
             "today": {"entries": [], "locked": set(), "missing": set(), "notes": set()}, "plan": None, "entry": None, "check": None,
             "last_counters": None, "screen": None, "since": None, "pressed": {}, "pressed_at": None, "idle_since": None, "dragged": False,
-            "ended": None, "home": False, "no_more": None, "aether_now": None, "notes": []}
+            "ended": None, "home": False, "no_more": None, "aether_now": None, "notes": [], "after_invest": None}
 
 
 def new_claims():
@@ -894,16 +904,16 @@ def new_invest():
         visit under way, the units holding the shared materials back, the goal file's lines by unit and action, the spends
         made, the notes for the finish line, spends in a row that changed nothing, the screen showing and since when, the
         screen the last corner or node press was made on, the spend awaiting its effect, when and on what screen each
-        target was last pressed, whether every goal unit has been visited, why the goal file could not be written, and how
-        far each goal unit whose visit ended was read.
+        target was last pressed, whether every goal unit has been visited, why the goal file could not be written, how
+        far each goal unit whose visit ended was read, and whether the Lobby read since a skip.
     """
     return {"started": None, "goals": None, "floor": None, "index": 0, "visit": None, "held": set(), "lines": {}, "spends": [],
             "notes": [], "misses": 0, "screen": None, "since": None, "guard": None, "spend": None, "pressed": {}, "ended": False,
-            "unwritten": None, "read": {}}
+            "unwritten": None, "read": {}, "home": False}
 
 
 def pending_step(task):
-    """Find the first chore not yet done.
+    """Find the first chore not yet done, passing over a Simulation step that waits for the invest step while that is pending.
 
     Args:
         task: The Daily task.
@@ -911,8 +921,10 @@ def pending_step(task):
     Returns:
         The step, or None when every chore is done.
     """
-    steps = run_state(task)["steps"]
-    return next((step for step in STEPS if steps[step.name] == PENDING), None)
+    state = run_state(task)
+    steps = state["steps"]
+    waiting = state["sim"]["after_invest"] and steps[INVEST] == PENDING
+    return next((step for step in STEPS if steps[step.name] == PENDING and not (waiting and step.name == SIM)), None)
 
 
 def finish_step(task, name):
@@ -1213,21 +1225,21 @@ def handle_daily_held_time(task):
         return False
     held = now - last
     state["started"] += held
-    for clock in (state["park"], state["invest"], state["sim"]):
+    for clock in (state["park"], state["invest"], state["sim"], state["late"]):
         if clock["started"] is not None:
             clock["started"] += held
     return False
 
 
 def handle_daily_overtime(task):
-    """Stop a run that has gone on far longer than its chores take, the park visit, the Simulation step and the invest step each timed on their own while under way."""
+    """Stop a run that has gone on far longer than its chores take, the park visit, the Simulation step, the invest step and the late claims each timed on their own while under way."""
     state = run_state(task)
     now = time.monotonic()
     step = pending_step(task)
     if step is None:
         return False
     clocks = {PARK: (state["park"], PARK_SECONDS, "the Dream Park visit"), SIM: (state["sim"], SIM_SECONDS, "the Simulation step"),
-              INVEST: (state["invest"], INVEST_SECONDS, "the invest step")}
+              INVEST: (state["invest"], INVEST_SECONDS, "the invest step"), LATE: (state["late"], RUN_SECONDS, "the late Activity claims")}
     if step.name in clocks:
         clock, seconds, what = clocks[step.name]
         if clock["started"] is None:
@@ -1354,9 +1366,9 @@ def handle_daily_mail(task):
 
 
 def claim_step_active(task, name):
-    """Say whether the named claim chore, `activity` or `achievement`, is the one under way."""
+    """Say whether the named claim chore, `activity` or `achievement`, is the one under way; the late claims count as `activity`."""
     step = pending_step(task)
-    return step is not None and step.name == name
+    return step is not None and (step.name == name or name == "activity" and step.name == LATE)
 
 
 def claims_state(task):
@@ -1654,7 +1666,8 @@ def handle_daily_activity(task):
     """Claim what is ready on the Activity window's Growth Guide, daily schedule, weekly schedule and Achievement Log, then close it.
 
     The tabs are worked through in that order, each given time to draw before what it lacks counts, and a tab with
-    nothing ready hands over to the next. Off the Activity step the window is only closed.
+    nothing ready hands over to the next. The late claims work through them the same way. Off those two steps the window
+    is only closed.
     """
     tab = activity_tab(task)
     if tab is None:
@@ -1681,7 +1694,7 @@ def handle_daily_activity(task):
             target, kind, box = claim
             return press_claim(task, target, kind, box, max(COUNTERS[kind](task), 1) if kind in RECOUNTED else None)
         claims["phase"] += 1
-    finish_step(task, "activity")
+    finish_step(task, pending_step(task).name)
     return press_settled(task, ACTIVITY_CLOSE)
 
 
@@ -2504,8 +2517,11 @@ def invest_active(task):
 
 
 def invest_skipped(task):
-    """Say whether the invest step was skipped, the one time its screens are only left. It is the last chore, so no other is under way."""
-    return run_state(task)["steps"][INVEST] == SKIPPED
+    """Say whether invest screens are only to be left: the step was skipped and the Lobby has not read since.
+
+    Once home, a Simulation step that waited for it, or the late claims, are under way, and no screen is the invest step's.
+    """
+    return run_state(task)["steps"][INVEST] == SKIPPED and not invest_state(task)["home"]
 
 
 def leave_skipped_invest(task, kind, target, box=None):
@@ -2854,6 +2870,9 @@ def unit_read(inv, unit):
 def invest_summary(inv):
     """Say in a few words what the invest step did, for the finish line: each unit's spends and first shortfall, then the rest.
 
+    A shortfall whose button waits on something farming cannot bring, such as a Promotion Mission, reads as waiting on
+    it, whatever its counter, and needs no farming stage.
+
     Args:
         inv: The invest step's state.
 
@@ -2867,12 +2886,14 @@ def invest_summary(inv):
         spent = Counter(action for who, action in inv["spends"] if who == unit)
         short = next((line for (who, _), line in inv["lines"].items() if who == unit), None)
         words = ", ".join(f"{action} x{count}" if count > 1 else action for action, count in spent.items()) or "nothing spent"
-        if short is not None:
+        if short is not None and gated(short):
+            words += f", {short['action']} waits on {short['caption']}"
+        elif short is not None:
             counted = f"{short['have']}/{short['need']}" if short["have"] is not None else "counter unread"
             words += f", short: {short['action']} {counted} ({short['caption']})"
         parts.append(f"{unit}: {words}")
     summary = "Invest: " + "; ".join(parts)
-    stageless = [f"{line['unit']} {line['action']} ({line['caption']})" for line in inv["lines"].values() if not line["stage"]]
+    stageless = [f"{line['unit']} {line['action']} ({line['caption']})" for line in inv["lines"].values() if not line["stage"] and not gated(line)]
     if stageless:
         summary += f"; no farming stage for {', '.join(stageless)}"
     if inv["notes"]:
@@ -2880,6 +2901,11 @@ def invest_summary(inv):
     if inv["unwritten"]:
         summary += f" (the goal file was not written: {inv['unwritten']})"
     return summary
+
+
+def gated(line):
+    """Say whether a goal line's button waits on something farming cannot bring."""
+    return invest.is_gate(folded(line["caption"]))
 
 
 def tab_press(task, word, region, target):
@@ -4257,6 +4283,10 @@ def handle_daily_lobby_menu(task):
     if invest.header(task) is not None:
         return handle_daily_unknown_screen(task)
     step = pending_step(task)
+    # The late claims are decided on the Lobby, and a menu opened before that read, as a faded Lobby's, decides them here.
+    if step is not None and step.name == LATE and not late_claims_due(task):
+        finish_step(task, LATE)
+        step = pending_step(task)
     entry = step.menu_entry if step is not None and step.menu_entry is not None else MENU_CLOSE
     caption = MENU_ENTRIES.get(entry)
     box = showing(task, caption) if caption is not None else None
@@ -4266,6 +4296,57 @@ def handle_daily_lobby_menu(task):
     if entry != MENU_CLOSE:
         run_state(task)["entered"] = step.name
     return press(task, entry, box)
+
+
+def late_claims_due(task):
+    """Say whether this run's Simulation step made an entry or its invest step a spend, the progress the late claims are for."""
+    state = run_state(task)
+    return bool(state["sim"]["today"]["entries"]) or bool(state["invest"]["spends"])
+
+
+def sim_waits_for_invest(task):
+    """Decide once a run, on the Lobby read that would open the Simulation, whether the step waits for the invest step.
+
+    It waits when it is to spend Aether for a goal list the invest step has yet to visit this run, and no fresh goal file
+    has read every goal unit: farming first would go to the fallback stage, or miss a unit just added to the list. The
+    decision holds for the rest of the run. Waiting, the step's clock starts afresh once it is under way.
+
+    Returns:
+        True when the step waits.
+    """
+    sim = sim_state(task)
+    if sim["after_invest"] is None:
+        reason = None
+        if sim_on(task) and sim["ended"] is None and run_state(task)["steps"][INVEST] == PENDING and invest_goals(task):
+            unread = farm_plan.unread_units(invest.GOALS_FILE, datetime.now(), invest_goals(task))
+            if unread is None:
+                reason = "no fresh goal file"
+            elif unread:
+                reason = f"the goal file has not read {', '.join(unread)}"
+        sim["after_invest"] = reason is not None
+        if reason is not None:
+            sim["started"] = None
+            task.log_info(f"Simulation waits for the invest step: {reason}")
+    return sim["after_invest"]
+
+
+def open_sim(task):
+    """Press the Lobby's Simulation for its step, or end the step when it has nothing to do.
+
+    Returns:
+        What the press returned, or None once the step is done.
+    """
+    state = run_state(task)
+    sim = state["sim"]
+    if sim_on(task) and sim["ended"] is None:
+        box = box_in(task, LOBBY_SIMULATION[1], lambda text: LOBBY_SIMULATION[0] in text)
+        if box is not None:
+            state["entered"] = SIM
+            return press_sim_once(task, SIM_ENTRY, box)
+        end_sim(task, "skipped, the Lobby's Simulation did not read")
+    # With the setting off the step leaves no trace.
+    finish_step(task, SIM)
+    return None
 
 
 def handle_daily_lobby(task):
@@ -4293,15 +4374,14 @@ def handle_daily_lobby(task):
     state["taps"][HUB_BACK] = 0
     if sim["ended"] is not None or steps_skipped(task, SIM):
         sim["home"] = True
+    if steps_skipped(task, INVEST):
+        state["invest"]["home"] = True
+    if step is not None and step.name == SIM and sim_waits_for_invest(task):
+        step = pending_step(task)
     if step is not None and step.name == SIM:
-        if sim_on(task) and sim["ended"] is None:
-            box = box_in(task, LOBBY_SIMULATION[1], lambda text: LOBBY_SIMULATION[0] in text)
-            if box is not None:
-                state["entered"] = step.name
-                return press_sim_once(task, SIM_ENTRY, box)
-            end_sim(task, "skipped, the Lobby's Simulation did not read")
-        # With the setting off the step leaves no trace.
-        finish_step(task, SIM)
+        pressed = open_sim(task)
+        if pressed is not None:
+            return pressed
         step = pending_step(task)
     if step is not None and step.name == INVEST:
         if invest_active(task) and not state["invest"]["ended"]:
@@ -4310,6 +4390,24 @@ def handle_daily_lobby(task):
         # Without a goal list the step leaves no trace, not even the goal file.
         finish_step(task, INVEST)
         step = pending_step(task)
+    # A Simulation step that waited for the invest step runs now.
+    if step is not None and step.name == SIM:
+        pressed = open_sim(task)
+        if pressed is not None:
+            return pressed
+        step = pending_step(task)
+    if step is not None and step.name == LATE:
+        if late_claims_due(task):
+            # Activity's tabs are worked through from the first again, and the tab showing must draw before it counts.
+            claims = state["claims"]
+            claims["phase"], claims["screen"], claims["misses"] = 0, None, 0
+            # Each pass gets the allowance one pass had: a Claim All retried in the first would otherwise stop the second.
+            for target in (GUIDE_CLAIM, STAGE_CLAIM, SCHEDULE_CLAIM, GOAL_CLAIM, MILESTONE_CLAIM, LOG_CLAIM, ACTIVITY_CLOSE):
+                state["taps"][target] = 0
+        else:
+            # Nothing ran since the Activity step that could have earned a claim, so the step leaves no trace.
+            finish_step(task, LATE)
+            step = pending_step(task)
     if step is not None:
         return press(task, step.lobby_entry)
     settle_recount(task)
@@ -4625,8 +4723,8 @@ class DailyMode(TriggerTask):
         self.config_description[FLOOR_SETTING] = "Never spend Units below this many."
         self.default_config[SIM_SETTING] = False
         self.config_description[SIM_SETTING] = (
-            "Before investing, spends the Aether that refills by itself in Combat Training on the materials the Goal Combatants are "
-            "short of. Never uses Aether Cells, items or Crystals.")
+            "Spends the Aether that refills by itself in Combat Training on the materials the Goal Combatants are short of, "
+            "before investing, or right after it when it does not know them yet. Never uses Aether Cells, items or Crystals.")
         self.default_config[KEEP_SETTING] = 0
         self.config_type[KEEP_SETTING] = {"min": 0}
         self.config_description[KEEP_SETTING] = "Never spend Aether below this many."

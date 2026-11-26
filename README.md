@@ -24,7 +24,7 @@
 
 - **Daily:** claims attendance, all mail, the ready Activity rewards and achievements, the Nightmare Carnival's attendance and The
   Path of a Captain's tiers, runs Nightmare Dream Park with the park's own profit while the event is on, and promotes and
-  levels the Combatants you name from materials you already own. With Spend Aether in Simulation on, it first spends
+  levels the Combatants you name from materials you already own. With Spend Aether in Simulation on, it also spends
   spare Aether in Simulation on what those Combatants are short of, or on Combatant Level Up Materials when you name
   none.
 - **Chaos Manifestation:** walks from the Lobby to The Blue Pot and plays whole runs: routes, events, cards, shops,
@@ -191,7 +191,7 @@ banner is still fading in, Daily waits with nothing pressed. A banner with Proce
 once with nothing pressed, since starting a tutorial or a story move stays your choice: press it, finish what it opens,
 then press Start again.
 
-With **Goal Combatants** set, Daily ends by investing in them, one at a time in the list's order, from materials and Units
+With **Goal Combatants** set, Daily then invests in them, one at a time in the list's order, from materials and Units
 you already hold: each one's Promotion, Level Up to the cap, its Partner's Promotion and Level Up, and Potential node 01,
 plus node 02 for the first in the list. It presses a spend only when the game's own button reads Promotions, Level Up or
 Activate, the counter shows enough and the Units left stay at or above **Units to Keep** (300,000 by default). It never
@@ -215,7 +215,9 @@ With **Spend Aether in Simulation** on (off by default), Daily spends Aether in 
 after Dream Park and before investing. It farms the Promotion and Potential materials `data/farm_goals.json` says the
 Goal Combatants are short of: the first in the list first, and for each one its Promotion before its Partner's
 Promotion and its Potential nodes. That file is the one an earlier Daily's invest step wrote, and it counts only when
-it is less than 3 days old. With nothing in it to farm, or no such file, Daily farms the Potential Materials stage of
+it is less than 3 days old. When there is no such file, or it marks a Goal Combatant `unvisited` or leaves one out, as
+after you add one to the list, Daily invests first and spends the Aether right after, on what the invest step just
+wrote down. With nothing in it to farm, or no such file, Daily farms the Potential Materials stage of
 the first Goal Combatant's attribute, or Combatant Level Up Materials when Goal Combatants is empty. Each stage is
 entered at Difficulty 3, or at Difficulty 2 where 3 is locked or was lost in the last 7 days; a loss at Difficulty 2
 ends the step. One run costs 20 Aether and Combat Efficiency multiplies it, up to x6: Daily sets it to what the
@@ -234,6 +236,10 @@ next Daily (an entry Daily stopped during counts as a loss), and a material whos
 on two days is left alone for 7 days. Neither file needs editing. The finish message says how much Aether went into how
 many entries, on which stage, Difficulty and Combat Efficiency, the Aether count before and after, why the step ended,
 and any material left alone.
+
+When the Simulation step made an entry or the invest step a spend, Daily ends by opening the Activity window once more
+and claiming what those earned on its tabs, the same way as before. The finish message adds those claims to the
+Activity counts.
 
 ### Chaos Manifestation
 

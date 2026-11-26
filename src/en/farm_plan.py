@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 
 from src.en.game_battle import COMBATANT_ATTRIBUTE
 from src.en.game_quality import COMBATANT_CLASS
-from src.en.invest import NODE_01, NODE_02, PARTNER_CLASS, PARTNER_PROMOTION, PROMOTION
+from src.en.invest import NODE_01, NODE_02, PARTIAL, PARTNER_CLASS, PARTNER_PROMOTION, PROMOTION, VISITED
 from src.en.spend_guard import folded
 
 RECORD_FILE = os.path.join("data", "sim_record.json")
@@ -151,6 +151,30 @@ def load_goals(path, now):
     Returns:
         The list of lines, or None.
     """
+    data = read_goal_file(path, now)
+    return data["lines"] if data is not None else None
+
+
+def unread_units(path, now, units):
+    """Name the goal units a fresh goal file has not read, neither whole nor in part.
+
+    Args:
+        path: The goal file.
+        now: The time now.
+        units: The goal units, in goal order.
+
+    Returns:
+        The list of those units, in goal order, or None when there is no fresh goal file.
+    """
+    data = read_goal_file(path, now)
+    if data is None:
+        return None
+    read = {row.get("unit"): row.get("read") for row in data["units"] if isinstance(row, dict)}
+    return [unit for unit in units if read.get(unit) not in (VISITED, PARTIAL)]
+
+
+def read_goal_file(path, now):
+    """Read the goal file whole, or None when it is missing, malformed, damaged, the old bare list or older than `GOALS_AGE`."""
     try:
         if now - datetime.fromtimestamp(os.path.getmtime(path)) > GOALS_AGE:
             return None
@@ -162,7 +186,7 @@ def load_goals(path, now):
         return None
     if any(damaged_line(line) for line in data["lines"]):
         return None
-    return data["lines"]
+    return data
 
 
 def count(value):

@@ -32,11 +32,14 @@ CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok
 
 ## 2026-11-26
 
-Daily logs in from the game's title screen by itself, and a skip on a Dream Park popup that ignores Esc now closes the popup by its X.
+Daily logs in from the game's title screen by itself, spends Aether in Simulation after investing when it does not yet know what the Goal Combatants are short of, claims the Activity rewards its own Simulation and invest steps earned, and a skip on a Dream Park popup that ignores Esc now closes the popup by its X.
 
 ### Changed
 
 - **Daily:** started on the game's title screen, Daily now taps `TOUCH TO START` to log in, at most once every 5 seconds and 3 times a run. If the title still shows after that, Daily stops 30 seconds later, as on any screen it does not know.
+- **Daily:** with Spend Aether in Simulation on and Goal Combatants set, when `data/farm_goals.json` is missing, more than 3 days old, or marks a Goal Combatant `unvisited` or leaves one out (as after you add one to the list), Daily now invests first and spends the Aether in Simulation right after, on what the invest step just found short. Before, it farmed the first Goal Combatant's Potential Materials stage when the file was missing or old, and left a newly added Combatant out. Otherwise the order stays Simulation, then investing. If Daily stops during the invest step, the Simulation step does not run that Daily.
+- **Daily:** when its Simulation step made an entry or its invest step a spend, Daily now opens the Activity window once more at the end and claims what is ready on the Growth Guide, the daily and weekly schedules and the Achievement Log, such as the daily schedule's Claim All those steps unlocked. The finish message adds these claims to the Activity counts. Without an entry or a spend, Daily finishes as before.
+- **Daily:** in the finish message, a Goal Combatant's upgrade that waits on something farming cannot bring, such as a Promotion Mission, now reads `waits on` followed by the button's text instead of `short:` with a counter, and is no longer listed under `no farming stage for`.
 
 ### Fixed
 

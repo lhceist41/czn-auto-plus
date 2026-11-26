@@ -8,6 +8,8 @@ and Auto lit and white. What the step must never do: press Recharge Aether's `�
 Difficulty`; press `Enter` without its reads; press a second result `确认` while the formation may draw under it.
 """
 
+import json
+import os
 import sys
 import tempfile
 import unittest
@@ -216,10 +218,10 @@ class Sim(Daily):
 
 
 class TestOrder(Sim):
-    """The step sits between Dream Park and invest; the Recharge stop runs first, the entry catch-all last."""
+    """The step sits between Dream Park and invest, then the late claims; the Recharge stop runs first, the entry catch-all last."""
 
     def test_step_and_handler_order(self):
-        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "sim", "invest"], [step.name for step in daily.STEPS])
+        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "sim", "invest", "late_claims"], [step.name for step in daily.STEPS])
         names = [handler.__name__ for handler in OWN]
         self.assertEqual(names.index("handle_daily_overtime") + 1, names.index("handle_daily_sim_recharge"))
         sims = [index for index, name in enumerate(names) if name.startswith("handle_daily_sim_") and name != "handle_daily_sim_recharge"]
@@ -255,6 +257,184 @@ class TestOrder(Sim):
         self.task.show(LOBBY)
         run_pass(self.task)
         self.assertPressed(daily.SIM_ENTRY)
+
+
+# What the invest step writes for Mei Lin: short of Striker Promotion Materials, the stage Simulation farms for it.
+MEI_LIN_SHORT = invest.goal_line("Mei Lin", invest.PROMOTION, 13, 15, 150_000, "Obtain by Merging", STRIKER, "2026-11-26T00:40:00")
+# A popup no handler knows, which skips the chore under way after `UNKNOWN_SECONDS`.
+NEW_POPUP = (("Welcome back, Captain", 0.500, 0.300), ("A new season of events has begun", 0.500, 0.450))
+
+
+class TestWaitsForInvest(Sim):
+    """Without a fresh goal file that has read every goal unit, the step waits for the invest step and farms from what it wrote."""
+
+    def setUp(self):
+        super().setUp()
+        self.task.config[daily.GOALS_SETTING] = ["Mei Lin"]
+
+    def write_goals(self, units, lines=(MEI_LIN_SHORT,)):
+        invest.write_goals([{"unit": unit, "read": read} for unit, read in units], list(lines))
+
+    def lobby(self):
+        self.task.clicks.clear()
+        self.task.show(LOBBY)
+        run_pass(self.task)
+
+    def end_invest(self):
+        """Finish the invest step as its last visit does: Mei Lin read whole, her shortfall kept, the goal file written."""
+        inv = daily.invest_state(self.task)
+        inv["lines"][("Mei Lin", invest.PROMOTION)] = MEI_LIN_SHORT
+        inv["read"]["Mei Lin"] = invest.VISITED
+        daily.end_invest(self.task)
+
+    def farmed_stages(self):
+        """Open the Simulation from its hub and give the stages its plan starts from."""
+        self.frames(HUB, count=1)
+        self.frames(LIST_COMBATANTS, count=3)
+        return [key.stage for key in self.sim()["keys"] or []]
+
+    def test_without_a_goal_file_invest_runs_first_and_the_simulation_farms_from_the_file_it_wrote(self):
+        self.lobby()
+        self.assertPressed(daily.INVEST_ENTRY)
+        self.assertIn("Simulation waits for the invest step: no fresh goal file", self.task.logged)
+        self.end_invest()
+        self.lobby()
+        self.assertPressed(daily.SIM_ENTRY)
+        self.assertEqual([STRIKER], self.farmed_stages())
+        self.assertEqual(STRIKER, self.sim()["plan"].stage)
+
+    def test_a_fresh_file_that_read_every_goal_unit_keeps_the_simulation_first(self):
+        self.write_goals([("Mei Lin", invest.VISITED)])
+        self.lobby()
+        self.assertPressed(daily.SIM_ENTRY)
+        self.assertIs(False, self.sim()["after_invest"])
+        self.assertFalse(any("waits for the invest step" in line for line in self.task.logged))
+        self.assertEqual([STRIKER], self.farmed_stages())
+
+    def test_a_unit_read_in_part_counts_as_read(self):
+        self.write_goals([("Mei Lin", invest.PARTIAL)])
+        self.lobby()
+        self.assertPressed(daily.SIM_ENTRY)
+
+    def test_a_fresh_file_missing_a_newly_listed_unit_waits_and_names_it(self):
+        self.task.config[daily.GOALS_SETTING] = ["Mei Lin", "Selena"]
+        self.write_goals([("Mei Lin", invest.VISITED)])
+        self.lobby()
+        self.assertPressed(daily.INVEST_ENTRY)
+        self.assertIn("Simulation waits for the invest step: the goal file has not read Selena", self.task.logged)
+
+    def test_a_unit_the_file_names_but_never_reached_waits(self):
+        self.write_goals([("Mei Lin", invest.UNVISITED)], lines=())
+        self.lobby()
+        self.assertPressed(daily.INVEST_ENTRY)
+
+    def test_a_goal_file_older_than_its_age_limit_waits(self):
+        self.write_goals([("Mei Lin", invest.VISITED)])
+        old = (datetime.now() - farm_plan.GOALS_AGE).timestamp() - 60
+        os.utime(invest.GOALS_FILE, (old, old))
+        self.lobby()
+        self.assertPressed(daily.INVEST_ENTRY)
+
+    def test_without_a_goal_list_the_simulation_runs_first_on_the_fallback_and_invest_leaves_no_trace(self):
+        self.task.config[daily.GOALS_SETTING] = []
+        self.lobby()
+        self.assertPressed(daily.SIM_ENTRY)
+        self.frames(HUB, count=1)
+        self.frames(LIST_GROWTH, count=3)
+        self.assertEqual("no fresh goal file", self.sim()["plan"].why)
+        self.sim()["ended"] = "the Aether for today is spent"
+        self.lobby()
+        self.assertEqual([], self.task.clicks)
+        self.assertIn("Daily finished", self.task.notifications[0])
+        self.assertNotIn("Invest", self.task.notifications[0])
+        self.assertFalse(Path(invest.GOALS_FILE).exists())
+
+    def test_with_the_setting_off_invest_runs_as_before_and_nothing_waits(self):
+        self.task.config[daily.SIM_SETTING] = False
+        self.lobby()
+        self.assertPressed(daily.INVEST_ENTRY)
+        self.assertIs(False, self.sim()["after_invest"])
+        self.assertFalse(any("Simulation" in line for line in self.task.logged))
+
+    def test_the_decision_holds_for_the_run_though_the_file_turns_fresh(self):
+        self.lobby()
+        self.write_goals([("Mei Lin", invest.VISITED)])
+        self.lobby()
+        self.assertPressed(daily.INVEST_ENTRY)
+        self.assertEqual("invest", daily.pending_step(self.task).name)
+
+    def test_a_skipped_invest_step_still_lets_the_waiting_simulation_farm_from_what_the_skip_saved(self):
+        self.lobby()
+        self.assertPressed(daily.INVEST_ENTRY)
+        inv = daily.invest_state(self.task)
+        inv["lines"][("Mei Lin", invest.PROMOTION)] = MEI_LIN_SHORT
+        inv["visit"] = dict(daily.new_visit("Mei Lin", 0), arrived=True)
+        self.frames(NEW_POPUP, count=daily.UNKNOWN_SECONDS + 1)
+        self.assertEqual(daily.SKIPPED, self.state()["steps"]["invest"])
+        saved = json.loads(Path(invest.GOALS_FILE).read_text(encoding="utf-8"))
+        self.assertEqual([{"unit": "Mei Lin", "read": invest.PARTIAL}], saved["units"])
+        self.lobby()
+        self.assertPressed(daily.SIM_ENTRY)
+        self.assertEqual([STRIKER], self.farmed_stages())
+        self.assertEqual(0, self.task.disabled)
+
+    def test_once_home_after_the_skip_an_invest_screen_is_no_longer_left_by_the_invest_step(self):
+        """The skipped step leaves its screens only on the way home; then the waiting Simulation is under way."""
+        from tests.TestInvest import LIST
+        self.lobby()
+        self.state()["steps"]["invest"] = daily.SKIPPED
+        self.assertTrue(daily.invest_skipped(self.task))
+        self.lobby()
+        self.assertFalse(daily.invest_skipped(self.task))
+        self.task.clicks.clear()
+        self.frames(LIST, count=1)
+        self.assertEqual([], self.task.clicks)
+
+    def test_the_waiting_step_gets_its_own_whole_clock_after_a_long_invest_step(self):
+        """The overtime check ran on the Lobby before the decision and started the step's clock; waiting starts it afresh."""
+        self.task.show(LOBBY)
+        daily.handle_daily_overtime(self.task)
+        self.assertIsNotNone(self.sim()["started"])
+        self.lobby()
+        self.assertIsNone(self.sim()["started"])
+        self.tick(daily.INVEST_SECONDS - 1)
+        self.end_invest()
+        self.lobby()
+        self.assertPressed(daily.SIM_ENTRY)
+        self.tick(daily.SIM_SECONDS - 60)
+        self.task.show(HUB)
+        self.assertFalse(daily.handle_daily_overtime(self.task))
+
+    def test_negative_control_a_file_check_forced_fresh_farms_first_on_no_file(self):
+        """Proves the first test bites: with the coverage check answering that every unit was read, the Lobby opens the Simulation."""
+        with mock.patch.object(farm_plan, "unread_units", lambda path, now, units: []):
+            self.lobby()
+        self.assertPressed(daily.SIM_ENTRY)
+
+
+class TestInvestFinishLine(unittest.TestCase):
+    """A shortfall that waits on a mission or a promotion reads as waiting on it, never as short, and needs no farming stage."""
+
+    def summary(self, *lines):
+        inv = daily.new_invest()
+        inv["goals"] = ["Mei Lin", "Selena"]
+        for line in lines:
+            inv["lines"][(line["unit"], line["action"])] = line
+        return daily.invest_summary(inv)
+
+    def test_a_gated_promotion_reads_as_waiting_on_its_mission_whatever_its_counter(self):
+        mission = "Clear the Promotion Mission [Veteran Captain]"
+        summary = self.summary(invest.goal_line("Mei Lin", invest.PROMOTION, 33, 32, 150_000, mission, "", "2026-11-26T00:40:00"))
+        self.assertIn(f"Mei Lin: nothing spent, promotion waits on {mission}", summary)
+        self.assertNotIn("short", summary)
+        self.assertNotIn("no farming stage", summary)
+
+    def test_a_node_waiting_on_a_promotion_is_a_gate_too_and_a_stageless_shortfall_is_still_named(self):
+        summary = self.summary(invest.goal_line("Mei Lin", invest.NODE_01, 0, 1, 0, "Promotion required", "", "2026-11-26T00:40:00"),
+                               invest.goal_line("Selena", invest.LEVEL, 0, 6, 0, "Obtain by Merging", "", "2026-11-26T00:40:00"))
+        self.assertIn(f"Mei Lin: nothing spent, {invest.NODE_01} waits on Promotion required", summary)
+        self.assertIn(f"Selena: nothing spent, short: {invest.LEVEL} 0/6 (Obtain by Merging)", summary)
+        self.assertTrue(summary.endswith(f"; no farming stage for Selena {invest.LEVEL} (Obtain by Merging)"), summary)
 
 
 class TestRecharge(Sim):

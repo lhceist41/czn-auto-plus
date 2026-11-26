@@ -2296,6 +2296,164 @@ class TestClaimsInTheRun(Claims):
         self.assertStopped("Daily does not know this screen")
 
 
+class TestLateClaims(Claims):
+    """After the Simulation and invest steps, the Activity window is opened once more for what they earned, only when they made progress."""
+
+    # A Simulation entry as the step keeps it.
+    ENTRY = {"key": None, "stage": "Combatant Promotion Materials - Striker", "difficulty": 3, "efficiency": 1, "unknown": False, "won": True}
+    # The late pass from the open menu with nothing ready: every tab read, then the window closed.
+    NOTHING = [MENU] + [GUIDE_NOTHING] * SETTLED + [SCHEDULE_NOTHING] * SETTLED + [WEEKLY_NOTHING] * SETTLED + [LOG_NOTHING] * SETTLED
+    NOTHING_PRESSES = (daily.ACTIVITY, daily.SCHEDULE_TAB, daily.WEEKLY_TAB, daily.LOG_TAB, daily.ACTIVITY_CLOSE)
+
+    def setUp(self):
+        super().setUp()
+        self.to_late()
+
+    def to_late(self):
+        """Count every chore but the late claims as done, the Activity step's tabs worked through, nothing earned yet."""
+        steps = self.state()["steps"]
+        for step in steps:
+            if step != daily.LATE:
+                steps[step] = daily.DONE
+        self.state()["mail"] = "claimed"
+        self.state()["claims"]["captain"] = "not listed"
+        self.state()["claims"]["phase"] = len(daily.ACTIVITY_PHASES)
+
+    def entry_made(self):
+        self.state()["sim"]["today"]["entries"].append(dict(self.ENTRY))
+
+    def test_a_simulation_entry_opens_the_activity_window_again_and_the_ready_daily_schedule_is_claimed(self):
+        self.entry_made()
+        self.run_screens([LOBBY, MENU] + [GUIDE_NOTHING] * SETTLED + [SCHEDULE_READY] * SETTLED + [CLAIM_ITEMS] + [SCHEDULE_NOTHING] * SETTLED
+                         + [WEEKLY_NOTHING] * SETTLED + [LOG_NOTHING] * SETTLED + [LOBBY])
+        self.assertPressed(daily.MENU, daily.ACTIVITY, daily.SCHEDULE_TAB, daily.SCHEDULE_CLAIM, daily.ITEMS_CLOSE, daily.WEEKLY_TAB, daily.LOG_TAB,
+                           daily.ACTIVITY_CLOSE)
+        self.assertNothingForbidden()
+        self.assertStopped("Daily finished: mail claimed; ")
+        self.assertIn("Activity: Claim All on the daily schedule; Achievements: nothing to claim", self.task.notifications[0])
+
+    def test_an_invest_spend_opens_the_activity_window_again(self):
+        self.state()["invest"]["spends"].append(("Mei Lin", "promotion"))
+        self.run_screens([LOBBY, MENU])
+        self.assertPressed(daily.MENU, daily.ACTIVITY)
+        self.assertEqual(daily.LATE, self.state()["entered"])
+
+    def test_without_an_entry_or_a_spend_nothing_is_pressed_and_the_finish_line_is_as_without_the_step(self):
+        self.run_screens([LOBBY])
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Daily finished")
+        without_step = self.task.notifications[0]
+        self.task = Task()
+        self.to_late()
+        self.state()["steps"][daily.LATE] = daily.DONE
+        self.run_screens([LOBBY])
+        self.assertEqual([without_step], self.task.notifications)
+
+    def test_negative_control_without_the_condition_the_lobby_opens_the_menu_again(self):
+        """Proves the test above bites: with the late claims always due, the Lobby presses the Menu instead of finishing."""
+        with mock.patch.object(daily, "late_claims_due", lambda task: True):
+            self.run_screens([LOBBY])
+        self.assertPressed(daily.MENU)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_a_menu_opened_before_the_lobby_decided_closes_when_nothing_was_earned(self):
+        self.run_screens([MENU])
+        self.assertPressed(daily.MENU_CLOSE)
+        self.assertEqual(daily.DONE, self.state()["steps"][daily.LATE])
+
+    def test_the_late_pass_with_nothing_ready_reads_every_tab_closes_the_window_and_finishes(self):
+        self.entry_made()
+        self.run_screens([LOBBY] + self.NOTHING)
+        self.assertEqual(daily.DONE, self.state()["steps"][daily.LATE])
+        self.run_screens([LOBBY])
+        self.assertPressed(daily.MENU, *self.NOTHING_PRESSES)
+        self.assertStopped("Activity: nothing to claim; Achievements: nothing to claim")
+
+    def test_the_late_claims_add_to_the_counts_of_the_activity_step(self):
+        self.entry_made()
+        self.state()["claims"]["claimed"]["schedule"] = 1
+        self.run_screens([LOBBY, MENU] + [GUIDE_NOTHING] * SETTLED + [SCHEDULE_READY] * SETTLED + [CLAIM_ITEMS] + [SCHEDULE_NOTHING] * SETTLED
+                         + [WEEKLY_NOTHING] * SETTLED + [LOG_NOTHING] * SETTLED + [LOBBY])
+        self.assertIn("Activity: Claim All on the daily schedule 2 times; Achievements", self.task.notifications[0])
+
+    def test_the_late_step_is_skipped_on_an_unknown_screen_as_the_others_and_named_on_the_finish_line(self):
+        self.entry_made()
+        popup = (("Welcome back, Captain", 0.500, 0.300), ("A new season of events has begun", 0.500, 0.450))
+        self.run_screens([LOBBY, MENU] + [popup] * (daily.UNKNOWN_SECONDS + 1))
+        self.assertEqual(["esc"], self.task.keys)
+        self.assertEqual(daily.SKIPPED, self.state()["steps"][daily.LATE])
+        self.run_screens([GUIDE_NOTHING, LOBBY])
+        self.assertPressed(daily.MENU, daily.ACTIVITY, daily.ACTIVITY_CLOSE)
+        self.assertStopped("skipped the late Activity rewards on an unknown screen (")
+
+    def test_the_late_claims_are_timed_on_their_own_clock_long_after_the_run_started(self):
+        self.entry_made()
+        self.state()["started"] -= 3 * daily.RUN_SECONDS
+        self.task.show(LOBBY)
+        self.assertFalse(daily.handle_daily_overtime(self.task))
+        self.tick(daily.RUN_SECONDS)
+        self.assertTrue(daily.handle_daily_overtime(self.task))
+        self.assertStopped("the late Activity claims ran for 10 minutes")
+
+    def test_a_hold_moves_the_late_claims_clock_on(self):
+        self.state()["late"]["started"] = self.clock.now
+        self.assertFalse(daily.handle_daily_held_time(self.task))
+        self.tick(300)
+        setattr(self.task, daily.HELD, True)
+        self.assertFalse(daily.handle_daily_held_time(self.task))
+        self.assertEqual(self.clock.now, self.state()["late"]["started"])
+
+    def test_the_first_tab_gets_its_time_to_draw_though_the_activity_step_last_saw_it(self):
+        self.entry_made()
+        claims = self.state()["claims"]
+        claims["screen"], claims["since"] = daily.ACTIVITY_PHASES[0], self.clock.now - 600
+        self.run_screens([LOBBY, MENU, GUIDE_NOTHING])
+        self.assertPressed(daily.MENU, daily.ACTIVITY)
+
+    def test_a_claim_all_retried_in_the_activity_step_still_has_its_allowance_in_the_late_pass(self):
+        """The Activity step used the daily schedule Claim All's retry, and the schedule reads ready again at the late pass."""
+        self.entry_made()
+        self.state()["taps"][daily.SCHEDULE_CLAIM] = daily.TAP_LIMITS[daily.SCHEDULE_CLAIM]
+        self.run_screens([LOBBY, MENU] + [GUIDE_NOTHING] * SETTLED + [SCHEDULE_READY] * SETTLED + [CLAIM_ITEMS] + [SCHEDULE_NOTHING] * SETTLED
+                         + [WEEKLY_NOTHING] * SETTLED + [LOG_NOTHING] * SETTLED + [LOBBY])
+        self.assertStopped("Daily finished: ")
+        self.assertIn("Activity: Claim All on the daily schedule; Achievements", self.task.notifications[0])
+        self.assertPressed(daily.MENU, daily.ACTIVITY, daily.SCHEDULE_TAB, daily.SCHEDULE_CLAIM, daily.ITEMS_CLOSE, daily.WEEKLY_TAB, daily.LOG_TAB,
+                           daily.ACTIVITY_CLOSE)
+
+    def test_a_late_claim_all_tap_the_game_ignored_gets_its_retry_after_a_press_and_a_miss_in_the_activity_step(self):
+        """The Activity step pressed Claim All once and its last claim opened nothing; the late tap is ignored once, then taken."""
+        self.entry_made()
+        self.state()["taps"][daily.SCHEDULE_CLAIM] = 1
+        self.state()["claims"]["misses"] = 1
+        self.run_screens([LOBBY, MENU] + [GUIDE_NOTHING] * SETTLED + [SCHEDULE_READY] * (SETTLED + daily.CLAIM_WAIT) + [CLAIM_ITEMS]
+                         + [SCHEDULE_NOTHING] * SETTLED + [WEEKLY_NOTHING] * SETTLED + [LOG_NOTHING] * SETTLED + [LOBBY])
+        self.assertStopped("Daily finished: ")
+        self.assertIn("Activity: Claim All on the daily schedule; Achievements", self.task.notifications[0])
+        self.assertPressed(daily.MENU, daily.ACTIVITY, daily.SCHEDULE_TAB, daily.SCHEDULE_CLAIM, daily.SCHEDULE_CLAIM, daily.ITEMS_CLOSE,
+                           daily.WEEKLY_TAB, daily.LOG_TAB, daily.ACTIVITY_CLOSE)
+
+
+class TestMenuLimitOverTheWholeRun(Claims):
+    """Five Menu presses in a run, one per menu chore and the late claims, each counted afresh once its screen shows."""
+
+    def test_the_menu_s_run_limit_holds_with_the_late_claims_and_an_ignored_press(self):
+        most = []
+
+        def counted(screens):
+            for screen in screens:
+                self.run_screens([screen])
+                most.append(self.state()["taps"][daily.MENU] if self.task.enabled else 0)
+
+        counted([LOBBY, MENU, MAIL, ITEMS, MAIL_AFTER] + TestWholeRun.NO_PARK)
+        self.state()["sim"]["today"]["entries"].append(dict(TestLateClaims.ENTRY))
+        counted([LOBBY, LOBBY] + TestLateClaims.NOTHING + [LOBBY])
+        self.assertPressed(daily.MENU, daily.ENVELOPE, daily.CLAIM_ALL, daily.ITEMS_CLOSE, daily.MAIL_CLOSE, *TestWholeRun.NO_PARK_PRESSES[1:],
+                           daily.MENU, daily.MENU, *TestLateClaims.NOTHING_PRESSES)
+        self.assertStopped("Daily finished: mail claimed")
+        self.assertLessEqual(max(most), daily.TAP_LIMITS[daily.MENU] - 1)
+
+
 CARNIVAL_PENDING = (CARNIVAL, placed("daily_carnival_days_pending", CARNIVAL_CROP))
 CARNIVAL_CLAIMED = (CARNIVAL_AFTER, placed("daily_carnival_days_claimed", CARNIVAL_CROP))
 CARNIVAL_ON_EXCHANGE = (CARNIVAL_EXCHANGE, placed("daily_carnival_exchange_bottom", CARNIVAL_CROP))

@@ -687,8 +687,9 @@ class TestShape(unittest.TestCase):
         self.assertNotIn("src.en.daily", modules)
         self.assertNotIn("handle", " ".join(name for name in dir(invest)))
 
-    def test_the_invest_step_runs_last_after_dream_park(self):
-        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "sim", "invest"], [step.name for step in daily.STEPS])
+    def test_the_invest_step_runs_after_dream_park_and_before_the_late_claims(self):
+        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "sim", "invest", "late_claims"],
+                         [step.name for step in daily.STEPS])
 
     def test_the_two_settings_are_declared_with_a_pick_list_and_a_floor(self):
         task = daily.DailyMode.__new__(daily.DailyMode)
@@ -1279,7 +1280,7 @@ class TestLevelUpToTheCap(Invest):
         self.assertEqual((invest.PROMOTION, None, None, 150_000, "Clear the Promotion Mission [Veteran Captain]", ""),
                          (line["action"], line["have"], line["need"], line["units"], line["caption"], line["stage"]))
         self.assertEqual({"Mei Lin": invest.VISITED, "Selena": invest.PARTIAL, "Mika": invest.UNVISITED, "Rei": invest.UNVISITED}, self.units_read())
-        self.assertIn("Selena: level, short: promotion counter unread (Clear the Promotion Mission [Veteran Captain])",
+        self.assertIn("Selena: level, promotion waits on Clear the Promotion Mission [Veteran Captain]",
                       daily.invest_summary(daily.invest_state(self.task)))
 
     def test_a_level_up_panel_left_once_for_the_name_check_then_levelled_reads_as_without_that_pass(self):
@@ -2058,7 +2059,7 @@ class TestClock(Invest):
 class TestWholeStep(Invest):
 
     def test_every_short_action_is_written_and_named_and_the_run_finishes(self):
-        """The goal file gets every short action, the stage-less ones are named in the finish line, nothing is spent."""
+        """The goal file gets every short action, nothing is spent, and the finish line names no farming stage for a gate."""
         self.run_screens([LOBBY, LIST, STATS, PROMOTION_MERGE, STATS, PARTNERS, PARTNER_SHORT, PARTNERS, MAP, NODE_01_GATED, MAP, NODE_02_GATED,
                           MAP, LIST, LOBBY])
         self.assertPressed(daily.INVEST_ENTRY, daily.UNIT_CARD, daily.OPEN_PROMOTION, daily.PANEL_LEAVE, daily.PARTNERS_TAB, daily.PARTNER_UPGRADE,
@@ -2070,8 +2071,7 @@ class TestWholeStep(Invest):
         self.assertEqual(["Combatant Promotion Materials - Striker", "Partner Promotion Materials - Striker", "", ""], [line["stage"] for line in lines])
         self.assertTrue(all(line["unit"] == "Mei Lin" and line["read_at"] for line in lines))
         self.assertStopped("Invest: Mei Lin: nothing spent, short: promotion 13/15 (Obtain by Merging)")
-        self.assertIn("no farming stage for Mei Lin potential node 01 (Promotion required), Mei Lin potential node 02 (Promotion required)",
-                      self.task.notifications[0])
+        self.assertNotIn("no farming stage", self.task.notifications[0])
 
     def test_a_met_action_writes_no_line(self):
         """After its spends node 02 writes only its gate; a promoted unit's ready panel writes nothing."""
