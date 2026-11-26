@@ -624,6 +624,7 @@ POINTS = {
     daily.DOCUMENT_BACK: (0.041, 0.046),
     daily.OFFICE_BACK: (0.041, 0.046),
     daily.ARK_BACK: (0.041, 0.046),
+    daily.GREETING_NEXT: (0.500, 0.820),
     daily.CHAOS_FORMATION_BACK: (0.041, 0.046),
 }
 # What Daily must never press, by where it sits. Power is the icon's centre in 265 (rows 972-1022 of 1080) and the
@@ -722,6 +723,7 @@ OWN = (
     daily.handle_daily_policy_document,
     daily.handle_daily_policy_office,
     daily.handle_daily_ark_city,
+    daily.handle_daily_greeting,
     daily.handle_daily_exploration_record,
     daily.handle_daily_blue_pot,
     daily.handle_daily_chaos_map,

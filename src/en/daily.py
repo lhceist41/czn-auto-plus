@@ -37,8 +37,9 @@ stop. `Enter` is pressed only on the planned stage, Difficulty and cost read on 
 than the entry's cost went.
 
 While the Lobby shows waiting policies, the Policy Office's documents are stamped when the choice rule picks the right
-option (`policy_choice`), each on a fresh read whole for 2 seconds with nothing `press` refuses on the screen. A document
-the rule decides for the left option is left pending: no drop on the left document has worked on the live client.
+option (`policy_choice`), each on a fresh read whole for 2 seconds with nothing `press` refuses on the screen but an
+option's `Obtain Crystals x<number>`, a reward. A document the rule decides for the left option is left pending: no drop on
+the left document has worked on the live client. Nono's greeting on the day's first Ark City visit gets up to 3 taps.
 Last, The Blue Pot's Reward Info is opened from the Lobby's Chaos to claim the Exploration Record's ready rewards. The
 detail's Enter is never pressed, and on the prompt to resume an open run nothing is pressed and no key is sent.
 
@@ -199,6 +200,7 @@ POLICY_RESULT_CLOSE = "the approved policy's result"
 DOCUMENT_BACK = "the policy document's back arrow"
 OFFICE_BACK = "the Policy Office's back arrow"
 ARK_BACK = "Ark City's back arrow"
+GREETING_NEXT = "Nono's greeting"
 # Every Dream Park screen draws its back arrow at the same place, and each press of it takes one screen back. The
 # Achievement screen draws its own there too.
 BACK = (0.041, 0.046)
@@ -337,6 +339,9 @@ TARGETS = {
     DOCUMENT_BACK: BACK,
     OFFICE_BACK: BACK,
     ARK_BACK: BACK,
+    # Each tap on the greeting's lower middle shows its next line, and the one after its last opens the overview. Esc
+    # does nothing there.
+    GREETING_NEXT: (0.500, 0.820),
 }
 # How many upgrades one park visit may press, one level each, so the cap only bounds a loop that has gone wrong, and how
 # many achievement claims: the event has 23 achievements.
@@ -382,7 +387,7 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               DIFF_LEFT: 3, LOCKED_CLOSE: 2, EFF_MINUS: 10, EFF_PLUS: 10, SIM_ENTER: 2, HIGHER_ENTER: 1, PREP_TICK: 1, PREP_ENTER: 2, AUTO: 2,
               RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3, CHAOS_ENTRY: 3, CHAOS_CARD: 3, PLANET: 3,
               REWARD_INFO: 2, RECORD_CLAIM: 2, RECORD_CLOSE: 3, DETAIL_BACK: 3, MAP_BACK: 3, CHAOS_BACK: 3, ARK_ENTRY: 3, OFFICE_ENTRY: 3,
-              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3,
+              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3, GREETING_NEXT: 3,
               CHAOS_FORMATION_BACK: 3}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
@@ -601,6 +606,15 @@ LOBBY_ARK = ("方舟城市", (0.84, 0.50, 0.93, 0.545))
 # Ark City's overview: its title, and the Policy Office's label, which OCR reads together with the Starshine Diner's.
 ARK_TITLE = ("方舟城市", (0.06, 0.02, 0.20, 0.08))
 ARK_OFFICE = ("policyoffice", (0.18, 0.89, 0.40, 0.95))
+# Nono's greeting on the day's first Ark City visit, drawn over the whole screen: her name at (0.122, 0.755), which OCR
+# reads as `Nono` or `Vono`, over her line at (0.18-0.20, 0.835), `Captain! Welcome back!` and then `How was your day?`.
+GREETING_NAME_REGION = (0.07, 0.72, 0.18, 0.79)
+GREETING_NAMES = ("nono", "vono")
+GREETING_LINE_REGION = (0.05, 0.80, 0.70, 0.88)
+GREETING_LINE = re.compile(r"[a-z]{3}", re.ASCII)
+# A story scene where Nono speaks draws the same name and line, plus the story bar top right (`Ctrl` at (0.894, 0.079));
+# the greeting draws nothing there.
+STORY_BAR_REGION = (0.74, 0.0, 1.0, 0.10)
 # The Policy Office: its title, its bottom line and count, and the waiting policy's card, named at (0.692, 0.545). Propose
 # policy at (0.654, 0.494) is never pressed. The bottom line reads `Policies in need of review` at 3/3 only; below that
 # `Policy Recruitment in progress` and its timer stand in its place, beside the count `2/3`.
@@ -613,7 +627,8 @@ OFFICE_CARD_REGION = (0.60, 0.52, 0.80, 0.62)
 PROPOSE = "proposepolicy"
 # A document: its grade and name over the two options, and the caption under the stamp. The left option is drawn at x
 # 0.50-0.72 and the right one at 0.755-0.98, from y 0.14 to 0.72, the right one slightly higher.
-DOCUMENT_GRADE = ("C-Grade", (0.28, 0.03, 0.42, 0.08))
+DOCUMENT_GRADE = re.compile(r"[A-Z]-Grade", re.ASCII)
+DOCUMENT_GRADE_REGION = (0.28, 0.03, 0.42, 0.08)
 DOCUMENT_NAME_REGION = (0.45, 0.03, 0.72, 0.08)
 DOCUMENT_CAPTION = ("Drag the stamp onto the document to approve it", (0.55, 0.93, 0.92, 0.97))
 OPTION_COLUMNS = {"left": (0.50, 0.17, 0.74, 0.72), "right": (0.74, 0.17, 1.0, 0.72)}
@@ -630,6 +645,9 @@ ITEM_LEAD = re.compile(r"^[^a-z]+", re.ASCII)
 ITEM_WORD = re.compile(r"(?:obtain|increase|reduce)(?!d)", re.ASCII)
 ITEM_AMOUNT = re.compile(r"(?:[x×]|by)\d+$", re.ASCII)
 POLICY_POINTS = re.compile(r"obtainpolicypoints?\D*(\d+)", re.ASCII)
+# An option's Crystal reward, read whole in one box. It costs nothing, so on a document it is no price; any other Crystal
+# text there still is.
+CRYSTAL_REWARD = re.compile(r"obtaincrystals[x×]\d+", re.ASCII)
 RESEARCH_NOTES = re.compile(r"obtainresearch\D*notes?\D*(\d+)", re.ASCII)
 INCREASE = re.compile(r"increase\D*by(\d+)", re.ASCII)
 REDUCE = re.compile(r"reduce\D*by(\d+)", re.ASCII)
@@ -4807,14 +4825,28 @@ def handle_daily_policy_result(task):
     return press_settled(task, POLICY_RESULT_CLOSE)
 
 
+def on_document(task):
+    """Say whether the screen is a policy document of any grade, by its grade and the caption under the stamp."""
+    return (any(DOCUMENT_GRADE.fullmatch(box.name.strip()) and in_region(box, DOCUMENT_GRADE_REGION, task.width, task.height)
+                for box in getattr(task, "all_texts", None) or [])
+            and showing(task, DOCUMENT_CAPTION) is not None)
+
+
+def crystal_reward(task, box):
+    """Say whether a box on a document is an option's `Obtain Crystals x<number>`, which pays Crystals instead of costing them."""
+    return (CRYSTAL_REWARD.fullmatch(folded(box.name)) is not None
+            and any(in_region(box, region, task.width, task.height) for region in OPTION_COLUMNS.values()))
+
+
 def handle_daily_policy_document(task):
     """Stamp the document showing when the rule picks its right option, or leave it pending and go back.
 
     A drag needs both options read whole on the pass, for `DOCUMENT_SETTLE` seconds, and nothing on the screen that `press`
-    refuses, such as a price or Crystals. A document whose rule picks the left option is never stamped: no drop on the
-    left document has been seen to work. A drag that opens no result is retried once, then the chore ends.
+    refuses, such as a price or Crystals, but an option's Crystal reward. A document whose rule picks the left option is
+    never stamped: no drop on the left document has been seen to work. A drag that opens no result is retried once, then
+    the chore ends.
     """
-    if showing(task, DOCUMENT_GRADE) is None or showing(task, DOCUMENT_CAPTION) is None or not chore_in_play(task, POLICIES):
+    if not on_document(task) or not chore_in_play(task, POLICIES):
         return False
     policies = run_state(task)["policies"]
     if policies["screen"] != "document":
@@ -4837,7 +4869,7 @@ def handle_daily_policy_document(task):
         end_policies(task)
         return press_settled(task, DOCUMENT_BACK)
     for box in getattr(task, "all_texts", None) or []:
-        marker = refused(box.name)
+        marker = not crystal_reward(task, box) and refused(box.name)
         if marker:
             end_policies(task, f"{name}: the document reads {box.name.strip()!r}, which Daily never approves")
             return press_settled(task, DOCUMENT_BACK)
@@ -4918,6 +4950,30 @@ def handle_daily_ark_city(task):
     if not chore_active(task, POLICIES):
         return press_settled(task, ARK_BACK)
     return press_settled(task, OFFICE_ENTRY)
+
+
+def on_greeting(task):
+    """Say whether Nono's greeting shows: her name, and a line of hers under it."""
+    return (box_in(task, GREETING_NAME_REGION, lambda text: text in GREETING_NAMES) is not None
+            and box_in(task, GREETING_LINE_REGION, GREETING_LINE.search) is not None)
+
+
+def handle_daily_greeting(task):
+    """Tap through Nono's greeting toward Ark City's overview, up to `TAP_LIMITS` times a run, each on a fresh read.
+
+    Esc does nothing on it. Once the taps are spent, a greeting still showing meets the unknown-screen stop, which
+    presses nothing there. So does one with a dialog or a word no press may touch over it, such as a story's skip prompt,
+    and a story scene where Nono speaks.
+    """
+    if (not on_greeting(task) or not chore_in_play(task, POLICIES)
+            or run_state(task)["taps"][GREETING_NEXT] >= TAP_LIMITS[GREETING_NEXT]):
+        return False
+    if any(refused(box.name) or cleaned(box.name) in DIALOG_WORDS for box in getattr(task, "all_texts", None) or []):
+        return False
+    if box_in(task, STORY_BAR_REGION, bool) is not None:
+        return False
+    chore_arrive(task, POLICIES, "greeting")
+    return press_settled(task, GREETING_NEXT)
 
 
 def lobby_policies(task):
@@ -5218,6 +5274,8 @@ def hard_stop_sign(task):
             continue
         if refused(box.name) or cleaned(box.name) in DIALOG_WORDS or REPLENISH in folded(box.name):
             return f"the screen reads {box.name!r}"
+    if chore_in_play(task, POLICIES) and on_greeting(task):
+        return "Nono's greeting still shows, where Esc does nothing"
     state = run_state(task)
     park = state["park"]
     awaited = {"an invest spend": state["invest"]["spend"], "a ride's upgrade": park["pending"], "a Rank Up": park["rank_pressed"],
@@ -5421,6 +5479,7 @@ PAGE_HANDLERS = [
     handle_daily_policy_document,
     handle_daily_policy_office,
     handle_daily_ark_city,
+    handle_daily_greeting,
     handle_daily_exploration_record,
     handle_daily_blue_pot,
     handle_daily_chaos_map,

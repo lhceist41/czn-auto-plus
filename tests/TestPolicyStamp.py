@@ -1,10 +1,11 @@
 """Check that Daily approves waiting policies in Ark City's Policy Office only when the choice rule picks the right document.
 
-The screens are the boxes OCR read off the Global client's Lobby, Ark City, the Policy Office, four recorded documents and
-the screen an approval opens. The rule: score is Policy Points plus 10 per Research Note; on a tie fewer `Reduce` lines,
-then the larger index rise, then the right document. What Daily must never do: drag on a document whose rule picks the
-left option, on one that shows a price or Crystals, before the document has read whole for 2 seconds, or more often than
-its limits; press Propose policy.
+The screens are the boxes OCR read off the Global client's Lobby, Nono's greeting, Ark City, the Policy Office, recorded
+documents of grades A, B and C and the screen an approval opens. The rule: score is Policy Points plus 10 per Research
+Note; on a tie fewer `Reduce` lines, then the larger index rise, then the right document. What Daily must never do: drag
+on a document whose rule picks the left option, on one that shows a price or Crystals other than an option's
+`Obtain Crystals x<number>`, before the document has read whole for 2 seconds, or more often than its limits; press
+Propose policy.
 """
 
 import sys
@@ -120,6 +121,52 @@ RESULT_DISKS = (
     ("Current Grade", 0.118, 0.563), ("Happiness", 0.082, 0.633), ("30/100", 0.207, 0.631), ("Administrative ndex27/100", 0.131, 0.721),
     ("☰ Economic Activity", 0.096, 0.814), ("27/100", 0.207, 0.817), ("Time remaining until operations review", 0.693, 0.845), ("D-23", 0.927, 0.845),
     ("Ppublic Order Index", 0.096, 0.905), ("25/100", 0.205, 0.908), ("Affinity", 0.582, 0.923), ("▲ 10", 0.730, 0.925),
+)
+# Tonight's A-Grade and B-Grade documents. The A-Grade one: 1 day, 10 Crystals and 10 Policy Points, or 2 days, Public
+# Order +6, Happiness +1 and 20 Policy Points; its left `×10` came back as a replacement character. The B-Grade one: Public
+# Order +4, Administrative -1 and 10 Policy Points, or a Limited Edition Teddy Bear and 10 Policy Points.
+DOC_A_GRADE = (
+    ("Policy Office", 0.14, 0.046), ("A-Grade", 0.345, 0.057), ("Intelligent Navigation System", 0.583, 0.056), ("N", 0.973, 0.031), ("0-22", 0.074, 0.15),
+    ("Setting Automatic Bypass Routes", 0.608, 0.219), ("Observation Flight After Switching", 0.862, 0.186), ("Based on Gravity Patterns", 0.606, 0.256),
+    ("to Manual Navigation Mode", 0.86, 0.221), ("1 Day(s) Reduced", 0.586, 0.312), ("2 Day(s) Reduced", 0.839, 0.278), ("Index by 6", 0.803, 0.362),
+    ("Increase Public Order", 0.84, 0.331), ("Obtain Crystals x10", 0.623, 0.38), ("Obtain Policy Point", 0.622, 0.455), ("Increase Happiness by 1", 0.849, 0.417),
+    ("�10", 0.57, 0.487), ("Obtain Policy Point", 0.871, 0.472), ("x20", 0.82, 0.502), ("Current Grade", 0.118, 0.563), ("Happiness", 0.081, 0.633),
+    ("30/100", 0.207, 0.632), ("Administrative Index 27/100", 0.131, 0.722), ("= Economic Activity", 0.096, 0.814), ("27/100", 0.206, 0.816),
+    ("Public Order Index", 0.096, 0.905), ("27/100", 0.207, 0.908), ("Drag the stamp onto the document to approve it", 0.735, 0.95),
+)
+DOC_B_GRADE = (
+    ("Policy Office", 0.139, 0.046), ("B-Grade", 0.344, 0.056), ("Efficiency Customized Defense!", 0.584, 0.054), ("N", 0.973, 0.031), ("D-20", 0.076, 0.15),
+    ("Activating Uniform Shield", 0.608, 0.219), ("and Energy Saving", 0.608, 0.258), ("Based on Threat Detection", 0.861, 0.221),
+    ("Partial Reinforced Shield", 0.861, 0.187), ("1 Day(s) Reduced", 0.586, 0.312), ("1 Day(s) Reduced", 0.839, 0.277), ("Increase Public Order", 0.588, 0.365),
+    ("Obtain Limited Edition", 0.876, 0.332), ("Index by 4", 0.552, 0.4), ("Teddy Bear x1", 0.852, 0.363), ("Reduce Administrative", 0.592, 0.451),
+    ("Index by 1", 0.552, 0.485), ("x10", 0.819, 0.452), ("Obtain Policy Point", 0.873, 0.422), ("Current Grade", 0.117, 0.563), ("x10", 0.572, 0.567),
+    ("Obtain Policy Point", 0.624, 0.535), ("Happiness", 0.081, 0.633), ("31/100", 0.208, 0.632), ("Administrative Index27/100", 0.13, 0.721),
+    ("Economic Activity", 0.095, 0.814), ("27/100", 0.206, 0.816), ("Public Order Index", 0.096, 0.905), ("33/100", 0.206, 0.908),
+    ("Drag the stamp onto the document to approve it", 0.734, 0.95),
+)
+CRYSTAL_REWARD = ("Obtain Crystals x10", 0.623, 0.38)
+# Nono's greeting on the day's first Ark City visit: her first line while it types, whole, with her name misread and a
+# stray digit, then her second line.
+GREETING_TYPING = (("Nono", 0.121, 0.754), ("Captain! W", 0.141, 0.832))
+GREETING_FIRST = (("Nono", 0.122, 0.755), ("Captain! Welcome back!", 0.2, 0.835), ("Space", 0.936, 0.912))
+GREETING_MISREAD = (("Vono", 0.122, 0.755), ("Captain! Welcome back!", 0.2, 0.835), ("9", 0.417, 0.873), ("Space", 0.937, 0.912))
+GREETING_SECOND = (("Nono", 0.122, 0.755), ("How was your day?", 0.179, 0.837), ("Space", 0.936, 0.912))
+# The other greeting, two lines, read once with her name misread and a stray digit.
+GREETING_OTHER = (
+    (("Nono", 0.123, 0.755), ("City Guide Nono, ready for duty!", 0.235, 0.837), ("Space", 0.936, 0.912)),
+    (("Nono", 0.123, 0.755), (".Hehe. Sounded a little like an agent there, right?", 0.313, 0.835), ("Space", 0.936, 0.912)),
+    (("Vono", 0.123, 0.753), ("City Guide Nono, ready for duty!", 0.235, 0.837), ("9", 0.432, 0.879), ("Space", 0.936, 0.912)),
+)
+# Ark City's tutorial story, where Nono speaks under the story bar's keys at the top right.
+STORY_SCENE = (
+    ("M", 0.767, 0.054), ("Z", 0.767, 0.076), ("R", 0.830, 0.079), ("Ctrl", 0.894, 0.079), ("M", 0.894, 0.049), ("(Q", 0.959, 0.079),
+    ("Nono", 0.118, 0.754), ("So, what do you think? A safer Ark City, brought to you by Nono", 0.376, 0.835),
+)
+# A story scene in Ark City with its skip prompt over Nono's line.
+STORY_SKIP_PROMPT = (
+    ("Do you want to skip this story?", 0.501, 0.413), ("Ctrl", 0.393, 0.492), ("Do not show until next login", 0.520, 0.530),
+    ("进入", 0.537, 0.594), ("取消", 0.348, 0.631), ("确认", 0.667, 0.631), ("Nono", 0.118, 0.753),
+    ("So, what do you think? A safer Ark City, brought to you by Nono and Elaine!", 0.426, 0.837), ("Space", 0.936, 0.912),
 )
 # Today's document with the left option paying 20 Policy Points, which the rule picks.
 DOC_LEFT = tuple(("×20", x, y) if (name, x) == ("×10", 0.57) else (name, x, y) for name, x, y in DOC_TODAY)
@@ -623,6 +670,193 @@ class TestWay(Policies):
             self.assertEqual(3, daily.TAP_LIMITS[target])
         self.assertEqual(2, daily.TAP_LIMITS[daily.POLICY_RESULT_CLOSE])
         self.assertEqual((3, 2, 6), (daily.APPROVAL_CAP, daily.DOCUMENT_DRAGS, daily.STAMP_CAP))
+
+
+class TestAnyGrade(Policies):
+    """Documents of every grade, and the one Crystal line on a document that is a reward rather than a price."""
+
+    def setUp(self):
+        super().setUp()
+        self.entered()
+
+    def with_line(self, texts, line, x=0.623, y=0.38):
+        """Put another line where the A-Grade document reads its Crystal reward."""
+        return tuple(box for box in texts if box != CRYSTAL_REWARD) + ((line, x, y),)
+
+    def assertLeftPending(self):
+        self.assertEqual([], self.task.swipes)
+        self.assertPressed(daily.DOCUMENT_BACK)
+        self.assertIn("which Daily never approves", daily.policies_summary(self.state()))
+
+    def test_a_b_and_c_grade_documents_are_each_known(self):
+        for label, texts in (("A", DOC_A_GRADE), ("B", DOC_B_GRADE), ("C", DOC_TODAY)):
+            with self.subTest(label):
+                self.assertTrue(daily.on_document(self.task.show(texts)))
+        for grade in ("Grade", "-Grade", "pgrade", "Upgrade", "Current Grade", "AB-Grade"):
+            with self.subTest(grade):
+                texts = tuple((grade, x, y) if name == "A-Grade" else (name, x, y) for name, x, y in DOC_A_GRADE)
+                self.assertFalse(daily.on_document(self.task.show(texts)))
+
+    def test_tonights_documents_read_whole_and_the_rule_picks_right_on_both(self):
+        option = daily.Option
+        self.assertEqual({"left": option(10, 0, 0, 0), "right": option(20, 0, 0, 7)}, self.options(DOC_A_GRADE))
+        self.assertEqual({"left": option(10, 0, 1, 4), "right": option(10, 0, 0, 0)}, self.options(DOC_B_GRADE))
+        for texts in (DOC_A_GRADE, DOC_B_GRADE):
+            options = self.options(texts)
+            self.assertEqual("right", daily.policy_choice(options["left"], options["right"]))
+
+    def test_an_a_grade_document_whose_option_obtains_crystals_is_stamped_as_the_rule_picks(self):
+        for label, line in (("x", "Obtain Crystals x10"), ("times sign", "Obtain Crystals ×10")):
+            with self.subTest(label):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(self.with_line(DOC_A_GRADE, line), count=daily.DOCUMENT_SETTLE + 1)
+                self.assertEqual([STAMP], self.task.swipes)
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
+
+    def test_a_b_grade_document_is_stamped_as_the_rule_picks(self):
+        self.passes(DOC_B_GRADE, count=daily.DOCUMENT_SETTLE + 1)
+        self.assertEqual([STAMP], self.task.swipes)
+
+    def test_any_other_crystal_line_on_a_document_still_leaves_it_pending(self):
+        for line in ("10 Crystals", "Crystals x10", "Use Crystals", "Obtain Crystals", "Obtain Crystals x", "Obtain Crystal x10",
+                     "Obtain Crystals x10 Purchase", "Spend Crystals x10"):
+            with self.subTest(line):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(self.with_line(DOC_A_GRADE, line), count=daily.DOCUMENT_SETTLE + 1)
+                self.assertLeftPending()
+
+    def test_the_crystal_reward_outside_both_options_still_leaves_the_document_pending(self):
+        for where in ((0.30, 0.40), (0.583, 0.10), (0.735, 0.80)):
+            with self.subTest(where=where):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(DOC_A_GRADE + (("Obtain Crystals x10", *where),), count=daily.DOCUMENT_SETTLE + 1)
+                self.assertLeftPending()
+
+    def test_a_cost_beside_the_crystal_reward_still_leaves_the_document_pending(self):
+        self.passes(DOC_A_GRADE + (("Consume Crystals x5", 0.86, 0.55),), count=daily.DOCUMENT_SETTLE + 1)
+        self.assertLeftPending()
+
+    def test_a_grade_without_the_stamp_caption_is_no_document_and_stops_with_no_drag(self):
+        no_caption = tuple(box for box in DOC_A_GRADE if not box[0].startswith("Drag the stamp"))
+        self.assertFalse(daily.on_document(self.task.show(no_caption)))
+        self.passes(no_caption, count=daily.UNKNOWN_SECONDS + 1)
+        self.assertEqual([], self.task.swipes)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual([], self.task.keys)
+        self.assertStopped("Daily does not know this screen and pressed nothing")
+
+    def test_a_grade_away_from_its_place_is_no_document(self):
+        moved = tuple(("A-Grade", 0.118, 0.563) if name == "A-Grade" else (name, x, y) for name, x, y in DOC_A_GRADE)
+        self.assertFalse(daily.on_document(self.task.show(moved)))
+        self.passes(moved, count=daily.DOCUMENT_SETTLE + 1)
+        self.assertEqual([], self.task.swipes)
+
+    def test_off_a_document_the_crystal_reward_is_still_refused(self):
+        self.assertTrue(daily.refused("Obtain Crystals x10"))
+        self.assertTrue(daily.refused("Obtain Crystals ×10"))
+        no_grade = tuple(box for box in DOC_A_GRADE if box[0] != "A-Grade")
+        self.assertFalse(daily.handle_daily_policy_document(self.task.show(no_grade)))
+        self.assertEqual("the screen reads 'Obtain Crystals x10'", daily.hard_stop_sign(self.task))
+        self.passes(no_grade, count=daily.UNKNOWN_SECONDS + 1)
+        self.assertEqual([], self.task.swipes)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual([], self.task.keys)
+        self.assertStopped("Daily does not know this screen and pressed nothing")
+        self.task = Task()
+        self.assertTrue(daily.press(self.task, daily.ARK_ENTRY, FakeBox("Obtain Crystals x10", 0.883, 0.522)))
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("would have pressed 'Obtain Crystals x10'")
+
+
+class TestGreeting(Policies):
+    """Nono's greeting on the day's first Ark City visit, which Esc does not close."""
+
+    def setUp(self):
+        super().setUp()
+        self.entered()
+
+    def test_each_read_of_the_greeting_is_known_and_her_name_alone_is_not(self):
+        for label, texts in (("typing", GREETING_TYPING), ("first", GREETING_FIRST), ("misread", GREETING_MISREAD), ("second", GREETING_SECOND)):
+            with self.subTest(label):
+                self.assertTrue(daily.on_greeting(self.task.show(texts)))
+        for label, texts in (("name only", (("Nono", 0.122, 0.755), ("9", 0.417, 0.873), ("Space", 0.936, 0.912))),
+                             ("line only", (("Captain! Welcome back!", 0.2, 0.835),)), ("office", OFFICE), ("overview", OVERVIEW)):
+            with self.subTest(label):
+                self.assertFalse(daily.on_greeting(self.task.show(texts)))
+
+    def test_her_two_lines_get_a_tap_each_and_then_the_overview_opens_the_office(self):
+        self.passes(GREETING_FIRST)
+        self.passes(GREETING_SECOND, count=daily.NAV_WAIT)
+        self.passes(OVERVIEW)
+        self.assertPressed(daily.GREETING_NEXT, daily.GREETING_NEXT, daily.OFFICE_ENTRY)
+        self.assertEqual([], self.task.keys)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_from_the_lobby_the_greeting_is_passed_on_the_way_to_the_office(self):
+        self.state()["entered"] = None
+        self.passes(LOBBY_POLICIES)
+        self.passes(GREETING_TYPING)
+        self.passes(GREETING_MISREAD, count=daily.NAV_WAIT)
+        self.passes(GREETING_SECOND, count=daily.NAV_WAIT)
+        self.passes(OVERVIEW)
+        self.assertPressed(daily.ARK_ENTRY, daily.GREETING_NEXT, daily.GREETING_NEXT, daily.GREETING_NEXT, daily.OFFICE_ENTRY)
+        self.assertEqual([], self.task.keys)
+
+    def test_a_greeting_still_showing_after_three_taps_meets_the_unknown_screen_stop_without_esc(self):
+        taps = daily.TAP_LIMITS[daily.GREETING_NEXT]
+        self.assertEqual(3, taps)
+        self.passes(GREETING_FIRST, count=(taps - 1) * daily.NAV_WAIT + 1 + daily.UNKNOWN_SECONDS)
+        self.assertPressed(*[daily.GREETING_NEXT] * taps)
+        self.assertEqual(0, self.task.disabled)
+        self.passes(GREETING_FIRST)
+        self.assertPressed(*[daily.GREETING_NEXT] * taps)
+        self.assertEqual([], self.task.keys)
+        self.assertStopped("Daily does not know this screen and pressed nothing for 30s")
+        self.assertIn("not skipping: Nono's greeting still shows, where Esc does nothing", self.task.logged)
+
+    def test_the_other_greeting_gets_its_taps_too(self):
+        for texts in GREETING_OTHER:
+            self.passes(texts, count=daily.NAV_WAIT)
+        self.assertPressed(*[daily.GREETING_NEXT] * len(GREETING_OTHER))
+        self.assertEqual([], self.task.keys)
+
+    def test_a_story_scene_where_nono_speaks_gets_no_tap_and_no_esc(self):
+        for label, texts in (("tutorial", STORY_SCENE), ("greeting under the story bar", GREETING_FIRST + (("Ctrl", 0.894, 0.079),))):
+            with self.subTest(label):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(texts, count=daily.UNKNOWN_SECONDS + 1)
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual([], self.task.keys)
+                self.assertStopped("Daily does not know this screen and pressed nothing for 30s")
+
+    def test_a_word_no_press_may_touch_beside_her_line_gets_no_tap(self):
+        self.passes(GREETING_FIRST + (("Nono's Shop", 0.781, 0.923),), count=daily.UNKNOWN_SECONDS + 1)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual([], self.task.keys)
+        self.assertStopped("Daily does not know this screen and pressed nothing for 30s")
+
+    def test_a_dialog_over_her_line_gets_no_tap_and_meets_the_unknown_screen_stop(self):
+        self.assertTrue(daily.on_greeting(self.task.show(STORY_SKIP_PROMPT)))
+        self.passes(STORY_SKIP_PROMPT, count=daily.UNKNOWN_SECONDS + 1)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual([], self.task.keys)
+        self.assertStopped("Daily does not know this screen and pressed nothing for 30s")
+
+    def test_off_the_chore_the_greeting_gets_no_tap(self):
+        self.state()["steps"][daily.POLICIES] = daily.DONE
+        self.state()["policies"]["home"] = True
+        self.assertFalse(daily.handle_daily_greeting(self.task.show(GREETING_FIRST)))
+        self.assertIsNone(daily.hard_stop_sign(self.task))
+        self.assertEqual([], self.task.clicks)
 
 
 if __name__ == "__main__":

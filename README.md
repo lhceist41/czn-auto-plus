@@ -243,9 +243,9 @@ While the Lobby shows waiting policies, Daily then opens Ark City's Policy Offic
 3 a run. It scores both options of a document: their Policy Points, plus 10 for each Research Note, which is what
 Nono's Shop asks for one. On a tie the option that lowers fewer indices wins, then the one that raises them more, then
 the right one. Daily stamps a document only when that rule picks its right option, both options have read for 2 seconds
-and nothing on it shows a price or Crystals, and it tries a stamp that did not take once more. A document whose rule
-picks the left option stays pending, and the finish message names it, because Daily cannot place that stamp yet. It
-never presses Propose policy.
+and nothing on it shows a price or Crystals other than an option's `Obtain Crystals` reward, and it tries a stamp that
+did not take once more. A document whose rule picks the left option stays pending, and the finish message names it,
+because Daily cannot place that stamp yet. It never presses Propose policy.
 
 When the Simulation step made an entry or the invest step a spend, Daily then opens the Activity window once more
 and claims what those earned on its tabs, the same way as before. The finish message adds those claims to the
