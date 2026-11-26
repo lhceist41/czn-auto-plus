@@ -54,8 +54,9 @@ NODE = re.compile(r"#\d{2}")
 # How a relayed run reads these Chaos settings, whatever the player saved. Re-observing pays event currency, and the
 # Storage Limit minimum re-observes on its own (the story Chaos offered 110 against the default 120). Additional Loot uses
 # weekly Loot Certification Cards, healing a Mental Breakdown pays a Communication Pass or gold, a Zero System merge pays
-# Credits or Chaos Orbs, and End of Memory's Processing uses materials. The save threshold deletes saves. The last four
-# escape or leave a run early to farm, which would never clear the stage.
+# Credits or Chaos Orbs, and End of Memory's Processing uses materials. The save threshold deletes saves. The next four
+# escape or leave a run early to farm, which would never clear the stage. Every relay restarts the run count, so a run
+# limit would stop the run before it reached the chapter map.
 RELAYED_SETTINGS = {
     REOBSERVE: False,
     SAVE_LIMIT_KEY: 0,
@@ -68,6 +69,7 @@ RELAYED_SETTINGS = {
     "刷初始卡牌": "",
     "首层刷特定闪光": False,
     "只打第一层": False,
+    "几轮后停止(0为不停止)": 0,
 }
 # The modules whose `_get_config_value` the Chaos handlers read through, upstream's and the fork's alike.
 READERS = ("utils", "utils_chaos")

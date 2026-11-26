@@ -62,7 +62,7 @@ LOBBY = (("等级", 0.054, 0.049), ("故事", 0.884, 0.156), ("Act 1-Chapter 1, 
 BANDS = {"team_chaos_dimmed": 798, "team_battle_dimmed": 625}
 # Each slot's column in those bands, as pixel x ranges, for blanking one out.
 SLOT_COLUMNS = ((0, 307), (326, 710), (730, 1114))
-# How a relayed run must read each setting that spends, deletes or abandons the run, written out here rather than read
+# How a relayed run must read each setting that spends, deletes, abandons or stops the run, written out here rather than read
 # from the module under test, so dropping a key there fails a test.
 RELAYED_SETTINGS = {
     "Re-observe Bad Modifiers": False,
@@ -76,6 +76,7 @@ RELAYED_SETTINGS = {
     "刷初始卡牌": "",
     "首层刷特定闪光": False,
     "只打第一层": False,
+    "几轮后停止(0为不停止)": 0,
 }
 # A stand-in `utils_chaos`: it binds `utils`'s reader at import, as upstream's does, and its handlers read that binding.
 UTILS_CHAOS = (
@@ -503,7 +504,7 @@ class TestRelayedSettings(unittest.TestCase):
             reobserve.REOBSERVE: True, reobserve.SAVE_LIMIT_KEY: 120, loot_cards.CLAIMING: True, "治疗崩溃": True,
             zero_system.CODEX_MERGE: zero_system.CHAOS_MERGE, zero_system.MAX_MERGES: 3, "Enter End of Memory": True,
             "保留大于多少TB的存档": 62000, "刷空档": True, "刷初始卡牌": "Sword", "首层刷特定闪光": True, "只打第一层": True,
-            reobserve.MODIFIER_BLACKLIST: ["Plague"], "游戏语言": "English",
+            "几轮后停止(0为不停止)": 3, reobserve.MODIFIER_BLACKLIST: ["Plague"], "游戏语言": "English",
         })
         self.saved = dict(self.task.config)
         self.reader = story_relay.relayed_settings(utils._get_config_value)
