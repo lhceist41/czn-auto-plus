@@ -32,7 +32,11 @@ CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok
 
 ## 2026-11-26
 
-Daily logs in from the game's title screen by itself, spends Aether in Simulation after investing when it does not yet know what the Goal Combatants are short of, claims the Activity rewards its own Simulation and invest steps earned, Chaos finishes the last run's closing screens and keeps its saves before **Stop After This Many Runs** stops it, a skip on a Dream Park popup that ignores Esc now closes the popup by its X, and the app drives only the game window and never starts or contacts an Android emulator.
+Daily approves waiting policies whose rule picks the right document and claims the ready Exploration rewards, logs in from the game's title screen by itself, spends Aether in Simulation after investing when it does not yet know what the Goal Combatants are short of, claims the Activity rewards its own Simulation and invest steps earned, Chaos finishes the last run's closing screens and keeps its saves before **Stop After This Many Runs** stops it, a skip on a Dream Park popup that ignores Esc now closes the popup by its X, and the app drives only the game window and never starts or contacts an Android emulator.
+
+### New
+
+- **Daily:** two new chores. While the Lobby shows waiting policies, Daily opens Ark City's Policy Office after the invest step and approves them with the stamp, up to 3 a run. It scores both options of a document by their Policy Points plus 10 for each Research Note; on a tie the option that lowers fewer indices wins, then the one that raises them more, then the right one. It stamps only when that rule picks the right option, both options have read for 2 seconds and nothing shows a price or Crystals, and retries a stamp that did not take once. A document whose rule picks the left option stays pending, and the finish message names it. Last of all, Daily opens The Blue Pot's Reward Info from the Lobby's Chaos, claims the Exploration Record's ready First Achievement Rewards and goes back to the Lobby. It never presses The Blue Pot's Enter or anything that starts a run, and when the game asks whether to enter a Chaos run still open, it presses nothing on that prompt and stops after 10 seconds. A Lobby without its Chaos caption skips that chore. The finish message names the approvals and the Exploration claim.
 
 ### Changed
 

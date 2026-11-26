@@ -221,7 +221,8 @@ class TestOrder(Sim):
     """The step sits between Dream Park and invest, then the late claims; the Recharge stop runs first, the entry catch-all last."""
 
     def test_step_and_handler_order(self):
-        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "sim", "invest", "late_claims"], [step.name for step in daily.STEPS])
+        self.assertEqual(["mail", "activity", "achievement", "carnival", "dream_park", "sim", "invest", "policies", "late_claims", "exploration"],
+                         [step.name for step in daily.STEPS])
         names = [handler.__name__ for handler in OWN]
         self.assertEqual(names.index("handle_daily_overtime") + 1, names.index("handle_daily_sim_recharge"))
         sims = [index for index, name in enumerate(names) if name.startswith("handle_daily_sim_") and name != "handle_daily_sim_recharge"]

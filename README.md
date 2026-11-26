@@ -26,7 +26,8 @@
   Path of a Captain's tiers, runs Nightmare Dream Park with the park's own profit while the event is on, and promotes and
   levels the Combatants you name from materials you already own. With Spend Aether in Simulation on, it also spends
   spare Aether in Simulation on what those Combatants are short of, or on Combatant Level Up Materials when you name
-  none.
+  none. It approves waiting policies in Ark City's Policy Office and claims the ready Exploration rewards of The Blue
+  Pot.
 - **Chaos Manifestation:** walks from the Lobby to The Blue Pot and plays whole runs: routes, events, cards, shops,
   equipment and fights.
 - **Sortie:** plays whole Sortie runs and picks every card in its fights itself.
@@ -238,9 +239,23 @@ on two days is left alone for 7 days. Neither file needs editing. The finish mes
 many entries, on which stage, Difficulty and Combat Efficiency, the Aether count before and after, why the step ended,
 and any material left alone.
 
-When the Simulation step made an entry or the invest step a spend, Daily ends by opening the Activity window once more
-and claiming what those earned on its tabs, the same way as before. The finish message adds those claims to the
+While the Lobby shows waiting policies, Daily then opens Ark City's Policy Office and approves them with the stamp, up to
+3 a run. It scores both options of a document: their Policy Points, plus 10 for each Research Note, which is what
+Nono's Shop asks for one. On a tie the option that lowers fewer indices wins, then the one that raises them more, then
+the right one. Daily stamps a document only when that rule picks its right option, both options have read for 2 seconds
+and nothing on it shows a price or Crystals, and it tries a stamp that did not take once more. A document whose rule
+picks the left option stays pending, and the finish message names it, because Daily cannot place that stamp yet. It
+never presses Propose policy.
+
+When the Simulation step made an entry or the invest step a spend, Daily then opens the Activity window once more
+and claims what those earned on its tabs, the same way as before. The finish message adds those claims to the
 Activity counts.
+
+Last, Daily presses the Lobby's Chaos, opens Chaos Manifestation and The Blue Pot, presses its Reward Info and claims the
+Exploration Record's ready First Achievement Rewards, then goes back to the Lobby by the back arrows. It never presses
+The Blue Pot's Enter, the Team Formation or anything else that starts a run. When the game asks whether to enter a
+Chaos run still open, Daily presses nothing on that prompt and stops after 10 seconds: finish or leave the run in Chaos,
+then press Start again. A Lobby without its Chaos caption skips this step.
 
 ### Chaos Manifestation
 
@@ -308,6 +323,8 @@ Activity counts.
   spends a Communication Pass or gold to treat a Mental Breakdown, is off by default.
 - **Game prompts:** it ticks "Do not show" on both Story skip dialogs (until your next login) and on Battle Prep (for
   the day).
+- **Policies:** Daily approves waiting policies in Ark City's Policy Office by the rule under [Daily](#daily), which
+  changes the city's indices the way that option says.
 - **Your settings stay on your PC:** the config sharing the base project offers is switched off.
 
 ## Stops and notifications

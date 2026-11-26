@@ -1,0 +1,566 @@
+"""Check that Daily approves waiting policies in Ark City's Policy Office only when the choice rule picks the right document.
+
+The screens are the boxes OCR read off the Global client's Lobby, Ark City, the Policy Office, four recorded documents and
+the screen an approval opens. The rule: score is Policy Points plus 10 per Research Note; on a tie fewer `Reduce` lines,
+then the larger index rise, then the right document. What Daily must never do: drag on a document whose rule picks the
+left option, on one that shows a price or Crystals, before the document has read whole for 2 seconds, or more often than
+its limits; press Propose policy.
+"""
+
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
+
+from src.en import daily  # noqa: E402
+from tests.fakes import FakeBox  # noqa: E402
+from tests.TestDailyMode import Daily, Task, run_pass  # noqa: E402
+
+# The Lobby with three policies waiting under Ark City.
+LOBBY_POLICIES = (
+    ("等级", 0.054, 0.047), ("N", 0.136, 0.032), ("42/240+", 0.703, 0.049), ("E", 0.833, 0.048), ("故事", 0.884, 0.156),
+    ("Sortie", 0.885, 0.267), ("Simulation", 0.874, 0.354), ("Chaos", 0.891, 0.442), ("方舟城市", 0.883, 0.522), ("Awaiting policies 3", 0.855, 0.555),
+    ("Combatants", 0.867, 0.617), ("EVENT", 0.822, 0.704), ("营救", 0.886, 0.705),
+)
+LOBBY_NONE = tuple(box for box in LOBBY_POLICIES if not box[0].startswith("Awaiting"))
+LOBBY_ZERO = LOBBY_NONE + (("Awaiting policies 0", 0.855, 0.555),)
+LOBBY_TWO = LOBBY_NONE + (("Awaiting policies 2", 0.855, 0.555),)
+# Ark City's overview, the Policy Office's label read together with the Starshine Diner's.
+OVERVIEW = (
+    ("(cid:)", 0.042, 0.043), ("方舟城市", 0.118, 0.046), ("N", 0.972, 0.031), ("Main Street", 0.308, 0.244), ("Academy", 0.692, 0.231),
+    ("Vacation Spot", 0.223, 0.48), ("Administrative District", 0.805, 0.454), ("Policy Office+Starshine Diner", 0.288, 0.922),
+    ("Garden Cafe", 0.444, 0.922), ("创伤中心", 0.556, 0.924), ("Research", 0.668, 0.907), ("Facility", 0.668, 0.938), ("Nono's Shop", 0.781, 0.923),
+)
+# The Policy Office with three policies to review.
+OFFICE = (
+    ("Policy Office", 0.139, 0.047), ("-", 0.977, 0.021), ("-23", 0.079, 0.151), ("Nono", 0.303, 0.099), ("awaiting your approval. Please", 0.496, 0.297),
+    ("Captain! There are 3 policies", 0.497, 0.263), ("C-Grade", 0.763, 0.294), ("have a look at them!", 0.498, 0.331), ("0", 0.091, 0.387),
+    ("Propose policy", 0.654, 0.494), ("Current Grade", 0.119, 0.563), ("0", 0.219, 0.563), ("Crisis Management", 0.692, 0.545),
+    ("Countermeasure", 0.681, 0.588), ("Happiness", 0.081, 0.634), ("30/100", 0.206, 0.633), ("Lucas", 0.63, 0.644), ("Administrative Index", 0.096, 0.722),
+    ("27/100", 0.207, 0.722), ("Economic Activity", 0.098, 0.815), ("27/100", 0.207, 0.817), ("Public Order Index", 0.094, 0.903), ("25", 0.192, 0.908),
+    ("/100", 0.215, 0.907), ("Policies in need of review", 0.699, 0.925), ("3/3", 0.936, 0.925),
+)
+# The office with two policies waiting: the review line gives way to the recruitment line and its timer. Below it the same
+# office with none left, its card and Nono's words taken out and the count at 0.
+OFFICE_TWO = (
+    ("Policy Office", 0.139, 0.047), ("-25", 0.083, 0.150), ("Nono", 0.303, 0.099), ("Captain! There are 2 policies", 0.497, 0.263),
+    ("awaiting your approval. Please", 0.497, 0.299), ("-Grad", 0.787, 0.293), ("have a look at them", 0.496, 0.330), ("0", 0.091, 0.387),
+    ("Propose policy", 0.678, 0.494), ("Current Grade", 0.119, 0.563), ("Stabilization Field", 0.708, 0.542), ("Control", 0.665, 0.588),
+    ("Happiness", 0.081, 0.633), ("30/100", 0.206, 0.633), ("Tressa", 0.657, 0.644), ("Administrative ndex", 0.096, 0.722), ("27/100", 0.207, 0.723),
+    ("= Economic Activity", 0.100, 0.815), ("25/100", 0.205, 0.817), ("Public Oorder Index", 0.094, 0.902), ("25", 0.193, 0.908),
+    ("O Policy Recruitment in progress | 03:36:48", 0.746, 0.927), ("2/3", 0.935, 0.925),
+)
+OFFICE_EMPTY = tuple(box for box in OFFICE_TWO if box[0] not in (
+    "Captain! There are 2 policies", "awaiting your approval. Please", "have a look at them", "-Grad", "Stabilization Field", "Control", "Tressa",
+    "2/3")) + (("0/3", 0.935, 0.925),)
+# The two-policy office with only its bottom line read, with only its count read, and with one policy left.
+OFFICE_LINE_ONLY = tuple(box for box in OFFICE_TWO if box[0] != "2/3")
+OFFICE_COUNT_ONLY = tuple(box for box in OFFICE_TWO if not box[0].startswith("O Policy Recruitment"))
+OFFICE_ONE = tuple(("1/3", x, y) if name == "2/3" else ("Crisis Management", x, y) if name == "Stabilization Field"
+                   else ("Countermeasure", x, y) if name == "Control" else (name, x, y) for name, x, y in OFFICE_TWO)
+# The four documents on record. Today's: Cute Rabbit Doll and 10 Policy Points, or Public Order +2 and 10 Policy Points.
+DOC_TODAY = (
+    ("Policy Office", 0.14, 0.047), ("C-Grade", 0.345, 0.055), ("Crisis Management Countermeasure", 0.584, 0.055), ("N", 0.973, 0.031), ("D-23", 0.075, 0.15),
+    ("Immediate Emergency Repair and", 0.608, 0.22), ("Phased Damage Recovery", 0.861, 0.187), ("Life Support System Restoration", 0.607, 0.256),
+    ("and System Restart", 0.86, 0.222), ("1 Day(s) Reduced", 0.586, 0.312), ("1 Day(s) Reduced", 0.839, 0.277), ("Obtain Cute Rabbit", 0.62, 0.364),
+    ("Index by 2", 0.803, 0.362), ("Increase Public Order", 0.84, 0.332), ("Dollx1", 0.58, 0.398), ("Obtain Policy Point", 0.622, 0.454), ("×10", 0.82, 0.448),
+    ("Obtain Policy Point", 0.873, 0.417), ("×10", 0.57, 0.487), ("Current Grade", 0.118, 0.563), ("Happiness", 0.081, 0.633), ("30/100", 0.206, 0.631),
+    ("Administrative Index", 0.097, 0.721), ("27/100", 0.204, 0.724), ("= Economic Activity", 0.095, 0.814), ("27/100", 0.207, 0.816),
+    ("Public Order Index", 0.096, 0.905), ("25/100", 0.206, 0.908), ("Drag the stamp onto the document to approve it", 0.735, 0.951),
+)
+# The first, under the tutorial's tip: Administrative +3, Public Order -1 and 10 Policy Points, or Administrative +2 and 10.
+DOC_FIRST = (
+    ("Policy Office", 0.140, 0.047), ("N", 0.972, 0.029), ("C-Grade", 0.346, 0.057), ("Systematic Emergency Evacuation", 0.583, 0.056), ("26", 0.122, 0.154),
+    ("Area Closure Process", 0.608, 0.219), ("Improvement", 0.607, 0.257), ("Evacuation Drills", 0.861, 0.222), ("Regularization of", 0.863, 0.186),
+    ("①", 0.528, 0.314), (") 1 Day(s) Reduced", 0.595, 0.312), ("1 Day(s) Reduced", 0.838, 0.277), ("Increase Administrative", 0.595, 0.365),
+    ("Index by 3", 0.552, 0.399), ("Index by 2", 0.803, 0.362), ("Increase Administrative", 0.847, 0.332), ("Reduce Public Order Index", 0.606, 0.450),
+    ("×10", 0.820, 0.448), ("Obtain Policy Point", 0.872, 0.417), ("Management Index will vary depending", 0.289, 0.529),
+    ("The Time Required and Effect on City", 0.284, 0.494), ("by1", 0.531, 0.485), ("on the proposal, soread carefully", 0.268, 0.563), ("×10", 0.571, 0.567),
+    ("Obtain Policy Point", 0.623, 0.535), ("Happiness", 0.093, 0.634), ("before giving it your stamp of approval!", 0.290, 0.597),
+    ("。Administrative Index", 0.096, 0.723), ("25/100", 0.207, 0.723), ("Economic Activity", 0.094, 0.815), ("25/100", 0.206, 0.816), ("®", 0.043, 0.901),
+    ("Public Order Index", 0.105, 0.907), ("25/100", 0.206, 0.908), ("Drag the stamp onto the document to approve it", 0.735, 0.951),
+)
+# Economic +3, Happiness -1 and 10 Policy Points, or Economic +2 and 1 Research Note.
+DOC_NOTES = (
+    ("Policy Office", 0.140, 0.047), ("C-Grade", 0.345, 0.057), ("Stabilization Field Control", 0.583, 0.055), ("D-25", 0.076, 0.150),
+    ("Activating Gravity", 0.607, 0.221), ("Suppression Field", 0.607, 0.256), ("Stabilization Standards", 0.860, 0.222), ("Raising Environmental", 0.862, 0.187),
+    ("1 Day(s) Reduced", 0.586, 0.312), ("①1 Day(s) Reduced", 0.838, 0.279), ("Increase Economic Activity", 0.606, 0.366),
+    ("Increase Economic Activity", 0.858, 0.333), ("by2", 0.783, 0.363), ("by3", 0.531, 0.401), ("Reduce Happiness by 1", 0.595, 0.451),
+    ("Notes x1", 0.836, 0.448), ("Obtain Research", 0.863, 0.416), ("Current Grade", 0.118, 0.562), ("×10", 0.572, 0.538), ("Obtain Policy Point", 0.623, 0.505),
+    ("Happiness", 0.081, 0.633), ("30/100", 0.207, 0.631), ("Administrative Index", 0.107, 0.724), ("27/100", 0.207, 0.724), ("Economic Activity", 0.095, 0.814),
+    ("25/100", 0.206, 0.816), ("Public Order Index", 0.096, 0.905), ("25/100", 0.206, 0.908), ("Drag the stamp onto the document to approve it", 0.735, 0.951),
+)
+# Public Order +3, Administrative -1 and 10 Policy Points, or 5 Potential Disks and 10 Policy Points.
+DOC_DISKS = (
+    ("Policy Office", 0.140, 0.047), ("C-Grade", 0.345, 0.055), ("Crisis Management Countermeasure", 0.583, 0.055), ("0-24", 0.076, 0.150),
+    ("Immediate Emergency Repair and", 0.608, 0.220), ("Phased Damage Recovery", 0.861, 0.188), ("Life Support System Restoration", 0.607, 0.256),
+    ("and System Restart", 0.860, 0.223), ("1 Day(s) Reduced", 0.586, 0.312), ("①1 Day(s) Reduced", 0.839, 0.278), ("Increase Public Order", 0.588, 0.365),
+    ("x5", 0.817, 0.362), ("Obtain Potential Disk", 0.879, 0.333), ("Index by 3", 0.551, 0.399), ("Reduce Administrative", 0.592, 0.451),
+    ("Index by 1", 0.552, 0.484), ("x10", 0.820, 0.451), ("Obtain Policy Point", 0.872, 0.422), ("Current Grade", 0.118, 0.563),
+    ("Obtain Policy Point", 0.623, 0.535), ("×10", 0.572, 0.567), ("Happiness", 0.081, 0.633), ("30/100", 0.207, 0.632), ("Administrative Index", 0.097, 0.721),
+    ("27/100", 0.202, 0.724), ("= Economic Activity", 0.095, 0.814), ("27/100", 0.206, 0.816), ("Public Order Index", 0.096, 0.905), ("25/100", 0.206, 0.908),
+    ("Drag the stamp onto the document to approve it", 0.735, 0.951),
+)
+# The screens the two approvals opened.
+RESULT_NOTES = (
+    ("Policy Office", 0.140, 0.047), ("C-Grade", 0.345, 0.056), ("Stabilization Field Control", 0.583, 0.054), ("D-24", 0.111, 0.149),
+    ("This might just be..a lucky break!", 0.643, 0.174), ("Economic Activity", 0.608, 0.350), ("25", 0.844, 0.348), (">", 0.876, 0.350), ("27", 0.939, 0.346),
+    ("Items Obtained", 0.599, 0.420), ("Current Grade", 0.117, 0.562), ("Happiness", 0.080, 0.631), ("30/100", 0.206, 0.631),
+    ("Administrative Index", 0.107, 0.723), ("27/100", 0.207, 0.724), ("= Economic Activity", 0.095, 0.815), ("27/100", 0.207, 0.816),
+    ("Time remaining until operations review", 0.694, 0.845), ("D-24", 0.926, 0.845), ("Public Order Index", 0.096, 0.905), ("25/100", 0.205, 0.908),
+    ("Affinity", 0.582, 0.923), ("▲ 10", 0.730, 0.925),
+)
+RESULT_DISKS = (
+    ("Policy Office", 0.140, 0.047), ("C-Grade", 0.345, 0.056), ("Crisis Management Countermeasure", 0.584, 0.054), ("D-23", 0.110, 0.150),
+    ("I was just thinking the same thing. We're sympatico!", 0.709, 0.174), ("Items Obtained", 0.599, 0.351), ("5", 0.881, 0.433), ("10", 0.948, 0.433),
+    ("Current Grade", 0.118, 0.563), ("Happiness", 0.082, 0.633), ("30/100", 0.207, 0.631), ("Administrative ndex27/100", 0.131, 0.721),
+    ("☰ Economic Activity", 0.096, 0.814), ("27/100", 0.207, 0.817), ("Time remaining until operations review", 0.693, 0.845), ("D-23", 0.927, 0.845),
+    ("Ppublic Order Index", 0.096, 0.905), ("25/100", 0.205, 0.908), ("Affinity", 0.582, 0.923), ("▲ 10", 0.730, 0.925),
+)
+# Today's document with the left option paying 20 Policy Points, which the rule picks.
+DOC_LEFT = tuple(("×20", x, y) if (name, x) == ("×10", 0.57) else (name, x, y) for name, x, y in DOC_TODAY)
+# Today's document with a mark read before an item line, the way OCR reads a line's triangle or reward icon. The rule
+# picks the left option in each. A rise: Public Order +3 and 10 Policy Points, or Public Order +2 and 10.
+DOC_RISE_MARK = tuple(box for box in DOC_TODAY if box[0] not in ("Obtain Cute Rabbit", "Dollx1")) + (
+    ("▲Increase Public Order", 0.62, 0.364), ("Index by 3", 0.58, 0.398))
+# A reduction: the Cute Rabbit Doll and 10 Policy Points, or Public Order +2, Happiness -1 and 10.
+DOC_REDUCE_MARK = DOC_TODAY + (("▼Reduce Happiness by 1", 0.85, 0.52),)
+# A reward icon: Public Order +1 and 10 Policy Points, or 10 Policy Points.
+DOC_ICON_MARK = tuple(
+    ("回Obtain Policy Point", x, y) if (name, x) == ("Obtain Policy Point", 0.622) else (name, x, y) for name, x, y in DOC_TODAY
+    if name not in ("Obtain Cute Rabbit", "Dollx1", "Increase Public Order", "Index by 2")) + (
+    ("Increase Public Order", 0.62, 0.364), ("Index by 1", 0.58, 0.398))
+# The 20 Policy Points document with its left reward line misread: a mark read as a letter, or the line not read at all.
+DOC_LETTER_MARK = tuple(("E Obtain Policy Point", x, y) if (name, x) == ("Obtain Policy Point", 0.622) else (name, x, y)
+                        for name, x, y in DOC_LEFT)
+DOC_LOST_LINE = tuple(box for box in DOC_LEFT if (box[0], box[1]) != ("Obtain Policy Point", 0.622))
+# A reward line read only in part, where the rule picks the left option: misspelt, or `Point` split off its label and read
+# a hair higher. And the left option's Policy Points read into the right column as well.
+DOC_MISSPELT = tuple(("Obtain Pollcy Point", x, y) if name == "回Obtain Policy Point" else (name, x, y) for name, x, y in DOC_ICON_MARK)
+DOC_SPLIT_POINT = tuple(box for box in DOC_ICON_MARK if box[0] != "回Obtain Policy Point") + (
+    ("Obtain Policy", 0.60, 0.4545), ("Point", 0.66, 0.454))
+DOC_RISE = tuple(("Increase Public Order", x, y) if name == "▲Increase Public Order" else (name, x, y) for name, x, y in DOC_RISE_MARK)
+DOC_TWICE = tuple(box for box in DOC_RISE if box[0] not in ("Increase Public Order", "Index by 2") or box[1] < 0.74) + (
+    ("Obtain Policy Point", 0.873, 0.52), ("×10", 0.82, 0.55))
+# Index lines that must not vanish: a misspelt `Reduce` line on the right, apart, glued under the reward and glued under
+# the rise; a `Reduce` line marked by a letter, its amount lost; and a left option whose title begins with `Reduce`.
+DOC_MISSPELT_REDUCE = {
+    "apart": DOC_TODAY + (("Reduoe Happiness by 1", 0.85, 0.52),),
+    "under the reward": DOC_TODAY + (("Reduoe Happiness by 1", 0.85, 0.48),),
+    "under the rise": DOC_TODAY + (("Reduoe Happiness by 1", 0.85, 0.39),),
+}
+DOC_LETTER_REDUCE = DOC_TODAY + (("v Reduce Happiness", 0.85, 0.48),)
+DOC_REDUCE_TITLE = tuple(("Reduce Patrol Hours and", x, y) if name == "Immediate Emergency Repair and" else (name, x, y)
+                         for name, x, y in DOC_RISE)
+STAMP = (0.735, 0.87, 0.88, 0.36, daily.DRAG_DURATION)
+
+
+class Policies(Daily):
+    """Daily with the policy approvals left in, every chore before them done unless a test says otherwise."""
+
+    def setUp(self):
+        super().setUp()
+        for patcher in self.new_chores_left_out:
+            patcher.stop()
+        self.before_policies()
+
+    def before_policies(self):
+        """Count every chore before the policies as done, the mail claimed."""
+        steps = self.state()["steps"]
+        for step in daily.STEPS:
+            if step.name == daily.POLICIES:
+                break
+            steps[step.name] = daily.DONE
+        self.state()["mail"] = "claimed"
+
+    def passes(self, texts, count=1):
+        """Show a screen for `count` passes, a second apart, stopping once Daily has stopped."""
+        for _ in range(count):
+            if self.task.disabled:
+                return
+            run_pass(self.task.show(texts))
+            self.tick()
+
+    def entered(self):
+        self.state()["entered"] = daily.POLICIES
+
+    def options(self, texts):
+        return daily.document_options(self.task.show(texts))
+
+
+class TestChoice(Policies):
+
+    def test_the_four_documents_on_record_each_choose_the_right_option(self):
+        for label, texts in (("first", DOC_FIRST), ("notes", DOC_NOTES), ("disks", DOC_DISKS), ("today", DOC_TODAY)):
+            with self.subTest(label):
+                options = self.options(texts)
+                self.assertEqual("right", daily.policy_choice(options["left"], options["right"]))
+
+    def test_the_columns_read_each_item_with_the_amount_ocr_split_off_it(self):
+        self.assertEqual({"left": daily.Option(10, 0, 0, 0), "right": daily.Option(10, 0, 0, 2)}, self.options(DOC_TODAY))
+        self.assertEqual({"left": daily.Option(10, 0, 1, 3), "right": daily.Option(0, 1, 0, 2)}, self.options(DOC_NOTES))
+        self.assertEqual({"left": daily.Option(10, 0, 1, 3), "right": daily.Option(10, 0, 0, 0)}, self.options(DOC_DISKS))
+        self.assertEqual({"left": daily.Option(10, 0, 1, 3), "right": daily.Option(10, 0, 0, 2)}, self.options(DOC_FIRST))
+
+    def test_an_item_that_pays_by_its_number_without_its_number_leaves_the_document_unread(self):
+        unread = tuple(box for box in DOC_TODAY if (box[0], box[1]) != ("×10", 0.82))
+        self.assertIsNone(self.options(unread))
+        self.assertIsNone(self.options(tuple(box for box in DOC_TODAY if box[1] < 0.74 or box[1] > 0.95 or box[2] > 0.72)))
+
+    def test_synthetic_documents(self):
+        option = daily.Option
+        cases = {
+            "two Notes beat ten Policy Points": (option(10, 0, 0, 0), option(0, 2, 0, 0), "right"),
+            "twenty Policy Points beat one Note": (option(20, 0, 0, 0), option(0, 1, 0, 0), "left"),
+            "a reduction loses a tie on the right": (option(10, 0, 0, 0), option(10, 0, 1, 5), "left"),
+            "a reduction loses a tie on the left": (option(10, 0, 1, 5), option(10, 0, 0, 0), "right"),
+            "the larger rise wins what is left": (option(10, 0, 0, 3), option(10, 0, 0, 2), "left"),
+            "a full tie goes right": (option(10, 0, 0, 2), option(10, 0, 0, 2), "right"),
+        }
+        for label, (left, right, wanted) in cases.items():
+            with self.subTest(label):
+                self.assertEqual(wanted, daily.policy_choice(left, right))
+
+    def test_a_mark_before_an_item_line_is_no_part_of_the_item(self):
+        option = daily.Option
+        self.assertEqual({"left": option(10, 0, 0, 3), "right": option(10, 0, 0, 2)}, self.options(DOC_RISE_MARK))
+        self.assertEqual({"left": option(10, 0, 0, 0), "right": option(10, 0, 1, 2)}, self.options(DOC_REDUCE_MARK))
+        self.assertEqual({"left": option(10, 0, 0, 1), "right": option(10, 0, 0, 0)}, self.options(DOC_ICON_MARK))
+
+    def test_an_item_line_daily_cannot_place_leaves_the_document_unread(self):
+        for label, texts in (("letter", DOC_LETTER_MARK), ("lost line", DOC_LOST_LINE)):
+            with self.subTest(label):
+                self.assertIsNone(self.options(texts))
+
+    def test_a_reward_line_read_only_in_part_or_listed_twice_leaves_the_document_unread(self):
+        for label, texts in (("misspelt", DOC_MISSPELT), ("split off", DOC_SPLIT_POINT), ("twice", DOC_TWICE)):
+            with self.subTest(label):
+                self.assertIsNone(self.options(texts))
+        self.assertEqual({"left": daily.Option(10, 0, 0, 3), "right": daily.Option(10, 0, 0, 2)}, self.options(DOC_RISE))
+
+    def test_an_index_line_that_cannot_count_leaves_the_document_unread(self):
+        cases = dict(DOC_MISSPELT_REDUCE, letter=DOC_LETTER_REDUCE, title=DOC_REDUCE_TITLE)
+        for label, texts in cases.items():
+            with self.subTest(label):
+                self.assertIsNone(self.options(texts))
+
+    def test_the_duration_line_is_no_reduce_line(self):
+        for text in ("1 Day(s) Reduced", "①1 Day(s) Reduced", ") 1 Day(s) Reduced"):
+            with self.subTest(text):
+                texts = tuple(box for box in DOC_TODAY if (box[0], box[1]) != ("1 Day(s) Reduced", 0.586)) + ((text, 0.586, 0.312),)
+                self.assertEqual({"left": daily.Option(10, 0, 0, 0), "right": daily.Option(10, 0, 0, 2)}, self.options(texts))
+
+    def test_negative_control_notes_scored_as_nothing_flip_the_notes_document_left_and_nothing_drags(self):
+        with mock.patch.object(daily, "NOTE_POINTS", 0):
+            options = self.options(DOC_NOTES)
+            self.assertEqual("left", daily.policy_choice(options["left"], options["right"]))
+            self.entered()
+            self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.assertEqual([], self.task.swipes)
+        self.assertPressed(daily.DOCUMENT_BACK)
+
+
+class TestStamp(Policies):
+
+    def setUp(self):
+        super().setUp()
+        self.entered()
+
+    def test_a_right_document_is_stamped_on_a_fresh_read_two_seconds_after_it_first_read_whole(self):
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE)
+        self.assertEqual([], self.task.swipes)
+        self.passes(DOC_NOTES)
+        self.assertEqual([STAMP], self.task.swipes)
+        self.assertEqual([], self.task.clicks)
+
+    def test_a_document_still_drawing_restarts_its_two_seconds(self):
+        drawing = tuple(box for box in DOC_NOTES if box[0] != "Notes x1")
+        self.passes(DOC_NOTES)
+        self.passes(drawing)
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE)
+        self.assertEqual([], self.task.swipes)
+        self.passes(DOC_NOTES)
+        self.assertEqual([STAMP], self.task.swipes)
+
+    def test_a_left_document_is_never_stamped_and_the_chore_goes_back_with_a_note(self):
+        self.passes(DOC_LEFT, count=daily.DOCUMENT_SETTLE + 1 + daily.NAV_WAIT)
+        self.assertEqual([], self.task.swipes)
+        self.assertPressed(daily.DOCUMENT_BACK, daily.DOCUMENT_BACK)
+        self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+        self.assertIn("Crisis Management Countermeasure: the rule picks the left option, which Daily does not approve yet",
+                      daily.policies_summary(self.state()))
+
+    def test_a_mark_before_an_item_line_never_ends_in_a_drag_against_the_rule(self):
+        for label, texts in (("rise", DOC_RISE_MARK), ("reduction", DOC_REDUCE_MARK), ("icon", DOC_ICON_MARK)):
+            with self.subTest(label):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(texts, count=daily.DOCUMENT_WAIT + 1)
+                self.assertEqual([], self.task.swipes)
+                self.assertIn(daily.TARGETS[daily.DOCUMENT_BACK], self.task.clicks)
+                self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+
+    def test_a_document_with_an_item_line_daily_cannot_place_is_never_stamped(self):
+        for label, texts in (("letter", DOC_LETTER_MARK), ("lost line", DOC_LOST_LINE)):
+            with self.subTest(label):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(texts, count=daily.DOCUMENT_WAIT + 1)
+                self.assertEqual([], self.task.swipes)
+                self.assertPressed(daily.DOCUMENT_BACK)
+                self.assertIn("Crisis Management Countermeasure: its options did not read", daily.policies_summary(self.state()))
+
+    def test_a_document_with_a_half_read_reward_or_index_line_is_never_stamped(self):
+        cases = {"misspelt reward": DOC_MISSPELT, "split reward": DOC_SPLIT_POINT, "twice": DOC_TWICE, "letter reduce": DOC_LETTER_REDUCE,
+                 "reduce title": DOC_REDUCE_TITLE}
+        cases.update((f"misspelt reduce {label}", texts) for label, texts in DOC_MISSPELT_REDUCE.items())
+        for label, texts in cases.items():
+            with self.subTest(label):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(texts, count=daily.DOCUMENT_WAIT + 1)
+                self.assertEqual([], self.task.swipes)
+                self.assertPressed(daily.DOCUMENT_BACK)
+                self.assertIn("its options did not read", daily.policies_summary(self.state()))
+
+    def test_a_second_document_that_reads_like_the_one_approved_waits_its_settle_and_gets_its_own_drags(self):
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(DOC_NOTES, count=daily.STAMP_WAIT)
+        self.passes(RESULT_NOTES)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
+        self.passes(DOC_NOTES)
+        self.assertEqual([STAMP, STAMP, STAMP], self.task.swipes)
+        self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
+
+    def test_no_drag_with_a_price_or_crystals_anywhere_on_the_document(self):
+        for word in ("Crystal x60", "Purchase", "$4.99"):
+            with self.subTest(word):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(DOC_NOTES + ((word, 0.62, 0.60),), count=daily.DOCUMENT_SETTLE + 1)
+                self.assertEqual([], self.task.swipes)
+                self.assertPressed(daily.DOCUMENT_BACK)
+                self.assertIn("which Daily never approves", daily.policies_summary(self.state()))
+
+    def test_a_stamp_that_opens_nothing_is_retried_once_then_the_chore_goes_back(self):
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(DOC_NOTES, count=daily.STAMP_WAIT)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
+        self.passes(DOC_NOTES, count=daily.STAMP_WAIT)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
+        self.assertPressed(daily.DOCUMENT_BACK)
+        self.assertIn("Stabilization Field Control: the stamp did not take", daily.policies_summary(self.state()))
+        self.assertEqual(0, self.task.disabled)
+
+    def test_the_result_is_closed_once_on_its_open_middle_and_the_approval_counted(self):
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(RESULT_NOTES, count=daily.NAV_WAIT)
+        self.assertPressed(daily.POLICY_RESULT_CLOSE)
+        self.assertEqual([("Stabilization Field Control", "1 Research Note and indices up 2")], self.state()["policies"]["approved"])
+
+    def test_the_approvals_stop_at_three_a_run(self):
+        self.state()["policies"]["approved"].extend([("a", "b")] * daily.APPROVAL_CAP)
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.assertEqual([], self.task.swipes)
+        self.assertPressed(daily.DOCUMENT_BACK)
+
+    def test_the_drags_stop_at_six_a_run(self):
+        self.state()["policies"]["stamps"] = daily.STAMP_CAP
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.assertEqual([], self.task.swipes)
+        self.assertPressed(daily.DOCUMENT_BACK)
+
+    def test_off_the_chore_a_document_only_gets_its_back_arrow(self):
+        self.state()["steps"][daily.POLICIES] = daily.DONE
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.assertEqual([], self.task.swipes)
+        self.assertPressed(daily.DOCUMENT_BACK)
+
+    def test_once_the_lobby_has_read_its_screens_are_no_longer_dailys(self):
+        self.state()["steps"][daily.POLICIES] = daily.DONE
+        self.state()["policies"]["home"] = True
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.assertEqual([], self.task.swipes)
+        self.assertEqual([], self.task.clicks)
+
+
+class TestWay(Policies):
+
+    def test_the_lobby_opens_ark_city_only_while_policies_wait(self):
+        self.passes(LOBBY_POLICIES)
+        self.assertPressed(daily.ARK_ENTRY)
+        self.assertEqual(daily.POLICIES, self.state()["entered"])
+
+    def test_a_lobby_without_waiting_policies_skips_the_chore_with_no_trace(self):
+        for lobby in (LOBBY_NONE, LOBBY_ZERO):
+            with self.subTest(lobby=lobby[-1][0]):
+                self.task.clicks.clear()
+                self.state()["steps"][daily.POLICIES] = daily.PENDING
+                self.passes(lobby)
+                self.assertNotIn(daily.TARGETS[daily.ARK_ENTRY], self.task.clicks)
+                self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+                self.assertIsNone(daily.policies_summary(self.state()))
+
+    def test_the_overview_opens_the_office_and_the_merged_label_is_no_refusal(self):
+        self.entered()
+        self.passes(OVERVIEW)
+        self.assertPressed(daily.OFFICE_ENTRY)
+        self.task.clicks.clear()
+        merged = FakeBox("Policy Office+Starshine Diner", 0.288, 0.910, width=300, height=120)
+        self.task.all_texts = [merged]
+        self.assertEqual([merged], daily.boxes_at(self.task, daily.TARGETS[daily.OFFICE_ENTRY]))
+        self.assertTrue(daily.press(self.task, daily.OFFICE_ENTRY))
+        self.assertPressed(daily.OFFICE_ENTRY)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_the_office_opens_the_card_once_it_has_settled(self):
+        self.entered()
+        self.passes(OFFICE, count=daily.SETTLE)
+        self.assertEqual([], self.task.clicks)
+        self.passes(OFFICE)
+        self.assertPressed(daily.POLICY_CARD)
+
+    def test_an_office_with_two_waiting_from_the_lobby_opens_its_card(self):
+        self.passes(LOBBY_TWO)
+        self.passes(OVERVIEW)
+        self.passes(OFFICE_TWO, count=daily.SETTLE + 1)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD)
+        self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
+        self.assertEqual([], self.state()["skips"])
+
+    def test_the_office_is_known_by_its_bottom_line_alone_or_its_count_alone(self):
+        for label, office in (("line", OFFICE_LINE_ONLY), ("count", OFFICE_COUNT_ONLY)):
+            with self.subTest(label):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(office, count=daily.SETTLE + 1)
+                self.assertPressed(daily.POLICY_CARD)
+
+    def test_an_office_counting_none_ends_the_chore_at_once_without_a_card_press_and_says_so(self):
+        for label, office in (("empty", OFFICE_EMPTY), ("text in the card region", OFFICE_EMPTY + (("Stray words", 0.70, 0.55),))):
+            with self.subTest(label):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(office)
+                self.assertPressed(daily.OFFICE_BACK)
+                self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+                self.passes(office, count=daily.SETTLE + 1)
+                self.assertNotIn(daily.TARGETS[daily.POLICY_CARD], self.task.clicks)
+                self.assertEqual("policies approved: 0; the Policy Office shows no policy waiting", daily.policies_summary(self.state()))
+
+    def test_the_card_is_never_pressed_where_propose_policy_lies_under_its_point(self):
+        self.entered()
+        covered = OFFICE + (("Propose policy", 0.730, 0.550),)
+        self.passes(covered, count=daily.SETTLE + 1)
+        self.assertPressed(daily.OFFICE_BACK)
+        self.assertIn("Propose policy", daily.policies_summary(self.state()))
+
+    def test_an_office_with_nothing_left_ends_the_chore_by_its_back_arrow(self):
+        self.entered()
+        self.passes(OFFICE_EMPTY, count=daily.SETTLE + 1)
+        self.assertPressed(daily.OFFICE_BACK)
+        self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+
+    def test_two_approvals_from_the_lobby_to_the_lobby_and_the_finish_line_names_them(self):
+        self.passes(LOBBY_POLICIES)
+        self.passes(OVERVIEW)
+        self.passes(OFFICE, count=daily.SETTLE + 1)
+        self.passes(DOC_DISKS, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(RESULT_DISKS)
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(RESULT_NOTES)
+        self.passes(OFFICE_EMPTY, count=daily.SETTLE + 1)
+        self.passes(OVERVIEW)
+        steps = self.state()["steps"]
+        steps[daily.LATE] = steps[daily.EXPLORATION] = daily.DONE
+        self.passes(LOBBY_POLICIES)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.POLICY_RESULT_CLOSE,
+                           daily.OFFICE_BACK, daily.ARK_BACK)
+        self.assertStopped("; policies approved: 2 (Crisis Management Countermeasure for 10 Policy Points, "
+                           "Stabilization Field Control for 1 Research Note and indices up 2).")
+
+    def test_the_office_after_each_approval_opens_the_next_card_and_the_finish_line_names_them(self):
+        self.passes(LOBBY_POLICIES)
+        self.passes(OVERVIEW)
+        self.passes(OFFICE, count=daily.SETTLE + 1)
+        self.passes(DOC_DISKS, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(RESULT_DISKS)
+        self.passes(OFFICE_TWO, count=daily.SETTLE + 1)
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(RESULT_NOTES)
+        self.passes(OFFICE_EMPTY, count=daily.SETTLE + 1)
+        self.passes(OVERVIEW)
+        self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+        self.assertEqual([], self.state()["skips"])
+        self.assertEqual("policies approved: 2 (Crisis Management Countermeasure for 10 Policy Points, "
+                         "Stabilization Field Control for 1 Research Note and indices up 2)", daily.policies_summary(self.state()))
+        steps = self.state()["steps"]
+        steps[daily.LATE] = steps[daily.EXPLORATION] = daily.DONE
+        self.passes(LOBBY_POLICIES)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.POLICY_CARD,
+                           daily.POLICY_RESULT_CLOSE, daily.OFFICE_BACK, daily.ARK_BACK)
+        self.assertStopped("; policies approved: 2 (Crisis Management Countermeasure for 10 Policy Points, "
+                           "Stabilization Field Control for 1 Research Note and indices up 2).")
+
+    def test_three_approvals_by_way_of_the_office_each_close_their_result_and_are_named(self):
+        self.passes(LOBBY_POLICIES)
+        self.passes(OVERVIEW)
+        self.passes(OFFICE, count=daily.SETTLE + 1)
+        for document, result, office in ((DOC_DISKS, RESULT_DISKS, OFFICE_TWO), (DOC_NOTES, RESULT_NOTES, OFFICE_ONE),
+                                         (DOC_TODAY, RESULT_DISKS, OFFICE_EMPTY)):
+            self.passes(document, count=daily.DOCUMENT_SETTLE + 1)
+            self.passes(result)
+            self.passes(office, count=daily.SETTLE + 1)
+        self.passes(OVERVIEW)
+        steps = self.state()["steps"]
+        steps[daily.LATE] = steps[daily.EXPLORATION] = daily.DONE
+        self.passes(LOBBY_POLICIES)
+        self.assertEqual([STAMP] * 3, self.task.swipes)
+        self.assertEqual([], self.state()["skips"])
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.POLICY_CARD,
+                           daily.POLICY_RESULT_CLOSE, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.OFFICE_BACK, daily.ARK_BACK)
+        self.assertStopped("; policies approved: 3 (Crisis Management Countermeasure for 10 Policy Points, "
+                           "Stabilization Field Control for 1 Research Note and indices up 2, "
+                           "Crisis Management Countermeasure for 10 Policy Points and indices up 2).")
+
+    def test_the_step_runs_after_invest_and_before_the_late_claims(self):
+        names = [step.name for step in daily.STEPS]
+        self.assertEqual(names.index(daily.INVEST) + 1, names.index(daily.POLICIES))
+        self.assertEqual(names.index(daily.POLICIES) + 1, names.index(daily.LATE))
+
+    def test_the_chore_is_timed_from_its_own_start_not_the_runs(self):
+        self.state()["started"] -= 10 * daily.RUN_SECONDS
+        self.assertFalse(daily.handle_daily_overtime(self.task))
+        self.tick(daily.RUN_SECONDS - 1)
+        self.assertFalse(daily.handle_daily_overtime(self.task))
+        self.tick()
+        self.assertTrue(daily.handle_daily_overtime(self.task))
+        self.assertStopped("the policy approvals ran for 10 minutes")
+
+    def test_an_awaited_stamp_rules_out_a_skip_on_an_unknown_screen(self):
+        self.state()["policies"]["stamp"] = {"policy": "a", "option": "b", "at": 0}
+        self.assertEqual("a policy stamp awaits its outcome", daily.hard_stop_sign(self.task.show(())))
+
+    def test_the_new_limits(self):
+        for target in (daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD, daily.DOCUMENT_BACK, daily.OFFICE_BACK, daily.ARK_BACK):
+            self.assertEqual(3, daily.TAP_LIMITS[target])
+        self.assertEqual(2, daily.TAP_LIMITS[daily.POLICY_RESULT_CLOSE])
+        self.assertEqual((3, 2, 6), (daily.APPROVAL_CAP, daily.DOCUMENT_DRAGS, daily.STAMP_CAP))
+
+
+if __name__ == "__main__":
+    unittest.main()

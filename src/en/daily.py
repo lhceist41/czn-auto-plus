@@ -1,4 +1,4 @@
-"""Run the daily chores from the Lobby: close its popups, claim attendance, mail, Activity rewards, achievements and the Carnival's attendance, visit Dream Park, invest in the goal Combatants, stop on the Lobby.
+"""Run the daily chores from the Lobby: close its popups, claim attendance, mail, Activity rewards, achievements and the Carnival's attendance, visit Dream Park, invest in the goal Combatants, approve policies, claim the Exploration rewards, stop on the Lobby.
 
 The Lobby, its menu and the Mail screen sit next to buttons that delete mail, open the Shop, refill Aether with Crystals,
 open Rescue or quit the game. So Daily presses only the fixed targets in `TARGETS`, each on the one screen it belongs to,
@@ -36,6 +36,12 @@ stop. `Enter` is pressed only on the planned stage, Difficulty and cost read on 
 `确认` once, never `Retry` or `Next Difficulty`, and after every fight the Aether and Aether Cells counts must show no more
 than the entry's cost went.
 
+While the Lobby shows waiting policies, the Policy Office's documents are stamped when the choice rule picks the right
+option (`policy_choice`), each on a fresh read whole for 2 seconds with nothing `press` refuses on the screen. A document
+the rule decides for the left option is left pending: no drop on the left document has worked on the live client.
+Last, The Blue Pot's Reward Info is opened from the Lobby's Chaos to claim the Exploration Record's ready rewards. The
+detail's Enter is never pressed, and on the prompt to resume an open run nothing is pressed and no key is sent.
+
 Imported by ok-script before `ok_tasks/` is on `sys.path`, so upstream is reached only through `handlers.loaded`.
 """
 
@@ -52,7 +58,7 @@ import numpy as np
 from ok import Logger, TriggerTask
 from ok.device.interaction_methods.post_message import PostMessageInteraction
 
-from src.en import dream_park, farm_plan, invest, runs, unlock_banner
+from src.en import chaos_entry, dream_park, farm_plan, invest, runs, unlock_banner
 from src.en.handlers import loaded
 from src.en.screen import centre_of, colour_share, frame_of, hsv_of, in_region, patch_of, text_in_region
 from src.en.dialog_ticks import UNTICKED, box_state
@@ -175,6 +181,22 @@ RECHARGE_CLOSE = "Recharge Aether's X"
 FORMATION_BACK = "the formation's back arrow"
 LIST_BACK = "the stage list's back arrow"
 HUB_BACK = "the Simulation hub's back arrow"
+CHAOS_ENTRY = "the Lobby's Chaos"
+CHAOS_CARD = "the Chaos hub's Chaos Manifestation"
+PLANET = "the map's The Blue Pot"
+REWARD_INFO = "The Blue Pot's Reward Info"
+RECORD_CLAIM = "the Exploration Record's claim"
+RECORD_CLOSE = "the Exploration Record's X"
+DETAIL_BACK = "The Blue Pot's back arrow"
+MAP_BACK = "the Chaos Manifestation map's back arrow"
+CHAOS_BACK = "the Chaos hub's back arrow"
+ARK_ENTRY = "the Lobby's Ark City"
+OFFICE_ENTRY = "Ark City's Policy Office"
+POLICY_CARD = "the Policy Office's policy card"
+POLICY_RESULT_CLOSE = "the approved policy's result"
+DOCUMENT_BACK = "the policy document's back arrow"
+OFFICE_BACK = "the Policy Office's back arrow"
+ARK_BACK = "Ark City's back arrow"
 # Every Dream Park screen draws its back arrow at the same place, and each press of it takes one screen back. The
 # Achievement screen draws its own there too.
 BACK = (0.041, 0.046)
@@ -293,6 +315,25 @@ TARGETS = {
     FORMATION_BACK: SIM_BACK,
     LIST_BACK: SIM_BACK,
     HUB_BACK: SIM_BACK,
+    CHAOS_ENTRY: None,
+    CHAOS_CARD: None,
+    PLANET: None,
+    REWARD_INFO: None,
+    RECORD_CLAIM: (0.341, 0.806),
+    RECORD_CLOSE: (0.940, 0.143),
+    DETAIL_BACK: BACK,
+    MAP_BACK: BACK,
+    CHAOS_BACK: BACK,
+    ARK_ENTRY: None,
+    # The overview reads the Policy Office and the Starshine Diner as one box, so the office is pressed where it opened on
+    # the live client, on the building above the label's left half.
+    OFFICE_ENTRY: (0.220, 0.880),
+    POLICY_CARD: (0.730, 0.550),
+    # The result has no caption: a tap on its open middle closes it, kept above where an unlock banner draws its button.
+    POLICY_RESULT_CLOSE: (0.500, 0.570),
+    DOCUMENT_BACK: BACK,
+    OFFICE_BACK: BACK,
+    ARK_BACK: BACK,
 }
 # How many upgrades one park visit may press, one level each, so the cap only bounds a loop that has gone wrong, and how
 # many achievement claims: the event has 23 achievements.
@@ -321,6 +362,7 @@ DRAG_DURATION = 2
 # of a skip count afresh for each skip, so each is made once a skip at most. The unlock banner's caption counts afresh
 # for each banner, told by its line, since one level can raise two banners in a row. A Simulation entry's presses count
 # afresh for each entry, and the Difficulty steps for each formation visit; Recharge Aether's X goes once a run.
+# Reward Info and the Exploration Record's claim get one retry, the stamp's result two closes for each approval.
 TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE: 3, MAIL_CLOSE: 3, WAKE: 2, CLAIM_ALL: 2, ITEMS_CLOSE: 3,
               EVENT: 3, DREAM_PARK: 3, EVENT_LEAVE: 3, ENTER_PARK: 3, PARK_ACHIEVEMENTS: 3, PAGE_LEAVE: 3, PARK_MANAGE: 3, PARK_OPERATE: 3,
               PANEL_CLOSE: 3, PARK_LEAVE: 3, PARK_RANK: 3, RANK_UP: 2, RANK_CLOSE: 3, RANK_RESULT_CLOSE: 3, UPGRADE: UPGRADE_CAP, BUILD: 3,
@@ -335,7 +377,9 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               RESULT_CLOSE: 3, PROMOTE: 2, LEVEL_UP: 6, AUTO_REGISTER: 8, ACTIVATE: 10, ESCAPE_BACK: 1, POPUP_CLOSE: 1, GRAPHICS_CLOSE: 1, TITLE_TAP: 3,
               UNLOCK_CLOSE: 3, SIM_ENTRY: 3, COMBAT_TRAINING: 3, **{tab: 3 for tab in SIM_TABS.values()}, SIM_STAGE: 3, DIFF_RIGHT: 3,
               DIFF_LEFT: 3, LOCKED_CLOSE: 2, EFF_MINUS: 10, EFF_PLUS: 10, SIM_ENTER: 2, HIGHER_ENTER: 1, PREP_TICK: 1, PREP_ENTER: 2, AUTO: 2,
-              RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3}
+              RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3, CHAOS_ENTRY: 3, CHAOS_CARD: 3, PLANET: 3,
+              REWARD_INFO: 2, RECORD_CLAIM: 2, RECORD_CLOSE: 3, DETAIL_BACK: 3, MAP_BACK: 3, CHAOS_BACK: 3, ARK_ENTRY: 3, OFFICE_ENTRY: 3,
+              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
 LEVEL_CYCLES = 3
@@ -528,6 +572,83 @@ BAR_WIDTH = 0.06
 CAPTAIN_ENTRY_TEXT = "pathofacaptain"
 CAPTAIN_TITLE = ("The Path of a Captain", (0.70, 0.13, 0.95, 0.20))
 CAPTAIN_CLAIMS = ("Claim Reward", (0.25, 0.89, 0.99, 0.94))
+# The Blue Pot's detail, behind the Chaos hub and map that `chaos_entry` reads: the planet named at (0.761, 0.215), Reward
+# Info at (0.334, 0.900) and the Enter that starts a run at (0.935, 0.899), which nothing here presses.
+DETAIL_PLANET_REGION = (0.65, 0.18, 0.87, 0.25)
+REWARD_INFO_CAPTION = ("Reward Info", (0.25, 0.87, 0.42, 0.93))
+# The Exploration Record panel over it, and its first card's claim icon: purple on a ready card (0.301 of the patch on the
+# live capture), grey on a claimed or locked one (0.000).
+RECORD_TITLE = ("Exploration Record", (0.25, 0.12, 0.45, 0.19))
+RECORD_FIRST = ("First Achievement Reward", (0.25, 0.39, 0.50, 0.45))
+RECORD_ICON = (0.32, 0.78, 0.36, 0.83)
+PURPLE_LOW = np.array((120, 60, 80))
+PURPLE_HIGH = np.array((160, 255, 255))
+RECORD_READY_SHARE = 0.10
+# How long the map may read without The Blue Pot, as on the walk into Chaos, and how long the prompt to resume an open run
+# may show before Daily stops on it. Nothing on that prompt is pressed: its Escape abandons the run.
+PLANET_WAIT = 6
+RESUME_WAIT = 10
+# The Lobby's waiting policies, read as `Awaiting policies 3` at (0.855, 0.555) under Ark City at (0.883, 0.522).
+LOBBY_POLICIES_REGION = (0.78, 0.535, 0.93, 0.575)
+LOBBY_POLICIES = re.compile(r"awaitingpolicies(\d+)", re.ASCII)
+LOBBY_ARK = ("方舟城市", (0.84, 0.50, 0.93, 0.545))
+# Ark City's overview: its title, and the Policy Office's label, which OCR reads together with the Starshine Diner's.
+ARK_TITLE = ("方舟城市", (0.06, 0.02, 0.20, 0.08))
+ARK_OFFICE = ("policyoffice", (0.18, 0.89, 0.40, 0.95))
+# The Policy Office: its title, its bottom line and count, and the waiting policy's card, named at (0.692, 0.545). Propose
+# policy at (0.654, 0.494) is never pressed. The bottom line reads `Policies in need of review` at 3/3 only; below that
+# `Policy Recruitment in progress` and its timer stand in its place, beside the count `2/3`.
+OFFICE_TITLE = ("Policy Office", (0.06, 0.02, 0.22, 0.08))
+OFFICE_LINES = ("policiesinneedofreview", "policyrecruitmentinprogress")
+OFFICE_LINE_REGION = (0.60, 0.90, 0.85, 0.95)
+OFFICE_COUNT = re.compile(r"([0-3])/3", re.ASCII)
+OFFICE_COUNT_REGION = (0.90, 0.90, 0.97, 0.95)
+OFFICE_CARD_REGION = (0.60, 0.52, 0.80, 0.62)
+PROPOSE = "proposepolicy"
+# A document: its grade and name over the two options, and the caption under the stamp. The left option is drawn at x
+# 0.50-0.72 and the right one at 0.755-0.98, from y 0.14 to 0.72, the right one slightly higher.
+DOCUMENT_GRADE = ("C-Grade", (0.28, 0.03, 0.42, 0.08))
+DOCUMENT_NAME_REGION = (0.45, 0.03, 0.72, 0.08)
+DOCUMENT_CAPTION = ("Drag the stamp onto the document to approve it", (0.55, 0.93, 0.92, 0.97))
+OPTION_COLUMNS = {"left": (0.50, 0.17, 0.74, 0.72), "right": (0.74, 0.17, 1.0, 0.72)}
+# OCR splits a reward from its amount (`Obtain Policy Point` over `×10`, `Increase Public Order` over `Index by 2`), so a
+# box this far below the item above it is part of that item.
+ITEM_GAP = 0.05
+ITEM_STARTS = ("obtain", "increase", "reduce")
+# A line's triangle or reward icon can read as a leading mark (`▲ 10`, `= Economic Activity`, `。Administrative Index`), so
+# marks before the first letter are no part of the item. An item word in a box that starts no item, or a box ending in an
+# amount with its `×` or `by` that joins none, means a line Daily could not read; `Day(s) Reduced` is the duration, not a
+# `Reduce` line.
+ITEM_LEAD = re.compile(r"^[^a-z]+", re.ASCII)
+ITEM_WORD = re.compile(r"(?:obtain|increase|reduce)(?!d)", re.ASCII)
+ITEM_AMOUNT = re.compile(r"(?:[x×]|by)\d+$", re.ASCII)
+POLICY_POINTS = re.compile(r"obtainpolicypoints?\D*(\d+)", re.ASCII)
+RESEARCH_NOTES = re.compile(r"obtainresearch\D*notes?\D*(\d+)", re.ASCII)
+INCREASE = re.compile(r"increase\D*by(\d+)", re.ASCII)
+REDUCE = re.compile(r"reduce\D*by(\d+)", re.ASCII)
+# An index line's amount. One belongs to each `Increase` or `Reduce` item and to no reward, so an option title that starts
+# with `Reduce` has none, and a misread index line glued to an item adds one where it does not belong.
+INDEX_AMOUNT = re.compile(r"by\d+", re.ASCII)
+# Words of the rewards Daily scores. A reward item that holds one without reading as that reward is half read, not an
+# unknown reward worth nothing.
+REWARD_WORDS = ("polic", "point", "research", "note")
+# What a Research Note is worth in Policy Points: Nono's Shop sells one for 10.
+NOTE_POINTS = 10
+# The stamp's base ring, where a drag picks it up, and the right document's middle, where it is dropped. No drop on the
+# left document has worked on the live client yet, so a document whose rule picks the left option is left pending.
+STAMP_FROM = (0.735, 0.87)
+STAMP_TO_RIGHT = (0.88, 0.36)
+# How long a document must have read whole before its stamp, how long its options may fail to read before the step
+# ends, how long a drag waits for its result before one retry, and how many approvals, drags on one document and drags
+# in all one run may make: the office holds 3 policies at most.
+DOCUMENT_SETTLE = 2
+DOCUMENT_WAIT = 5
+STAMP_WAIT = 2
+APPROVAL_CAP = 3
+DOCUMENT_DRAGS = 2
+STAMP_CAP = 6
+# The screen after an approval: Items Obtained at (0.599, 0.351-0.420) with no caption to tap, and the review timer.
+POLICY_RESULT = ("Time remaining until operations review", (0.55, 0.82, 0.85, 0.87))
 
 # How long the screen may stay one Daily does not know before it stops, and how long a Lobby read stays good for a
 # Lobby whose UI has faded out after a few idle seconds, which OCR reads as nothing but the odd low-confidence scrap:
@@ -643,6 +764,9 @@ LIST_DRAG_TO = (0.78, 0.30)
 # the Aether counter at (0.945-0.952, 0.045) and the Cells count at (0.837, 0.048). A padlock right of the selected
 # Difficulty reads `日` at y 0.266.
 FORMATION_HEADER_REGION = (0.10, 0.02, 0.21, 0.07)
+# The Blue Pot's formation reads the same header and Difficulty caption, with Chaos Manifestation at (0.759, 0.102) and
+# The Blue Pot at (0.744, 0.154) where a Simulation stage writes its name. Daily presses nothing on it.
+CHAOS_FORMATION_REGION = (0.70, 0.08, 0.96, 0.18)
 DIFFICULTY_REGION = (0.80, 0.19, 0.86, 0.24)
 STAGE_NAME_REGION = (0.70, 0.13, 0.96, 0.18)
 RECOMMENDED_REGION = (0.86, 0.36, 0.95, 0.40)
@@ -752,19 +876,23 @@ Step = namedtuple("Step", "name lobby_entry menu_entry")
 # The Simulation step comes before it: its Aether refills whatever happens, and what it farms today is invested today.
 # Without a fresh goal file that has read every goal unit, it waits for the invest step instead (`sim_waits_for_invest`),
 # so it farms what the goal units are short of. The late claims take what those two earned, whichever ran last.
+# The policies come after the established chores, so a stop on their screens costs none of them, and before the late claims,
+# which take what an approval earned. The Exploration claim comes last of all, since it walks Chaos screens.
 STEPS = (Step("mail", MENU, ENVELOPE), Step("activity", MENU, ACTIVITY), Step("achievement", MENU, ACHIEVEMENT_ENTRY),
          Step("carnival", CARNIVAL_BANNER, None), Step("dream_park", MENU, EVENT), Step("sim", SIM_ENTRY, None), Step("invest", INVEST_ENTRY, None),
-         Step("late_claims", MENU, ACTIVITY))
+         Step("policies", ARK_ENTRY, None), Step("late_claims", MENU, ACTIVITY), Step("exploration", CHAOS_ENTRY, None))
 # The claims whose count is read off the screen after Items Obtained closes, as what left it, rather than one per press.
 RECOUNTED = ("milestone", "log", "carnival", "captain")
 PARK = "dream_park"
 INVEST = "invest"
 SIM = "sim"
 LATE = "late_claims"
+POLICIES = "policies"
+EXPLORATION = "exploration"
 # Each chore in the player's words, for a skip.
 CHORE_WORDS = {"mail": "the mail", "activity": "the Activity rewards", "achievement": "the achievements",
                "carnival": "the Carnival attendance", PARK: "the Dream Park visit", SIM: "the Simulation step", INVEST: "the invest step",
-               LATE: "the late Activity rewards"}
+               POLICIES: "the policy approvals", LATE: "the late Activity rewards", EXPLORATION: "the Exploration rewards"}
 # The menu captions pressed by the box OCR read, for the chores whose menu entry is a text button.
 MENU_ENTRIES = {ACTIVITY: MENU_ACTIVITY, ACHIEVEMENT_ENTRY: MENU_ACHIEVEMENT}
 # Where the park visit stands: reading the Manage panel, upgrading in Facilities, or on its way out to the achievements.
@@ -825,6 +953,7 @@ def run_state(task):
         not done yet, each skip as `(step name, frame path or None)`, the way back to the Lobby after a skip, or None, the
         line of the unlock banner whose caption was last pressed, when a frame last passed the bot unheld, the
         Simulation step's own state, when the title screen's caption was last tapped, and when the late claims started.
+        Then the policy approvals' and the Exploration claim's own state, and since when the prompt to resume a run shows.
     """
     state = vars(task).get(RUN)
     if state is None:
@@ -832,7 +961,8 @@ def run_state(task):
                  "lobby_seen": None, "unknown_since": None, "mail_seen": None, "claim_pressed": None, "woken": None, "mail": None,
                  "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
                  "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None, "unheld": None,
-                 "sim": new_sim(), "title_tapped": None, "late": {"started": None}}
+                 "sim": new_sim(), "title_tapped": None, "late": {"started": None}, "policies": new_policies(),
+                 "exploration": new_exploration(), "resume_seen": None}
         setattr(task, RUN, state)
     return state
 
@@ -910,6 +1040,30 @@ def new_invest():
     return {"started": None, "goals": None, "floor": None, "index": 0, "visit": None, "held": set(), "lines": {}, "spends": [],
             "notes": [], "misses": 0, "screen": None, "since": None, "guard": None, "spend": None, "pressed": {}, "ended": False,
             "unwritten": None, "read": {}, "home": False}
+
+
+def new_policies():
+    """Start the policy approvals' state.
+
+    Returns:
+        A dict: when the step started, the screen showing and since when, the document read whole and since when, the
+        stamp awaiting its result, the drags on the document showing and in all, the approvals as `(policy, option)`, why
+        policies were left pending, and whether the Lobby read since.
+    """
+    return {"started": None, "screen": None, "since": None, "whole": None, "whole_since": None, "stamp": None, "drags": 0,
+            "stamps": 0, "approved": [], "notes": [], "home": False}
+
+
+def new_exploration():
+    """Start the Exploration claim's state.
+
+    Returns:
+        A dict: when the step started, the screen showing and since when, since when the map has read without The Blue
+        Pot, the claim awaiting Items Obtained and when it was pressed, claims that opened something and claims in a row
+        that left the card ready, why the step ended, and whether the Lobby read since.
+    """
+    return {"started": None, "screen": None, "since": None, "no_planet": None, "claim_pressed": None, "claims": 0, "misses": 0,
+            "result": None, "home": False}
 
 
 def pending_step(task):
@@ -1225,21 +1379,22 @@ def handle_daily_held_time(task):
         return False
     held = now - last
     state["started"] += held
-    for clock in (state["park"], state["invest"], state["sim"], state["late"]):
+    for clock in (state["park"], state["invest"], state["sim"], state["late"], state["policies"], state["exploration"]):
         if clock["started"] is not None:
             clock["started"] += held
     return False
 
 
 def handle_daily_overtime(task):
-    """Stop a run that has gone on far longer than its chores take, the park visit, the Simulation step, the invest step and the late claims each timed on their own while under way."""
+    """Stop a run that has gone on far longer than its chores take, the park visit and every chore after it each timed on its own while under way."""
     state = run_state(task)
     now = time.monotonic()
     step = pending_step(task)
     if step is None:
         return False
     clocks = {PARK: (state["park"], PARK_SECONDS, "the Dream Park visit"), SIM: (state["sim"], SIM_SECONDS, "the Simulation step"),
-              INVEST: (state["invest"], INVEST_SECONDS, "the invest step"), LATE: (state["late"], RUN_SECONDS, "the late Activity claims")}
+              INVEST: (state["invest"], INVEST_SECONDS, "the invest step"), LATE: (state["late"], RUN_SECONDS, "the late Activity claims"),
+              POLICIES: (state["policies"], RUN_SECONDS, "the policy approvals"), EXPLORATION: (state["exploration"], RUN_SECONDS, "the Exploration claim")}
     if step.name in clocks:
         clock, seconds, what = clocks[step.name]
         if clock["started"] is None:
@@ -1255,7 +1410,7 @@ def handle_daily_overtime(task):
 
 
 def handle_daily_items_obtained(task):
-    """Close Items Obtained, counting what opened it: the mail's Claim All, a park achievement's ring, or an Activity or Achievement claim."""
+    """Close Items Obtained, counting what opened it: the mail's Claim All, a park achievement's ring, an Activity or Achievement claim, or the Exploration Record's."""
     if showing(task, ITEMS_TITLE) is None:
         return False
     caption = showing(task, ITEMS_CAPTION)
@@ -1280,6 +1435,10 @@ def handle_daily_items_obtained(task):
         claims["pending"], claims["misses"] = None, 0
         # The screen under it redraws its cards, so it gets time to settle again before it is read.
         claims["screen"] = None
+    exploration = state["exploration"]
+    if exploration["claim_pressed"] is not None:
+        exploration["claim_pressed"], exploration["misses"], exploration["screen"] = None, 0, None
+        exploration["claims"] += 1
     return press(task, ITEMS_CLOSE, caption)
 
 
@@ -3580,6 +3739,11 @@ def formation_header(task):
     return box_in(task, FORMATION_HEADER_REGION, equals("主战员配置")) is not None and box_in(task, DIFFICULTY_REGION, equals("difficulty")) is not None
 
 
+def chaos_formation(task):
+    """Say whether the formation showing is Chaos's, which names Chaos Manifestation and The Blue Pot above its Difficulty strip."""
+    return box_in(task, CHAOS_FORMATION_REGION, lambda text: text == chaos_entry.MANIFESTATION or cleaned(text) == chaos_entry.BLUE_POT) is not None
+
+
 def sim_formation(task):
     """Read a stage's formation whole: header, stage name, `Recommended` level, Combat Efficiency, cost, `进入` and both counters.
 
@@ -4014,7 +4178,7 @@ def handle_daily_sim_formation(task):
     A formation that does not read whole gets nothing during an entry and stops Daily once that lasts `SIM_IDLE_SECONDS`,
     since its back arrow would leave an entry, or a spend not yet checked, behind.
     """
-    if not sim_in_play(task) or not formation_header(task):
+    if not sim_in_play(task) or not formation_header(task) or chaos_formation(task):
         return False
     form = sim_formation(task)
     sim = sim_state(task)
@@ -4248,6 +4412,485 @@ def sim_summary(task):
     return words + (f" ({'; '.join(notes)})" if notes else "")
 
 
+def chore_active(task, name):
+    """Say whether the named chore is the one under way."""
+    step = pending_step(task)
+    return step is not None and step.name == name
+
+
+def chore_in_play(task, name):
+    """Say whether the policy or Exploration chore's screens are Daily's to handle: under way, or ended and the Lobby not read since."""
+    state = run_state(task)
+    return chore_active(task, name) or (state["steps"][name] != PENDING and not state[name]["home"])
+
+
+def chore_arrive(task, name, screen, entries=()):
+    """Note that one of the chore's screens shows: restart the unknown-screen clock and count afresh the targets that lead to it.
+
+    Args:
+        task: The Daily task.
+        name: `POLICIES` or `EXPLORATION`.
+        screen: What shows, for how long it has shown.
+        entries: The targets that lead to this screen.
+
+    Returns:
+        How long, in seconds, this screen has shown.
+    """
+    recognised(task)
+    state = run_state(task)
+    for target in entries:
+        state["taps"][target] = 0
+    chore = state[name]
+    now = time.monotonic()
+    if chore["screen"] != screen:
+        chore["screen"], chore["since"] = screen, now
+    return now - chore["since"]
+
+
+def handle_daily_resume_prompt(task):
+    """Take the prompt to enter a Chaos run still open, pressing nothing on it, and stop once it has shown `RESUME_WAIT` seconds.
+
+    Ahead of every handler that presses: the prompt's Escape abandons the run, and the Esc of a skip might do the same.
+    """
+    state = run_state(task)
+    if not chaos_entry.resume_prompt(task):
+        state["resume_seen"] = None
+        return False
+    recognised(task)
+    now = time.monotonic()
+    if state["resume_seen"] is None:
+        state["resume_seen"] = now
+    if now - state["resume_seen"] < RESUME_WAIT:
+        return True
+    return stop(task, "Stopped: a Chaos run is still open, and Daily left the prompt to enter it untouched. Finish or leave the run in Chaos, "
+                      "then press Start again.")
+
+
+def end_exploration(task, result):
+    """Count the Exploration claim as done, with what it came to for the finish line."""
+    run_state(task)["exploration"]["result"] = result
+    finish_step(task, EXPLORATION)
+
+
+def record_ready(task):
+    """Say whether the Exploration Record's first card shows its purple claim icon."""
+    return colour_share(patch_of(frame_of(task), RECORD_ICON), PURPLE_LOW, PURPLE_HIGH) >= RECORD_READY_SHARE
+
+
+def handle_daily_exploration_record(task):
+    """Claim the Exploration Record's ready rewards while its first card shows the claim icon, then close it on its X.
+
+    The claim opens Items Obtained, which `handle_daily_items_obtained` closes and counts. A claim after which the card
+    still reads ready without Items Obtained counts as a miss; two misses, or a card still ready after two claims, end
+    the chore. Off the chore the panel is only closed.
+    """
+    if showing(task, RECORD_TITLE) is None or showing(task, RECORD_FIRST) is None or not chore_in_play(task, EXPLORATION):
+        return False
+    shown_for = chore_arrive(task, EXPLORATION, "record", (REWARD_INFO, ITEMS_CLOSE))
+    if not chore_active(task, EXPLORATION):
+        return press_settled(task, RECORD_CLOSE)
+    exploration = run_state(task)["exploration"]
+    now = time.monotonic()
+    pressed = exploration["claim_pressed"]
+    if pressed is not None:
+        if now - pressed < CLAIM_WAIT:
+            return True
+        exploration["claim_pressed"] = None
+        if record_ready(task):
+            exploration["misses"] += 1
+            task.log_info("the Exploration claim opened nothing")
+            if exploration["misses"] >= 2:
+                end_exploration(task, "two Exploration claims opened nothing")
+                return press_settled(task, RECORD_CLOSE)
+        else:
+            exploration["claims"] += 1
+    if shown_for < SETTLE:
+        return True
+    if record_ready(task):
+        if run_state(task)["taps"][RECORD_CLAIM] >= TAP_LIMITS[RECORD_CLAIM]:
+            end_exploration(task, "an Exploration reward still reads ready after two claims")
+            return press_settled(task, RECORD_CLOSE)
+        exploration["claim_pressed"] = now
+        return press(task, RECORD_CLAIM)
+    end_exploration(task, "claimed")
+    return press_settled(task, RECORD_CLOSE)
+
+
+def handle_daily_blue_pot(task):
+    """Open the Exploration Record on The Blue Pot's Reward Info, or leave the detail by its back arrow once the chore is done.
+
+    The detail's Enter starts a Chaos run and is never pressed. Reward Info is pressed twice at most; still on the detail
+    after that, the chore ends.
+    """
+    if (box_in(task, chaos_entry.MAP_TITLE_REGION, lambda text: text == chaos_entry.MANIFESTATION) is None
+            or text_in_region(task, *chaos_entry.MAP_INTRODUCTION) is not None
+            or box_in(task, DETAIL_PLANET_REGION, lambda text: cleaned(text) == chaos_entry.BLUE_POT) is None
+            or not chore_in_play(task, EXPLORATION)):
+        return False
+    if not chore_active(task, EXPLORATION):
+        chore_arrive(task, EXPLORATION, "detail", (PLANET,))
+        return press_settled(task, DETAIL_BACK)
+    info = showing(task, REWARD_INFO_CAPTION)
+    if info is None:
+        return False
+    chore_arrive(task, EXPLORATION, "detail", (PLANET,))
+    if run_state(task)["taps"][REWARD_INFO] >= TAP_LIMITS[REWARD_INFO]:
+        end_exploration(task, "Reward Info did not open the Exploration Record")
+        return press_settled(task, DETAIL_BACK)
+    return press_settled(task, REWARD_INFO, info)
+
+
+def handle_daily_chaos_map(task):
+    """Open The Blue Pot from the Chaos Manifestation map, or leave the map by its back arrow once the chore is done.
+
+    A map that has not shown The Blue Pot for `PLANET_WAIT` seconds ends the chore. No other planet, Content Introduction
+    or the Loot card counter is ever pressed.
+    """
+    if (box_in(task, chaos_entry.MAP_TITLE_REGION, lambda text: text == chaos_entry.MANIFESTATION) is None
+            or text_in_region(task, *chaos_entry.MAP_INTRODUCTION) is None or not chore_in_play(task, EXPLORATION)):
+        return False
+    chore_arrive(task, EXPLORATION, "map", (CHAOS_CARD,))
+    exploration = run_state(task)["exploration"]
+    if not chore_active(task, EXPLORATION):
+        return press_settled(task, MAP_BACK)
+    planet = box_in(task, chaos_entry.PLANET_REGION, lambda text: cleaned(text) == chaos_entry.BLUE_POT)
+    if planet is not None:
+        exploration["no_planet"] = None
+        return press_settled(task, PLANET, planet)
+    now = time.monotonic()
+    if exploration["no_planet"] is None:
+        exploration["no_planet"] = now
+    if now - exploration["no_planet"] < PLANET_WAIT:
+        return True
+    end_exploration(task, "The Blue Pot did not show on the Chaos Manifestation map")
+    return press_settled(task, MAP_BACK)
+
+
+def handle_daily_chaos_hub(task):
+    """Open Chaos Manifestation from the Chaos hub, or leave the hub by its back arrow once the chore is done. The Zero System card is never pressed."""
+    if box_in(task, chaos_entry.HUB_TITLE_REGION, chaos_entry.reads_chaos) is None or not chore_in_play(task, EXPLORATION):
+        return False
+    card = box_in(task, chaos_entry.HUB_CARD_REGION, lambda text: text == chaos_entry.MANIFESTATION)
+    if card is None:
+        return False
+    chore_arrive(task, EXPLORATION, "hub", (CHAOS_ENTRY,))
+    if not chore_active(task, EXPLORATION):
+        return press_settled(task, CHAOS_BACK)
+    return press_settled(task, CHAOS_CARD, card)
+
+
+def open_exploration(task):
+    """Press the Lobby's Chaos for the Exploration claim, or end the chore on a Lobby that shows no Chaos caption.
+
+    Returns:
+        What the press returned, or None once the chore is done.
+    """
+    caption = box_in(task, chaos_entry.LOBBY_CHAOS_REGION, chaos_entry.reads_chaos)
+    if caption is not None:
+        run_state(task)["entered"] = EXPLORATION
+        return press(task, CHAOS_ENTRY, caption)
+    task.log_info("the Lobby shows no Chaos caption, so the Exploration rewards are skipped")
+    end_exploration(task, None)
+    return None
+
+
+def exploration_summary(state):
+    """Say in a few words what the Exploration claim came to, or None when it never opened the panel or was skipped on an unknown screen."""
+    exploration = state["exploration"]
+    if state["steps"][EXPLORATION] != DONE or exploration["result"] is None:
+        return None
+    if exploration["result"] == "claimed":
+        return "Exploration rewards claimed" if exploration["claims"] else "no Exploration reward ready"
+    return f"Exploration rewards: {exploration['result']}"
+
+
+Option = namedtuple("Option", "points notes reductions increase")
+
+
+def option_of(items):
+    """Score one document option from its items, each the folded text of an item and the boxes OCR split off it.
+
+    Args:
+        items: The items' texts, top to bottom.
+
+    Returns:
+        An `Option`, or None when an item did not read whole: an amount missing or one too many, a known reward read only
+        in part, or Policy Points listed twice. Rewards Daily does not know count nothing.
+    """
+    points = notes = reductions = increase = 0
+    listed_points = False
+    for item in items:
+        amounts = len(INDEX_AMOUNT.findall(item))
+        if amounts > (0 if item.startswith("obtain") else 1):
+            return None
+        if item.startswith("obtainpolicypoint"):
+            found = POLICY_POINTS.match(item)
+            if found is None or listed_points:
+                return None
+            listed_points = True
+            points += int(found.group(1))
+        elif item.startswith("obtainresearch"):
+            found = RESEARCH_NOTES.match(item)
+            if found is None:
+                return None
+            notes += int(found.group(1))
+        elif item.startswith("obtain"):
+            if any(word in item for word in REWARD_WORDS):
+                return None
+        elif item.startswith("increase"):
+            found = INCREASE.match(item)
+            if found is None:
+                return None
+            increase += int(found.group(1))
+        elif item.startswith("reduce"):
+            if REDUCE.match(item) is None:
+                return None
+            reductions += 1
+    return Option(points, notes, reductions, increase)
+
+
+def document_options(task):
+    """Read both options of the document showing.
+
+    In each column an item starts at a box reading `Obtain`, `Increase` or `Reduce` after any leading marks, and takes in
+    each box below it no more than `ITEM_GAP` further down, since OCR splits an item from its amount. Boxes above the
+    first item, the option's name and duration, count for nothing. A column with an item line it could not place reads
+    as not whole, so a misread line never quietly drops out of the choice.
+
+    Returns:
+        A dict of `Option`s by side, `left` and `right`, or None unless both read whole.
+    """
+    options = {}
+    for side, region in OPTION_COLUMNS.items():
+        boxes = sorted((box for box in getattr(task, "all_texts", None) or [] if in_region(box, region, task.width, task.height)),
+                       key=lambda box: box.y + box.height / 2)
+        items, last = [], None
+        for box in boxes:
+            text, y = folded(box.name), (box.y + box.height / 2) / task.height
+            start = ITEM_LEAD.sub("", text)
+            if start.startswith(ITEM_STARTS):
+                items.append([start])
+            elif ITEM_WORD.search(text):
+                return None
+            elif items and y - last <= ITEM_GAP:
+                items[-1].append(text)
+            elif ITEM_AMOUNT.search(text):
+                return None
+            else:
+                continue
+            last = y
+        option = option_of(["".join(parts) for parts in items]) if items else None
+        if option is None:
+            return None
+        options[side] = option
+    return options
+
+
+def policy_score(option):
+    """Give an option's worth in Policy Points, a Research Note counted at what Nono's Shop asks for one."""
+    return option.points + NOTE_POINTS * option.notes
+
+
+def policy_choice(left, right):
+    """Pick the option the rule approves: the higher score, then fewer index reductions, then the larger index rise, then the right.
+
+    Returns:
+        "left" or "right".
+    """
+    def rank(option):
+        return policy_score(option), -option.reductions, option.increase
+
+    return "left" if rank(left) > rank(right) else "right"
+
+
+def option_words(option):
+    """Name what an option pays, for the finish line."""
+    parts = []
+    if option.points:
+        parts.append(counted(option.points, "Policy Point"))
+    if option.notes:
+        parts.append(counted(option.notes, "Research Note"))
+    if option.increase:
+        parts.append(f"indices up {option.increase}")
+    return " and ".join(parts) or "no known reward"
+
+
+def end_policies(task, note=None):
+    """Count the policy approvals as done, noting why they ended when that is worth telling."""
+    policies = run_state(task)["policies"]
+    if note is not None:
+        task.log_info(note)
+        policies["notes"].append(note)
+    finish_step(task, POLICIES)
+
+
+def handle_daily_policy_result(task):
+    """Close the screen an approval opens, counting the approval, with one tap on the open middle of the screen; it has no caption to tap."""
+    if showing(task, POLICY_RESULT) is None or showing(task, OFFICE_TITLE) is None or not chore_in_play(task, POLICIES):
+        return False
+    chore_arrive(task, POLICIES, "result")
+    policies = run_state(task)["policies"]
+    stamp = policies["stamp"]
+    if stamp is not None:
+        policies["approved"].append((stamp["policy"], stamp["option"]))
+        policies["stamp"] = None
+        # The next document can read just like this one (the same policy, rewards Daily does not know), and still settles.
+        policies["whole"] = policies["whole_since"] = None
+    return press_settled(task, POLICY_RESULT_CLOSE)
+
+
+def handle_daily_policy_document(task):
+    """Stamp the document showing when the rule picks its right option, or leave it pending and go back.
+
+    A drag needs both options read whole on the pass, for `DOCUMENT_SETTLE` seconds, and nothing on the screen that `press`
+    refuses, such as a price or Crystals. A document whose rule picks the left option is never stamped: no drop on the
+    left document has been seen to work. A drag that opens no result is retried once, then the chore ends.
+    """
+    if showing(task, DOCUMENT_GRADE) is None or showing(task, DOCUMENT_CAPTION) is None or not chore_in_play(task, POLICIES):
+        return False
+    policies = run_state(task)["policies"]
+    if policies["screen"] != "document":
+        policies["drags"] = 0
+    shown_for = chore_arrive(task, POLICIES, "document", (POLICY_CARD, POLICY_RESULT_CLOSE))
+    if not chore_active(task, POLICIES):
+        return press_settled(task, DOCUMENT_BACK)
+    now = time.monotonic()
+    named = box_in(task, DOCUMENT_NAME_REGION, bool)
+    name = named.name.strip() if named is not None else "a policy"
+    stamp = policies["stamp"]
+    if stamp is not None:
+        if now - stamp["at"] < STAMP_WAIT:
+            return True
+        policies["stamp"] = None
+        if policies["drags"] >= DOCUMENT_DRAGS or policies["stamps"] >= STAMP_CAP:
+            end_policies(task, f"{stamp['policy']}: the stamp did not take")
+            return press_settled(task, DOCUMENT_BACK)
+    if len(policies["approved"]) >= APPROVAL_CAP:
+        end_policies(task)
+        return press_settled(task, DOCUMENT_BACK)
+    for box in getattr(task, "all_texts", None) or []:
+        marker = refused(box.name)
+        if marker:
+            end_policies(task, f"{name}: the document reads {box.name.strip()!r}, which Daily never approves")
+            return press_settled(task, DOCUMENT_BACK)
+    options = document_options(task)
+    if options is None:
+        policies["whole"] = None
+        if shown_for < DOCUMENT_WAIT:
+            return True
+        end_policies(task, f"{name}: its options did not read")
+        return press_settled(task, DOCUMENT_BACK)
+    read = (name, options["left"], options["right"])
+    if policies["whole"] != read:
+        policies["whole"], policies["whole_since"] = read, now
+    if now - policies["whole_since"] < DOCUMENT_SETTLE:
+        return True
+    if policy_choice(options["left"], options["right"]) != "right":
+        end_policies(task, f"{name}: the rule picks the left option, which Daily does not approve yet")
+        return press_settled(task, DOCUMENT_BACK)
+    if policies["drags"] >= DOCUMENT_DRAGS or policies["stamps"] >= STAMP_CAP:
+        end_policies(task, f"{name}: the stamp did not take")
+        return press_settled(task, DOCUMENT_BACK)
+    policies["drags"] += 1
+    policies["stamps"] += 1
+    task.log_info(f"approving {name}: the rule picks the right option, {option_words(options['right'])}")
+    task.swipe_relative(*STAMP_FROM, *STAMP_TO_RIGHT, duration=DRAG_DURATION)
+    policies["stamp"] = {"policy": name, "option": option_words(options["right"]), "at": time.monotonic()}
+    return True
+
+
+def office_count(task):
+    """Read how many policies the Policy Office says are waiting, or None when its count does not read."""
+    box = box_in(task, OFFICE_COUNT_REGION, OFFICE_COUNT.fullmatch)
+    return None if box is None else int(OFFICE_COUNT.fullmatch(folded(box.name)).group(1))
+
+
+def on_office(task):
+    """Say whether the screen is the Policy Office, by its title and its bottom line or count, whatever number of policies waits."""
+    return showing(task, OFFICE_TITLE) is not None and (
+        box_in(task, OFFICE_LINE_REGION, lambda text: any(line in text for line in OFFICE_LINES)) is not None
+        or office_count(task) is not None)
+
+
+def handle_daily_policy_office(task):
+    """Open the waiting policy's document from the Policy Office, or go back once none is left or the chore is done.
+
+    The card is pressed only while its name reads, and never where the press would land on Propose policy. An office
+    whose count reads 0 ends the chore at once, whatever its card region shows.
+    """
+    if not on_office(task) or not chore_in_play(task, POLICIES):
+        return False
+    shown_for = chore_arrive(task, POLICIES, "office", (OFFICE_ENTRY, DOCUMENT_BACK, POLICY_RESULT_CLOSE))
+    if not chore_active(task, POLICIES):
+        return press_settled(task, OFFICE_BACK)
+    if office_count(task) == 0:
+        end_policies(task, None if run_state(task)["policies"]["approved"] else "the Policy Office shows no policy waiting")
+        return press_settled(task, OFFICE_BACK)
+    if shown_for < SETTLE:
+        return True
+    if len(run_state(task)["policies"]["approved"]) >= APPROVAL_CAP:
+        end_policies(task)
+        return press_settled(task, OFFICE_BACK)
+    card = box_in(task, OFFICE_CARD_REGION, lambda text: len(cleaned(text)) >= 3)
+    if card is None:
+        end_policies(task)
+        return press_settled(task, OFFICE_BACK)
+    if any(PROPOSE in folded(box.name) for box in boxes_at(task, TARGETS[POLICY_CARD])):
+        end_policies(task, "the policy card's point lies on Propose policy")
+        return press_settled(task, OFFICE_BACK)
+    return press_settled(task, POLICY_CARD)
+
+
+def handle_daily_ark_city(task):
+    """Open the Policy Office from Ark City's overview, or leave the overview by its back arrow once the chore is done."""
+    if (showing(task, ARK_TITLE) is None or box_in(task, ARK_OFFICE[1], lambda text: ARK_OFFICE[0] in text) is None
+            or not chore_in_play(task, POLICIES)):
+        return False
+    chore_arrive(task, POLICIES, "overview", (ARK_ENTRY, OFFICE_BACK))
+    if not chore_active(task, POLICIES):
+        return press_settled(task, ARK_BACK)
+    return press_settled(task, OFFICE_ENTRY)
+
+
+def lobby_policies(task):
+    """Read how many policies the Lobby says are waiting, 0 when it says nothing."""
+    for box in getattr(task, "all_texts", None) or []:
+        found = LOBBY_POLICIES.search(folded(box.name))
+        if found and in_region(box, LOBBY_POLICIES_REGION, task.width, task.height):
+            return int(found.group(1))
+    return 0
+
+
+def open_policies(task):
+    """Press the Lobby's Ark City while policies wait, or end the chore when none does.
+
+    Returns:
+        What the press returned, or None once the chore is done.
+    """
+    if lobby_policies(task) < 1:
+        task.log_info("the Lobby shows no waiting policy, so the policy approvals are skipped")
+        finish_step(task, POLICIES)
+        return None
+    box = showing(task, LOBBY_ARK)
+    if box is None:
+        end_policies(task, "the Lobby's Ark City did not read")
+        return None
+    run_state(task)["entered"] = POLICIES
+    return press(task, ARK_ENTRY, box)
+
+
+def policies_summary(state):
+    """Say in a few words what the policy approvals came to, or None when they approved nothing and noted nothing, or were skipped on an unknown screen."""
+    policies = state["policies"]
+    approved = policies["approved"]
+    if state["steps"][POLICIES] != DONE or not (approved or policies["notes"]):
+        return None
+    words = f"policies approved: {len(approved)}"
+    if approved:
+        words += f" ({', '.join(f'{name} for {option}' for name, option in approved)})"
+    return "; ".join([words] + policies["notes"])
+
+
 def steps_skipped(task, name):
     """Say whether a chore was skipped on a screen Daily did not know."""
     return run_state(task)["steps"][name] == SKIPPED
@@ -4376,6 +5019,9 @@ def handle_daily_lobby(task):
         sim["home"] = True
     if steps_skipped(task, INVEST):
         state["invest"]["home"] = True
+    for name in (POLICIES, EXPLORATION):
+        if state["steps"][name] != PENDING:
+            state[name]["home"] = True
     if step is not None and step.name == SIM and sim_waits_for_invest(task):
         step = pending_step(task)
     if step is not None and step.name == SIM:
@@ -4396,6 +5042,11 @@ def handle_daily_lobby(task):
         if pressed is not None:
             return pressed
         step = pending_step(task)
+    if step is not None and step.name == POLICIES:
+        pressed = open_policies(task)
+        if pressed is not None:
+            return pressed
+        step = pending_step(task)
     if step is not None and step.name == LATE:
         if late_claims_due(task):
             # Activity's tabs are worked through from the first again, and the tab showing must draw before it counts.
@@ -4408,6 +5059,11 @@ def handle_daily_lobby(task):
             # Nothing ran since the Activity step that could have earned a claim, so the step leaves no trace.
             finish_step(task, LATE)
             step = pending_step(task)
+    if step is not None and step.name == EXPLORATION:
+        pressed = open_exploration(task)
+        if pressed is not None:
+            return pressed
+        step = pending_step(task)
     if step is not None:
         return press(task, step.lobby_entry)
     settle_recount(task)
@@ -4416,9 +5072,10 @@ def handle_daily_lobby(task):
     park = "Dream Park skipped" if steps[PARK] == SKIPPED else park_summary(state["park"])
     invested = invest_summary(state["invest"])
     farmed = sim_summary(task) if steps[SIM] != SKIPPED else None
+    later = "".join(f"; {words}" for words in (policies_summary(state), exploration_summary(state)) if words)
     skipped = {name for name, value in steps.items() if value == SKIPPED}
     return runs.stop(task, f"Daily finished: {mail}; {park}; {claims_summary(state['claims'], skipped)}"
-                           f"{'; ' + farmed if farmed else ''}{'; ' + invested if invested else ''}{skipped_words(task)}.")
+                           f"{'; ' + farmed if farmed else ''}{'; ' + invested if invested else ''}{later}{skipped_words(task)}.")
 
 
 def handle_daily_faded_lobby(task):
@@ -4492,7 +5149,8 @@ def hard_stop_sign(task):
     state = run_state(task)
     park = state["park"]
     awaited = {"an invest spend": state["invest"]["spend"], "a ride's upgrade": park["pending"], "a Rank Up": park["rank_pressed"],
-               "a park skill": park["skill_pending"], "a Simulation entry": state["sim"]["entry"]}
+               "a park skill": park["skill_pending"], "a Simulation entry": state["sim"]["entry"], "a policy stamp": state["policies"]["stamp"],
+               "an Exploration claim": state["exploration"]["claim_pressed"]}
     return next((f"{what} awaits its outcome" for what, marker in awaited.items() if marker is not None), None)
 
 
@@ -4635,6 +5293,8 @@ def save_unknown_frame(task, chore=None):
 # before the Details tabs under them. Recharge Aether's stop comes right behind the overtime stop, ahead of every handler
 # that presses; the Simulation's dialogs come before the screens under them, and while an entry is under way its last
 # handler takes every frame the others do not know, so nothing below presses on a loading frame or the victory scene.
+# The prompt to resume a Chaos run comes right behind the unlock banner, ahead of everything that presses. The policy
+# result comes before the document it covers, the Exploration Record before The Blue Pot's detail under it.
 # The title screen comes after every known screen, so its tap goes only where none of them reads.
 # None of upstream's generic handlers is here: its Lobby stop would end Daily on its first frame, and its blind
 # taps and centred Confirm press what Daily never reads.
@@ -4643,6 +5303,7 @@ PAGE_HANDLERS = [
     handle_rescue_screen,
     handle_daily_tutorial,
     handle_daily_unlock_banner,
+    handle_daily_resume_prompt,
     handle_daily_overtime,
     handle_daily_sim_recharge,
     handle_daily_items_obtained,
@@ -4683,6 +5344,14 @@ PAGE_HANDLERS = [
     handle_daily_sim_list,
     handle_daily_sim_hub,
     handle_daily_sim_in_entry,
+    handle_daily_policy_result,
+    handle_daily_policy_document,
+    handle_daily_policy_office,
+    handle_daily_ark_city,
+    handle_daily_exploration_record,
+    handle_daily_blue_pot,
+    handle_daily_chaos_map,
+    handle_daily_chaos_hub,
     handle_daily_graphic_settings,
     handle_daily_notice,
     handle_daily_banner,
@@ -4707,8 +5376,10 @@ class DailyMode(TriggerTask):
                             "Automation and Another Happy Day skills with the park's own profit and claims its achievements. "
                             "Last, with Goal Combatants set, promotes and levels them and their Partners and unlocks Potential "
                             "nodes from materials already owned. With Spend Aether in Simulation on, first spends the Aether that refills by itself in "
-                            "Combat Training on what they are short of. Stops on the Lobby. Presses nothing else, but for one step back when a chore "
-                            "meets a screen Daily does not know, which skips that chore.")
+                            "Combat Training on what they are short of. While policies wait, approves those whose rule picks the right document in "
+                            "Ark City's Policy Office, then claims The Blue Pot's ready Exploration rewards, never entering a Chaos run. Stops on "
+                            "the Lobby. Presses nothing else, but for one step back when a chore meets a screen Daily does not know, which skips "
+                            "that chore.")
         self.trigger_interval = 1
         self.all_texts = []
         self.default_config['_enabled'] = False

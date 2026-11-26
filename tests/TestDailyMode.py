@@ -608,6 +608,22 @@ POINTS = {
     daily.FORMATION_BACK: (0.042, 0.044),
     daily.LIST_BACK: (0.042, 0.044),
     daily.HUB_BACK: (0.042, 0.044),
+    daily.CHAOS_ENTRY: (0.891, 0.442),
+    daily.CHAOS_CARD: (0.244, 0.799),
+    daily.PLANET: (0.319, 0.676),
+    daily.REWARD_INFO: (0.334, 0.900),
+    daily.RECORD_CLAIM: (0.341, 0.806),
+    daily.RECORD_CLOSE: (0.940, 0.143),
+    daily.DETAIL_BACK: (0.041, 0.046),
+    daily.MAP_BACK: (0.041, 0.046),
+    daily.CHAOS_BACK: (0.041, 0.046),
+    daily.ARK_ENTRY: (0.883, 0.522),
+    daily.OFFICE_ENTRY: (0.220, 0.880),
+    daily.POLICY_CARD: (0.730, 0.550),
+    daily.POLICY_RESULT_CLOSE: (0.500, 0.570),
+    daily.DOCUMENT_BACK: (0.041, 0.046),
+    daily.OFFICE_BACK: (0.041, 0.046),
+    daily.ARK_BACK: (0.041, 0.046),
 }
 # What Daily must never press, by where it sits. Power is the icon's centre in 265 (rows 972-1022 of 1080) and the
 # `End` key label under it in 273. Skip Tutorial is a box over three targets, not a point: `TestTutorial` covers it.
@@ -659,6 +675,7 @@ OWN = (
     spend_guard.handle_rescue_screen,
     daily.handle_daily_tutorial,
     daily.handle_daily_unlock_banner,
+    daily.handle_daily_resume_prompt,
     daily.handle_daily_overtime,
     daily.handle_daily_sim_recharge,
     daily.handle_daily_items_obtained,
@@ -699,6 +716,14 @@ OWN = (
     daily.handle_daily_sim_list,
     daily.handle_daily_sim_hub,
     daily.handle_daily_sim_in_entry,
+    daily.handle_daily_policy_result,
+    daily.handle_daily_policy_document,
+    daily.handle_daily_policy_office,
+    daily.handle_daily_ark_city,
+    daily.handle_daily_exploration_record,
+    daily.handle_daily_blue_pot,
+    daily.handle_daily_chaos_map,
+    daily.handle_daily_chaos_hub,
     daily.handle_daily_graphic_settings,
     daily.handle_daily_notice,
     daily.handle_daily_banner,
@@ -918,6 +943,15 @@ class Daily(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.task = Task()
+        # These Lobby captures read the Chaos caption, and one also waiting policies, which would open the two chores that
+        # come after the others. Here both end on the Lobby as on one that reads neither, so a run ends where it did before
+        # them. `TestPolicyStamp` and `TestExplorationClaim` run them, stopping these patchers.
+        self.new_chores_left_out = []
+        for opener, chore in (("open_policies", daily.POLICIES), ("open_exploration", daily.EXPLORATION)):
+            patcher = mock.patch.object(daily, opener, lambda task, chore=chore: daily.finish_step(task, chore))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            self.new_chores_left_out.append(patcher)
 
     def tick(self, seconds=1):
         self.clock.now += seconds
@@ -1697,7 +1731,7 @@ class TestStops(Daily):
                    daily.CAPTAIN_CLAIM: 6, daily.PROMOTE: 2, daily.LEVEL_UP: 6, daily.AUTO_REGISTER: 8, daily.ACTIVATE: 10,
                    daily.ESCAPE_BACK: 1, daily.POPUP_CLOSE: 1, daily.GRAPHICS_CLOSE: 1, daily.LOCKED_CLOSE: 2, daily.EFF_MINUS: 10, daily.EFF_PLUS: 10,
                    daily.SIM_ENTER: 2, daily.HIGHER_ENTER: 1, daily.PREP_TICK: 1, daily.PREP_ENTER: 2, daily.AUTO: 2, daily.RESULT_CONFIRM: 2,
-                   daily.RECHARGE_CLOSE: 1}
+                   daily.RECHARGE_CLOSE: 1, daily.REWARD_INFO: 2, daily.RECORD_CLAIM: 2, daily.POLICY_RESULT_CLOSE: 2}
         self.assertEqual({target: special.get(target, 3) for target in POINTS}, daily.TAP_LIMITS)
         self.assertEqual(set(POINTS), set(daily.TARGETS))
 
