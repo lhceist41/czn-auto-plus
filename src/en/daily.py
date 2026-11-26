@@ -612,8 +612,9 @@ DOCUMENT_NAME_REGION = (0.45, 0.03, 0.72, 0.08)
 DOCUMENT_CAPTION = ("Drag the stamp onto the document to approve it", (0.55, 0.93, 0.92, 0.97))
 OPTION_COLUMNS = {"left": (0.50, 0.17, 0.74, 0.72), "right": (0.74, 0.17, 1.0, 0.72)}
 # OCR splits a reward from its amount (`Obtain Policy Point` over `×10`, `Increase Public Order` over `Index by 2`), so a
-# box this far below the item above it is part of that item.
-ITEM_GAP = 0.05
+# box this far below the item above it is part of that item. Inside an item the next box sits up to 0.036 below, the next
+# item's label from 0.049, so a label whose first word is misread stays out of the item above it.
+ITEM_GAP = 0.042
 ITEM_STARTS = ("obtain", "increase", "reduce")
 # A line's triangle or reward icon can read as a leading mark (`▲ 10`, `= Economic Activity`, `。Administrative Index`), so
 # marks before the first letter are no part of the item. An item word in a box that starts no item, or a box ending in an

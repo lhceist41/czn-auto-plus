@@ -156,6 +156,41 @@ DOC_MISSPELT_REDUCE = {
 DOC_LETTER_REDUCE = DOC_TODAY + (("v Reduce Happiness", 0.85, 0.48),)
 DOC_REDUCE_TITLE = tuple(("Reduce Patrol Hours and", x, y) if name == "Immediate Emergency Repair and" else (name, x, y)
                          for name, x, y in DOC_RISE)
+# Two more reads of the first document, its left reward label one item gap (0.049) below the `by1` that ends the line above.
+DOC_FIRST_ITEM_GAP = {
+    "first read": (
+        ("Policy Office", 0.140, 0.047), ("N", 0.972, 0.029), ("C-Grade", 0.346, 0.057), ("Systematic Emergency Evacuation", 0.583, 0.056),
+        ("26", 0.122, 0.151), ("Area Closure Process", 0.608, 0.219), ("Improvement", 0.607, 0.257), ("Evacuation Drills", 0.861, 0.222),
+        ("Regularization of", 0.863, 0.186), ("①", 0.528, 0.314), (") 1 Day(s) Reduced", 0.595, 0.312), ("①1 Day(s) Reduced", 0.838, 0.277),
+        ("Increase Administrative", 0.595, 0.365), ("Index by 2", 0.803, 0.362), ("Increase Administrative", 0.847, 0.332), ("Index by 3", 0.552, 0.399),
+        ("Reduce Public Order Index", 0.606, 0.450), ("×10", 0.820, 0.448), ("Obtain Policy Point", 0.873, 0.417),
+        ("Management Index will vary depending", 0.289, 0.529), ("The Time Required and Effect on City", 0.284, 0.494), ("by1", 0.532, 0.486),
+        ("on the proposal, soread carefully", 0.268, 0.563), ("×10", 0.571, 0.567), ("Obtain Policy Point", 0.623, 0.535), ("Happiness", 0.093, 0.634),
+        ("before giving it your stamp of approval!", 0.290, 0.597), ("。Administrative Index", 0.096, 0.723), ("25/100", 0.206, 0.724),
+        ("Economic Activity", 0.095, 0.815), ("25/100", 0.206, 0.816), ("®", 0.043, 0.901), ("Public Order Index", 0.105, 0.907), ("25/100", 0.206, 0.908),
+        ("Drag the stamp onto the document to approve it", 0.735, 0.951),
+    ),
+    "second read": (
+        ("Policy Office", 0.140, 0.047), ("N", 0.972, 0.029), ("C-Grade", 0.346, 0.057), ("Systematic Emergency Evacuation", 0.583, 0.056),
+        ("26", 0.122, 0.150), ("Area Closure Process", 0.608, 0.219), ("Improvement", 0.607, 0.257), ("Evacuation Drills", 0.861, 0.222),
+        ("Regularization of", 0.863, 0.187), ("1 Day(s) Reduced", 0.586, 0.312), ("①1 Day(s) Reduced", 0.838, 0.277), ("Increase Administrative", 0.595, 0.365),
+        ("Increase Administrative", 0.847, 0.332), ("Index by 2", 0.803, 0.362), ("Index by 3", 0.552, 0.399), ("Reduce Public Order Index", 0.606, 0.450),
+        ("×10", 0.820, 0.448), ("Obtain Policy Point", 0.872, 0.417), ("Management Index will vary depending", 0.289, 0.529),
+        ("The Time Required and Effect on City", 0.284, 0.494), ("by1", 0.532, 0.486), ("before giving it yourstamp of approval!", 0.290, 0.597),
+        ("on the proposal, soread carefully", 0.269, 0.563), ("×10", 0.571, 0.567), ("Obtain Policy Point", 0.623, 0.535), ("Happiness", 0.092, 0.634),
+        ("。Administrative Index", 0.096, 0.723), ("25/100", 0.206, 0.723), ("☰ Economic Activity", 0.094, 0.815), ("25/100", 0.206, 0.816),
+        ("Public Order Index", 0.105, 0.907), ("25/100", 0.206, 0.908), ("Drag the stamp onto the document to approve it", 0.735, 0.951),
+    ),
+}
+
+
+def left_pays_twenty(texts, label="Obtain Policy Point"):
+    """Make the left option pay 20 Policy Points, which the rule picks, its reward label read as `label`."""
+    return tuple((label, x, y) if name == "Obtain Policy Point" and x < 0.74 else ("×20", x, y) if name == "×10" and x < 0.74
+                 else (name, x, y) for name, x, y in texts)
+
+
+MISREAD_OBTAIN = ("Obtaln Policy Point", "0btain Policy Point")
 STAMP = (0.735, 0.87, 0.88, 0.36, daily.DRAG_DURATION)
 
 
@@ -248,6 +283,16 @@ class TestChoice(Policies):
             with self.subTest(label):
                 self.assertIsNone(self.options(texts))
 
+    def test_a_misread_reward_label_one_item_gap_below_the_line_above_leaves_the_document_unread(self):
+        option = daily.Option
+        for read, texts in DOC_FIRST_ITEM_GAP.items():
+            with self.subTest(read):
+                self.assertEqual({"left": option(10, 0, 1, 3), "right": option(10, 0, 0, 2)}, self.options(texts))
+                self.assertEqual({"left": option(20, 0, 1, 3), "right": option(10, 0, 0, 2)}, self.options(left_pays_twenty(texts)))
+            for label in MISREAD_OBTAIN:
+                with self.subTest(read, label=label):
+                    self.assertIsNone(self.options(left_pays_twenty(texts, label)))
+
     def test_the_duration_line_is_no_reduce_line(self):
         for text in ("1 Day(s) Reduced", "①1 Day(s) Reduced", ") 1 Day(s) Reduced"):
             with self.subTest(text):
@@ -315,6 +360,24 @@ class TestStamp(Policies):
                 self.assertEqual([], self.task.swipes)
                 self.assertPressed(daily.DOCUMENT_BACK)
                 self.assertIn("Crisis Management Countermeasure: its options did not read", daily.policies_summary(self.state()))
+
+    def test_a_misread_reward_label_one_item_gap_below_the_line_above_is_never_stamped(self):
+        for read, texts in DOC_FIRST_ITEM_GAP.items():
+            for label in MISREAD_OBTAIN:
+                with self.subTest(read, label=label):
+                    self.task = Task()
+                    self.before_policies()
+                    self.entered()
+                    self.passes(left_pays_twenty(texts, label), count=daily.DOCUMENT_WAIT + 1)
+                    self.assertEqual([], self.task.swipes)
+                    self.assertPressed(daily.DOCUMENT_BACK)
+                    self.assertIn("Systematic Emergency Evacuation: its options did not read", daily.policies_summary(self.state()))
+            with self.subTest(read, label="clean"):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(texts, count=daily.DOCUMENT_SETTLE + 1)
+                self.assertEqual([STAMP], self.task.swipes)
 
     def test_a_document_with_a_half_read_reward_or_index_line_is_never_stamped(self):
         cases = {"misspelt reward": DOC_MISSPELT, "split reward": DOC_SPLIT_POINT, "twice": DOC_TWICE, "letter reduce": DOC_LETTER_REDUCE,
