@@ -205,10 +205,10 @@ def attempt(call, *args):
         return error
 
 
-def idle_executor(current_task=None, tasks=(), current_job=None, job_queue=()):
+def idle_executor(current_task=None, tasks=(), current_job=None, job_queue=(), paused=False):
     """An executor holding `tasks`, running `current_task` and `current_job`, with `job_queue` waiting."""
     return types.SimpleNamespace(current_task=current_task, current_job=current_job, _job_queue=list(job_queue),
-                                 get_all_tasks=lambda: list(tasks))
+                                 get_all_tasks=lambda: list(tasks), paused=paused)
 
 
 class ChaosMode:
@@ -704,6 +704,17 @@ class TestRemote(unittest.TestCase):
         executor = idle_executor()
         with standing_in(remote, _executor=lambda: executor):
             self.assertEqual(os.getpid(), remote.status()["pid"])
+
+    def test_status_reports_the_apps_own_pause_apart_from_the_hold(self):
+        """The app's Pause stops the bot without the hold, so a caller reading only `held` would think it still runs."""
+        for paused in (False, True):
+            with self.subTest(paused=paused):
+                executor = idle_executor(paused=paused)
+                with standing_in(remote, _executor=lambda: executor):
+                    reply = remote.status()
+                self.assertIs(paused, reply["paused"])
+                self.assertIs(False, reply["held"])
+                self.assertIsNone(reply["running"])
 
     def test_a_quit_is_refused_while_a_task_runs(self):
         """A quit mid-run would cut the bot off between a tap and the screen it leads to."""

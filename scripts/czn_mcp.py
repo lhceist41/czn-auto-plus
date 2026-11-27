@@ -118,7 +118,7 @@ def ping():
 
 @server.tool()
 def status() -> dict:
-    """Which task is running, whether the bot is held, which tasks are switched on, and the app's process id."""
+    """Which task is running, whether the bot is held or paused in the app, which tasks are switched on, and the app's process id."""
     return call("status")
 
 

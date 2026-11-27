@@ -30,6 +30,14 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 
 CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes), and runs on [ok-script](https://github.com/ok-oldking/ok-script) with the [pyappify](https://github.com/ok-oldking/pyappify) installer. Thanks to all of them.
 
+## 2026-11-27
+
+From steve's version, Sortie gets a **Draft Least Played** switch, off by default, that drafts the combatant who has played the fewest cards so far instead of the role the team lacks.
+
+### From steve's version
+
+- **Sortie:** a new **Draft Least Played** switch in the Settings page's Auto Analysis section, off by default. Turned on, the Sortie draft takes the offered combatant who has played the fewest cards so far, rerolling first to find one who has never played, so every kit gets played, and the bot counts card plays only while it is on. Off, the draft fills the role the team lacks.
+
 ## 2026-11-26
 
 Daily approves waiting policies whose rule picks the right document and claims the ready Exploration rewards, logs in from the game's title screen by itself, spends Aether in Simulation after investing when it does not yet know what the Goal Combatants are short of, claims the Activity rewards its own Simulation and invest steps earned, Chaos finishes the last run's closing screens and keeps its saves before **Stop After This Many Runs** stops it, a skip on a Dream Park popup that ignores Esc now closes the popup by its X, and the app drives only the game window and never starts or contacts an Android emulator. From steve's version, the shop can leave every card on the shelf, Chaos takes a combatant in Deep Trauma to the Epione Center and stops there for you to treat them, and the pause before a boss now sends a notification and lets Resume carry on into the fight.
