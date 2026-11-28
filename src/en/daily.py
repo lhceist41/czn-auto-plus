@@ -3338,6 +3338,17 @@ def unread_words(visit, action):
     return f"{visit['unit']}: its {action} panel was left unread, its name not read again since a screen Daily did not know"
 
 
+def left_for_name_check(task, visit, action):
+    """Count an action's panel as left unread for want of the name check, keeping its words for the finish line only.
+
+    Nothing is logged: the visit heads back to the Stats tab, and a later pass that reads the panel whole takes the mark and
+    the words back, so a line logged now would often be taken back.
+    """
+    if action not in visit["unread"]:
+        invest_state(task)["notes"].append(unread_words(visit, action))
+    visit["unread"].add(action)
+
+
 def handle_daily_invest_promotion(task):
     """Promote the goal unit or its Partner once, only when the button equals `Promotions` over a met counter and the Units allow it.
 
@@ -3359,7 +3370,7 @@ def handle_daily_invest_promotion(task):
     action = invest.PROMOTION if panel.owner == "combatant" else invest.PARTNER_PROMOTION
     if visit is None or visit["phase"] == VISITED or not visit["checked"] or not panel_belongs(visit, panel.owner):
         if name_dropped(visit) and panel_belongs(visit, panel.owner):
-            left_unread(task, action, unread_words(visit, action))
+            left_for_name_check(task, visit, action)
         return press_invest_once(task, PANEL_LEAVE)
     if awaiting_spend(task, signature):
         return True
@@ -3399,7 +3410,7 @@ def handle_daily_invest_level(task):
     action = invest.LEVEL if panel.owner == "combatant" else invest.PARTNER_LEVEL
     if visit is None or visit["phase"] == VISITED or not visit["checked"] or not panel_belongs(visit, panel.owner):
         if name_dropped(visit) and panel_belongs(visit, panel.owner):
-            left_unread(task, action, unread_words(visit, action))
+            left_for_name_check(task, visit, action)
         return press_invest_once(task, PANEL_LEAVE)
     if awaiting_spend(task, signature):
         return True
@@ -3529,7 +3540,7 @@ def leave_node_unchecked(task):
     visit = invest_state(task)["visit"]
     if name_dropped(visit) and visit["phase"] == TO_POTENTIAL and visit["node"] is not None:
         action = invest.NODE_01 if visit["node"] == "01" else invest.NODE_02
-        left_unread(task, action, unread_words(visit, action))
+        left_for_name_check(task, visit, action)
     return press_invest_once(task, NODE_LEAVE)
 
 

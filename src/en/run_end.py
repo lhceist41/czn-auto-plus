@@ -68,21 +68,27 @@ CLOSING_SECONDS = 45
 # A longer gap between two passes of this handler means the loop was not looking (a hold, a pause, a break), so it does
 # not count toward `CLOSING_SECONDS`. A pass that presses takes a few seconds at most.
 GAP_SECONDS = 10
+# The map the closing screens lead to can turn into the Team Formation by itself, seen within 6 s live with nothing
+# pressed, so the map ends the closing only once it has held this long, counted as closing time.
+MAP_HOLD = 10
 # How often one button may be pressed while closing. A third need means the press did not move the screen on.
 PRESS_LIMIT = 2
 WAIT_SECONDS = 0.5
 
 # Parked on the task: the run count this handler last saw, the closing time so far, when it last looked, its presses,
-# and the wait it last logged.
+# the wait it last logged, and the closing time at which the map started showing.
 SEEN = "_en_run_end_seen"
 CLOSING = "_en_run_end_closing"
 LAST_PASS = "_en_run_end_last_pass"
 PRESSES = "_en_run_end_presses"
 WAITING = "_en_run_end_waiting"
-MARKS = (SEEN, CLOSING, LAST_PASS, PRESSES, WAITING)
+MAP_SINCE = "_en_run_end_map_since"
+MARKS = (SEEN, CLOSING, LAST_PASS, PRESSES, WAITING, MAP_SINCE)
 
 # The clock the closing time is measured on, here so a test can run it without real time passing.
 clock = time.monotonic
+
+MAP_LANDING = "the Chaos Manifestation map"
 
 _patched = False
 
@@ -158,7 +164,7 @@ def landing(task):
         return "the Team Formation"
     if box_in(task, reads_manifestation, MAP_TITLE_REGION) is not None:
         if text_in_region(task, *MAP_INTRODUCTION) is not None:
-            return "the Chaos Manifestation map"
+            return MAP_LANDING
         # The title alone also shows while the detail draws in.
         return "The Blue Pot's detail" if box_in(task, reads_blue_pot, DETAIL_PLANET_REGION) is not None else None
     if box_in(task, reads_chaos, HUB_TITLE_REGION) is not None and box_in(task, reads_manifestation, HUB_CARD_REGION) is not None:
@@ -189,7 +195,7 @@ def closing(task, utils):
     limit = limit_of(task, utils)
     if not limit or count < limit:
         # A limit raised or switched off mid-closing ends it, so a later closing starts afresh and needs a new rise.
-        for name in (CLOSING, LAST_PASS, PRESSES, WAITING):
+        for name in (CLOSING, LAST_PASS, PRESSES, WAITING, MAP_SINCE):
             vars(task).pop(name, None)
         return False
     now = clock()
@@ -207,6 +213,13 @@ def closing(task, utils):
             vars(task)[CLOSING] += now - last
     vars(task)[LAST_PASS] = now
     return True
+
+
+def map_held(task):
+    """Say whether the map has shown for `MAP_HOLD` seconds of closing time, or closing has run out while it shows."""
+    closed = vars(task).get(CLOSING, 0.0)
+    since = vars(task).setdefault(MAP_SINCE, closed)
+    return closed - since >= MAP_HOLD or closed >= CLOSING_SECONDS
 
 
 def press(task, utils, handler, box, label, count):
@@ -286,6 +299,9 @@ def finish_last_run(task):
             return press(task, utils, "handle_next_step", box, "the Save Data Next", count)
         return wait(task, "Save Data is still drawing", count)
     place = landing(task)
+    if place == MAP_LANDING and not map_held(task):
+        return wait(task, "the Chaos Manifestation map, which can still turn into the Team Formation", count)
+    vars(task).pop(MAP_SINCE, None)
     if place is not None:
         return stop(task, f"{runs_done(count)}, on {place}.")
     if text_in_region(task, RESULT_TITLE, RESULT_TITLE_REGION) is not None:

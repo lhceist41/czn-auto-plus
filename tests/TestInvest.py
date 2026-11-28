@@ -1252,7 +1252,7 @@ class TestLevelUpToTheCap(Invest):
         self.task = InvestTask(self.goals)
         self.to_invest()
         self.after_mei_lin()
-        with mock.patch.object(daily, "left_unread", lambda task, action, why=None: None):
+        with mock.patch.object(daily, "left_for_name_check", lambda task, visit, action: None):
             self.run_screens(self.to_cap() + [SELENA_MISSION, SELENA_MISSION_NO_COUNTER] + self.REST)
         self.assertEqual(invest.VISITED, self.units_read()["Selena"])
         self.task = InvestTask(self.goals)
@@ -1300,6 +1300,31 @@ class TestLevelUpToTheCap(Invest):
                                 daily.invest_state(self.task)["spends"])
         self.assertEqual(invest.VISITED, outcome[False][0])
         self.assertEqual(outcome[False], outcome[True])
+
+    def test_a_panel_left_for_the_name_check_reaches_the_finish_line_only_and_a_later_whole_read_takes_it_back(self):
+        """Left after the half-drawn card and never read again, the panel's words are in the finish line but not the log.
+        Left after an unknown pass and read whole on the way back, they are in neither. Negative control: kept as a live
+        note, the words are logged in both visits."""
+        def run(live):
+            seen = {}
+            for name, screens, action in (("never read", self.to_cap() + [SELENA_MISSION, SELENA_MISSION_NO_COUNTER] + self.REST, invest.PROMOTION),
+                                          ("read again", [LIST, SELENA_STATS, (), SELENA_LEVEL, SELENA_STATS, SELENA_LEVEL]
+                                           + [SELENA_REGISTERED] * SETTLED + [SELENA_LEVELLED, SELENA_RETURN] + self.REST, invest.LEVEL)):
+                self.task = InvestTask(self.goals)
+                self.to_invest()
+                self.after_mei_lin()
+                words = daily.unread_words({"unit": "Selena"}, action)
+                if live:
+                    with mock.patch.object(daily, "left_for_name_check",
+                                           lambda task, visit, action: daily.left_unread(task, action, daily.unread_words(visit, action))):
+                        self.run_screens(screens)
+                else:
+                    self.run_screens(screens)
+                seen[name] = (any(words in line for line in self.task.logged), words in daily.invest_summary(daily.invest_state(self.task)))
+            return seen
+
+        self.assertEqual({"never read": (False, True), "read again": (False, False)}, run(live=False))
+        self.assertEqual({"never read": (True, True), "read again": (True, False)}, run(live=True))
 
     def test_a_stop_midway_leaves_the_lines_read_and_the_units_not_reached_marked_unvisited(self):
         """Daily stops on a screen it does not know in Selena's visit: the file holds her Partner's line, Selena partly read, Mika and Rei

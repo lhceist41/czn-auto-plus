@@ -94,6 +94,11 @@ SAVE_DATA = [("存储数据收集完成", 0.500, 0.112), ("M", 0.1826, 0.2079), 
 SAVE_COMPLETE = [("存储数据收集完成", 0.5005, 0.1102), ("A", 0.1828, 0.2065), ("20/100pt", 0.113, 0.6583), ("Save complete", 0.1823, 0.7602),
                  ("30250TB", 0.2349, 0.7824), ("Save complete", 0.501, 0.7602), ("400TB", 0.5682, 0.7824)]
 BLANK = []
+# What followed Save complete on a won last run, as logged: the Chaos title alone, the map with only its title, Content
+# Introduction and Chaos Size drawn, then the Team Formation 6 s later with nothing pressed.
+CHAOS_TITLE = [("Chaos", 0.499, 0.344)]
+MAP_DRAWING = [("卡厄思显现", 0.176, 0.047), ("N", 0.973, 0.031), ("0/4+", 0.838, 0.049), ("Content Introduction", 0.881, 0.136),
+               ("Chaos Size", 0.866, 0.922)]
 SAVE_DIALOG = SAVE_DATA + [("Delete this Save Data?", 0.500, 0.450), ("取消", 0.400, 0.650), ("确认", 0.600, 0.650)]
 SAVE_DETAILS = [("Save Data", 0.20, 0.15), ("Can Apply Mutation", 0.50, 0.50), ("下一步", 0.934, 0.918)]
 # The Next button, as a crop of the Save Data collection bounds it, and the trash icons of the three saves, where upstream's
@@ -515,12 +520,42 @@ class TestStops(RunEndCase):
         self.assertEqual([f"Stopped after {LIMIT} runs, on The Blue Pot's detail."], task.notifications)
 
     def test_the_other_chaos_screens_also_end_the_closing(self):
-        for texts, place in ((MAP, "the Chaos Manifestation map"), (HUB, "the Chaos hub"), (LOBBY, "the Lobby")):
+        for texts, place in ((HUB, "the Chaos hub"), (LOBBY, "the Lobby")):
             with self.subTest(place):
                 task = self.counted()
                 self.assertIs(True, self.run_on(task, texts))
                 self.assertEqual([], task.clicks)
                 self.assertEqual([f"Stopped after {LIMIT} runs, on {place}."], task.notifications)
+
+    def test_the_map_ends_the_closing_once_it_has_held(self):
+        task = self.counted()
+        for _ in range(run_end.MAP_HOLD):
+            self.assertIs(True, self.run_on(task, MAP))
+        self.assertEqual(0, task.stops)
+        self.assertIs(True, self.run_on(task, MAP))
+        self.assertEqual([], task.clicks)
+        self.assertEqual([f"Stopped after {LIMIT} runs, on the Chaos Manifestation map."], task.notifications)
+
+    def test_a_map_that_turns_into_the_team_formation_stops_on_the_team_formation(self):
+        """The logged end of a won last run. Negative control: with no hold, the half-drawn map names the stop."""
+        frames = [SAVE_COMPLETE, CHAOS_TITLE, MAP_DRAWING] + [BLANK] * 2 + [MAP_DRAWING] * 3 + [FORMATION]
+        for hold, place in ((run_end.MAP_HOLD, "the Team Formation"), (0, "the Chaos Manifestation map")):
+            with self.subTest(hold=hold), mock.patch.object(run_end, "MAP_HOLD", hold):
+                task = self.counted()
+                for texts in frames:
+                    self.run_on(task, texts)
+                    if task.stops:
+                        break
+                self.assertEqual([], task.clicks)
+                self.assertEqual([f"Stopped after {LIMIT} runs, on {place}."], task.notifications)
+
+    def test_closing_time_running_out_on_the_map_stops_on_the_map(self):
+        task = self.counted()
+        for _ in range(run_end.CLOSING_SECONDS - 2):
+            self.run_on(task, BLANK)
+        for _ in range(3):
+            self.run_on(task, MAP)
+        self.assertEqual([f"Stopped after {LIMIT} runs, on the Chaos Manifestation map."], task.notifications)
 
     def test_the_detail_still_drawing_in_is_held_until_it_names_the_planet(self):
         task = self.counted()
