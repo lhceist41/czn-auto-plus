@@ -394,7 +394,7 @@ def risky_confirm(task):
     if centred_confirm(task) is None:
         return None
     title = next((box for box in task.all_texts
-                  if folded(box.name) == RECHARGE_TITLE and in_region(box, RECHARGE_TITLE_REGION, task.width, task.height)), None)
+                  if cleaned(box.name) == RECHARGE_TITLE and in_region(box, RECHARGE_TITLE_REGION, task.width, task.height)), None)
     if title is not None:
         return ACCOUNT, title.name
     boxes = [box for box in task.all_texts if in_region(box, CONFIRM_REGION, task.width, task.height)]

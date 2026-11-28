@@ -285,6 +285,8 @@ then press Start again. A Lobby without its Chaos caption skips this step.
 - Each combatant has their own kit, so the bot knows what their cards combo with.
 - Drafts combatants by your priority list, or by role when you have not set one.
 - Claims the Chaos Loot at the end with Reason only, never charging Reason with Aether.
+- Each run costs Aether: Sortie starts a run only while your Aether covers the cost shown on the formation, and stops
+  with nothing pressed when it runs short or cannot read the numbers.
 
 ### Story
 

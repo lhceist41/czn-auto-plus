@@ -7,7 +7,8 @@ normalising retry in `src/en/ocr_text.py`, once with the catalog as it is and on
 which is how the page read before it.
 
 Sortie presses that Enter only while the Aether counter covers the cost beside it: short of Aether, the press opens
-Recharge Aether, whose Confirm spends Aether Cells or Crystals. That dialog's Confirm is never pressed, in any mode.
+Recharge Aether, whose Confirm spends Aether Cells or Crystals. That dialog's Confirm is never pressed, in any mode. A pass
+on which either number does not read presses nothing, and Sortie stops only once they have stayed unread for a few seconds.
 """
 
 import gettext
@@ -19,18 +20,21 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 
 from ok.task.task import OCR  # noqa: E402
+from utils import find_box_at_point  # noqa: E402
 
-from src.en import daily, ocr_text  # noqa: E402
+from src.en import daily, ocr_text, sortie_cost  # noqa: E402
 from tests.TestDailyLeave import UNKNOWN_STOP  # noqa: E402
 from tests.TestDailyMode import Daily, run_pass  # noqa: E402
 from tests.TestSpendGuard import RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE, without  # noqa: E402
 from tests.TestWholeAppGuards import replay  # noqa: E402
+from tests.fakes import FakeBox  # noqa: E402
 
 I18N = REPO_ROOT / "i18n"
 TITLE = "主战员配置"
@@ -133,9 +137,11 @@ COUNTER, COST = "231/240十", "10"
 SCREENS = {"filled": FILLED, "empty": EMPTY, "risk modifiers": RISK_MODIFIERS, "team formation": TEAM_FORMATION,
            "short": replaced(FILLED, COUNTER, "5/240+"), "just enough": replaced(FILLED, COUNTER, "10/240+"),
            "no counter": replaced(FILLED, COUNTER, None), "no cost": replaced(FILLED, COST, None),
-           "empty and short": replaced(EMPTY, "49/240+", "5/240+")}
+           "empty and short": replaced(EMPTY, "49/240+", "5/240+"),
+           # The counter's plus sign as OCR read it on two saved frames, and a cost misread as nothing to pay.
+           "minus sign": replaced(FILLED, COUNTER, "66/240-"), "zero cost": replaced(FILLED, COST, "0")}
 # The screens titled "Combatant Formation".
-FORMATIONS = ("filled", "empty", "short", "just enough", "no counter", "no cost", "empty and short")
+FORMATIONS = ("filled", "empty", "short", "just enough", "no counter", "no cost", "empty and short", "minus sign", "zero cost")
 # Recharge Aether as OCR read it over a formation with Crystals picked; `RECHARGE_AETHER` is the same with Aether Cells.
 RECHARGE_CRYSTALS = [
     ("5,259", 0.826, 0.048), ("6/240+", 0.954, 0.046), ("Recharge Aether", 0.502, 0.138), ("Select recharging method", 0.501, 0.220),
@@ -296,15 +302,19 @@ class TestWholeLists(unittest.TestCase):
         self.assertEqual(1, len(shown["notifications"]))
         self.assertIn("costs 10 Aether and you have 5", shown["notifications"][0])
 
-    def test_sortie_stops_with_nothing_pressed_when_either_number_does_not_read(self):
-        for screen in ("no counter", "no cost"):
+    def test_a_pass_where_either_number_does_not_read_presses_nothing_and_does_not_stop(self):
+        for screen in ("no counter", "no cost", "zero cost"):
             with self.subTest(screen=screen):
                 shown = self.result("SortieMode", screen)
                 self.assertEqual([], shown["inputs"])
                 self.assertEqual(["handle_sortie_cost"], shown["claims"])
-                self.assertTrue(shown["disabled"])
-                self.assertEqual(1, len(shown["notifications"]))
-                self.assertIn("could not read", shown["notifications"][0])
+                self.assertFalse(shown["disabled"])
+                self.assertEqual([], shown["notifications"])
+
+    def test_sortie_presses_enter_on_a_counter_whose_plus_reads_as_a_minus(self):
+        shown = self.result("SortieMode", "minus sign")
+        self.assertEqual([FORMATION_ENTER], shown["inputs"])
+        self.assertFalse(shown["disabled"])
 
     def test_the_empty_slot_is_tapped_whatever_the_aether(self):
         shown = self.result("SortieMode", "empty and short")
@@ -368,6 +378,179 @@ class TestWholeLists(unittest.TestCase):
                         self.assertTrue(shown["disabled"])
                     else:
                         self.assertEqual([], shown["inputs"])
+
+
+class Clock:
+    """Monotonic time the test moves by hand."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+
+class FormationTask:
+    """Sortie on its formation, recording each press, notice and stop."""
+
+    width, height = 1920, 1080
+
+    def __init__(self):
+        self.name = "Sortie"
+        self.all_texts = []
+        self.pressed, self.notifications = [], []
+        self.disabled = 0
+
+    def show(self, readings):
+        self.all_texts = [FakeBox(text, x, y, width=w, height=h) for text, x, y, w, h in readings]
+        return self
+
+    def log_info(self, message, *args, **kwargs):
+        pass
+
+    def notification(self, message, *args, **kwargs):
+        self.notifications.append(message)
+
+    def disable(self):
+        self.disabled += 1
+
+
+def upstream_enter(task):
+    """Stand in for `handle_battle_member_config` behind the stop, which presses Enter on any frame that reaches it."""
+    task.pressed.append("Enter")
+    return True
+
+
+class TestUnreadNumbers(unittest.TestCase):
+    """The stop on Sortie's formation pass by pass, upstream's Enter behind it, over a clock the test moves."""
+
+    def setUp(self):
+        self.clock = Clock()
+        patcher = mock.patch.object(sortie_cost, "time", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        upstream = SimpleNamespace(find_box_at_point=find_box_at_point, _get_game_text=lambda task, text: text)
+        self.handlers = (sortie_cost.cost_handler(upstream), upstream_enter)
+        self.task = FormationTask()
+        self.screens = {name: read(SCREENS[name], catalog()) for name in ("filled", "short", "no counter", "no cost", "zero cost")}
+        self.screens["off the formation"] = self.screens["filled"][1:]
+        self.screens["empty slot"] = read(replaced(FILLED, "Core", None), catalog())
+
+    def run_pass(self, screen, seconds=1):
+        """Show a screen for one pass through the stop and the Enter behind it, then move the clock on."""
+        task = self.task.show(self.screens[screen])
+        for handler in self.handlers:
+            if handler(task):
+                break
+        self.clock.now += seconds
+
+    def numbers(self, counter=COUNTER, cost=COST):
+        """Read the Aether and the cost off the filled formation with its counter and cost replaced."""
+        readings = read(replaced(replaced(FILLED, COUNTER, counter), COST, cost), catalog())
+        return sortie_cost.aether_and_cost(FormationTask().show(readings))
+
+    def test_the_counter_reads_with_any_one_sign_after_it(self):
+        for counter in ("66/240-", "66/240+", "66/240十", "66/240÷", "66/240"):
+            with self.subTest(counter=counter):
+                self.assertEqual((66, 10), self.numbers(counter))
+
+    def test_a_counter_with_two_signs_or_a_letter_in_it_stays_unread(self):
+        for counter in ("66/240--", "6O/240+", "66/24O+", "66240+"):
+            with self.subTest(counter=counter):
+                self.assertEqual((None, 10), self.numbers(counter))
+
+    def test_a_cost_of_zero_is_unread(self):
+        self.assertEqual((231, None), self.numbers(cost="0"))
+
+    def test_one_unread_pass_presses_nothing_and_does_not_stop(self):
+        for screen in ("no counter", "no cost", "zero cost"):
+            with self.subTest(screen=screen):
+                self.task = FormationTask()
+                self.run_pass(screen)
+                self.assertEqual(([], [], 0), (self.task.pressed, self.task.notifications, self.task.disabled))
+
+    def test_numbers_unread_for_the_whole_wait_stop_sortie_with_nothing_pressed(self):
+        for _ in range(sortie_cost.UNREAD_SECONDS):
+            self.run_pass("no counter")
+        self.assertEqual(0, self.task.disabled)
+        self.run_pass("no counter")
+        self.assertEqual([], self.task.pressed)
+        self.assertEqual(1, self.task.disabled)
+        self.assertEqual(1, len(self.task.notifications))
+        self.assertIn("could not read", self.task.notifications[0])
+
+    def test_numbers_that_read_within_the_wait_press_enter_once(self):
+        for _ in range(sortie_cost.UNREAD_SECONDS - 1):
+            self.run_pass("no cost")
+        self.run_pass("filled")
+        self.assertEqual((["Enter"], [], 0), (self.task.pressed, self.task.notifications, self.task.disabled))
+
+    def test_the_wait_starts_again_after_a_read_a_page_left_or_a_gap(self):
+        for between, seconds in (("filled", 1), ("off the formation", 1), ("empty slot", 1), ("no counter", sortie_cost.UNREAD_GAP_SECONDS)):
+            with self.subTest(between=between, seconds=seconds):
+                self.task = FormationTask()
+                for _ in range(sortie_cost.UNREAD_SECONDS - 1):
+                    self.run_pass("no counter")
+                self.run_pass(between, seconds)
+                for _ in range(sortie_cost.UNREAD_SECONDS - 1):
+                    self.run_pass("no counter")
+                self.assertEqual((0, []), (self.task.disabled, self.task.notifications))
+
+    def test_the_wait_is_five_seconds(self):
+        """The changelog tells players the stop comes after 5 seconds."""
+        self.assertEqual(5, sortie_cost.UNREAD_SECONDS)
+
+    def test_at_a_slow_pace_sortie_stops_on_the_first_pass_past_the_wait(self):
+        for seconds in (6, 31):
+            with self.subTest(seconds=seconds):
+                self.task = FormationTask()
+                self.run_pass("no counter", seconds)
+                self.assertEqual(0, self.task.disabled)
+                self.run_pass("no counter", seconds)
+                self.assertEqual([], self.task.pressed)
+                self.assertEqual(1, self.task.disabled)
+                self.assertEqual(1, len(self.task.notifications))
+                self.assertIn("could not read", self.task.notifications[0])
+
+    def test_a_gap_over_a_minute_starts_the_wait_afresh(self):
+        self.run_pass("no counter", sortie_cost.UNREAD_GAP_SECONDS + 1)
+        for _ in range(sortie_cost.UNREAD_SECONDS):
+            self.run_pass("no counter")
+        self.assertEqual(0, self.task.disabled)
+        self.run_pass("no counter")
+        self.assertEqual(1, self.task.disabled)
+
+    def test_the_pass_after_a_stop_waits_afresh(self):
+        for _ in range(sortie_cost.UNREAD_SECONDS + 1):
+            self.run_pass("no counter")
+        self.assertEqual(1, self.task.disabled)
+        self.run_pass("no counter")
+        self.assertEqual(([], 1, 1), (self.task.pressed, self.task.disabled, len(self.task.notifications)))
+
+    def test_short_aether_still_stops_on_the_first_pass(self):
+        self.run_pass("short")
+        self.assertEqual([], self.task.pressed)
+        self.assertEqual(1, self.task.disabled)
+        self.assertEqual(1, len(self.task.notifications))
+        self.assertIn("costs 10 Aether and you have 5", self.task.notifications[0])
+
+
+class TestStart(unittest.TestCase):
+    """A Start drops the wait a stopped run left on the task."""
+
+    def test_start_forgets_the_wait(self):
+        class Mode:
+            def enable(self):
+                self.started = True
+
+        with mock.patch("ok.task.task.BaseTask", Mode), mock.patch.object(sortie_cost, "_patched", False), \
+                mock.patch.object(sortie_cost, "register", lambda install: None):
+            sortie_cost.apply()
+            task = Mode()
+            setattr(task, sortie_cost.UNREAD, (1000.0, 1004.0))
+            task.enable()
+        self.assertNotIn(sortie_cost.UNREAD, vars(task))
+        self.assertTrue(task.started)
 
 
 class TestDaily(Daily):

@@ -873,7 +873,8 @@ RECHARGE_METHOD = "Select recharging method"
 RECHARGE_SENTENCE = "Use 99 unit(s) to recharge 99 Aether."
 RECHARGE_TITLE = "Recharge Aether"
 # Card names and text holding the same stem, from `game_text.py` and `game_data.py`.
-RECHARGE_CARD_LINES = ("Recharging", "2 Charging to Beam Shooter", "Recharge Tenacity", "If the target is in a Ravage state, recharge Tenacity")
+RECHARGE_CARD_LINES = ("Recharging", "2 Charging to Beam Shooter", "Recharge Tenacity", "If the target is in a Ravage state, recharge Tenacity",
+                       "Recharging.", "Recharge Tenacity.")
 
 
 def without(frame, *names):
@@ -917,6 +918,12 @@ class TestRechargeAether(unittest.TestCase):
     def test_the_title_alone_cancels(self):
         """A pass that reads Confirm and neither line in the band, as a dialog fading in can."""
         self.assertCancelled(without(RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE))
+
+    def test_the_title_with_a_stray_mark_alone_cancels(self):
+        for title in ("Recharge Aether.", "Recharge Aether,", "'Recharge Aether"):
+            with self.subTest(title=title):
+                frame = without(RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE, RECHARGE_TITLE)
+                self.assertCancelled([*frame, (title, 0.502, 0.138)])
 
     def test_the_title_is_read_where_daily_reads_it(self):
         from src.en import daily
