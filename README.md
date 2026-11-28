@@ -234,8 +234,10 @@ by no more than that entry's cost and the Aether Cells count stayed the same. Ae
 than it refills by itself ends the step for this run. The step is skipped while an open Chaos run locks Simulation.
 Unlike the other chores it is never skipped on a screen Daily does not know: Daily stops there with nothing pressed and
 says where the game is and how to get back. `data/sim_record.json` keeps each stage's wins, losses and entries for the
-next Daily (an entry Daily stopped during counts as a loss), and a material whose count has not risen after farming it
-on two days is left alone for 7 days. Neither file needs editing. The finish message says how much Aether went into how
+next Daily, and a material whose count has not risen after farming it on two days is left alone for 7 days. After a
+fight Daily stopped during, the next Difficulty 3 entry on that stage is a single run at Combat Efficiency x1; only a
+loss Daily saw, or two such fights in a row, sends the stage to Difficulty 2 for 7 days. Neither file needs editing.
+The finish message says how much Aether went into how
 many entries, on which stage, Difficulty and Combat Efficiency, the Aether count before and after, why the step ended,
 and any material left alone.
 

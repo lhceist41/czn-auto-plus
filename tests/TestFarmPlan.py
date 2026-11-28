@@ -60,10 +60,10 @@ def won_hard(stage, days=1):
     return {f"{stage}|3": {"won": NOW - timedelta(days=days)}}
 
 
-def plan(lines, aether=240, keep=0, start=None, rec=None, day=None, units=UNITS):
+def plan(lines, aether=240, keep=0, start=None, rec=None, day=None, units=UNITS, started=STARTED):
     """Plan the next entry for a goal file holding these lines."""
     keys = farm_plan.material_keys(lines, units, NOW) if lines is not None else None
-    return farm_plan.next_entry(keys, rec or record(), day or today(), aether, keep, aether if start is None else start, NOW, STARTED, units)
+    return farm_plan.next_entry(keys, rec or record(), day or today(), aether, keep, aether if start is None else start, NOW, started, units)
 
 
 class TestEfficiency(unittest.TestCase):
@@ -220,18 +220,166 @@ class TestDifficulty(unittest.TestCase):
         result = plan([MIKA], rec=record(**{f"{CONTROLLER}|3": {"lost": NOW - timedelta(days=8)}}))
         self.assertEqual((3, 1), (result.difficulty, result.efficiency))
 
-    def test_an_entry_without_an_outcome_counts_as_lost(self):
-        """An earlier Daily that stopped inside the fight."""
+    def test_an_entry_without_an_outcome_makes_the_next_one_the_probe(self):
+        """An earlier Daily that stopped inside the fight: Difficulty 3 stays, at Efficiency 1."""
         rec = record(**{f"{CONTROLLER}|3": {"won": NOW - timedelta(days=2), "entered": NOW - timedelta(days=1)}})
-        self.assertEqual(2, plan([MIKA], rec=rec).difficulty)
+        result = plan([MIKA], rec=rec)
+        self.assertEqual((3, 1), (result.difficulty, result.efficiency))
         rec = record(**{f"{CONTROLLER}|3": {"entered": NOW - timedelta(days=2), "won": NOW - timedelta(days=1)}})
-        self.assertEqual(3, plan([MIKA], rec=rec).difficulty)
+        result = plan([MIKA], rec=rec)
+        self.assertEqual((3, 4), (result.difficulty, result.efficiency))
+
+    def test_an_entry_of_this_step_without_an_outcome_yet_is_no_reason_to_probe(self):
+        rec = record(**{f"{CONTROLLER}|3": {"won": NOW - timedelta(days=2), "entered": NOW}})
+        result = plan([MIKA], rec=rec)
+        self.assertEqual((3, 4), (result.difficulty, result.efficiency))
 
     def test_a_stage_locked_today_goes_to_d2(self):
         self.assertEqual(2, plan([MIKA], day=today(locked={CONTROLLER})).difficulty)
 
     def test_the_recommended_level_tells_the_difficulty(self):
         self.assertEqual([1, 2, 3, 4, None, None], [farm_plan.difficulty_of_level(text) for text in ("LV.1", "LV.10", "LV.20", "LV.30", "LV.15", "5")])
+
+
+# The record of `Potential Materials - Passion` as Daily left it after a fight that hit the 5-minute stop: won at 00:29:31,
+# entered again at 00:29:55, no outcome after that.
+STOPPED_PASSION = {
+    "farmed": {"Combatant Promotion Materials - Controller|blue": {"at": "2026-11-26T19:25:51", "flat": 0, "have": 10, "judged": "2026-11-26T00:43:46",
+                                                                   "read": "2026-11-26T00:43:46"}},
+    "results": {"Combatant Promotion Materials - Controller|3": {"entered": "2026-11-26T19:25:51", "won": "2026-11-26T19:26:30"},
+                "Potential Materials - Passion|3": {"entered": "2026-11-26T00:29:55", "won": "2026-11-26T00:29:31"}},
+}
+
+
+class TestUnresolvedEntry(unittest.TestCase):
+    """Only a loss Daily saw sends a stage to Difficulty 2; an entry with no outcome makes the next one the probe, two in a row count as lost."""
+
+    KEY = f"{CONTROLLER}|3"
+
+    def enter(self, rec, days_ago, efficiency=1):
+        """Note one Difficulty 3 entry an earlier Daily made some days ago, its fight left without an outcome."""
+        at = NOW - timedelta(days=days_ago)
+        farm_plan.note_entered(rec, farm_plan.Plan(CONTROLLER, 3, efficiency, None, "", False), None, at)
+        return at
+
+    def test_one_unresolved_entry_keeps_d3_at_e1(self):
+        rec = record(**won_hard(CONTROLLER, 3))
+        self.enter(rec, 2, efficiency=6)
+        self.assertNotIn("unresolved", rec["results"][self.KEY])
+        result = plan([MIKA], rec=rec)
+        self.assertEqual((3, 1), (result.difficulty, result.efficiency))
+
+    def test_two_unresolved_entries_in_a_row_count_as_lost(self):
+        rec = record(**won_hard(CONTROLLER, 3))
+        first = self.enter(rec, 2, efficiency=6)
+        second = self.enter(rec, 1)
+        self.assertEqual(farm_plan.stamp(first), rec["results"][self.KEY]["unresolved"])
+        self.assertEqual(second, farm_plan.last_loss(rec, CONTROLLER, 3, STARTED))
+        self.assertEqual(2, plan([MIKA], rec=rec).difficulty)
+
+    def test_two_unresolved_entries_keep_d2_for_7_days_from_the_second(self):
+        rec = record()
+        self.enter(rec, 9)
+        self.enter(rec, 6)
+        self.assertEqual(2, plan([MIKA], rec=rec).difficulty)
+        rec = record()
+        self.enter(rec, 9)
+        self.enter(rec, 8)
+        result = plan([MIKA], rec=rec)
+        self.assertEqual((3, 1), (result.difficulty, result.efficiency))
+
+    def test_negative_control_an_outcome_between_two_entries_breaks_the_row(self):
+        for won in (True, False):
+            with self.subTest(won=won):
+                rec = record()
+                self.enter(rec, 20)
+                farm_plan.note_outcome(rec, CONTROLLER, 3, won, NOW - timedelta(days=19))
+                self.enter(rec, 2)
+                self.assertNotIn("unresolved", rec["results"][self.KEY])
+                result = plan([MIKA], rec=rec)
+                self.assertEqual((3, 1), (result.difficulty, result.efficiency))
+
+    def test_a_kept_earlier_entry_an_outcome_followed_breaks_the_row(self):
+        """A record whose `unresolved` stamp is older than its last outcome, as no Daily writes it."""
+        rec = record(**{self.KEY: {"unresolved": NOW - timedelta(days=4), "won": NOW - timedelta(days=3), "entered": NOW - timedelta(days=2)}})
+        result = plan([MIKA], rec=rec)
+        self.assertEqual((3, 1), (result.difficulty, result.efficiency))
+
+    def test_a_kept_earlier_entry_newer_than_the_last_entry_is_no_row(self):
+        """A record whose `unresolved` stamp is newer than its `entered`, as no Daily writes it: one open entry, so the probe."""
+        rec = record(**{self.KEY: {"unresolved": NOW - timedelta(days=1), "entered": NOW - timedelta(days=2)}})
+        result = plan([MIKA], rec=rec)
+        self.assertEqual((3, 1), (result.difficulty, result.efficiency))
+
+    def test_two_unresolved_entries_after_an_old_loss_count_from_the_second(self):
+        """The loss 10 days ago is over; the two open entries since start 7 days at Difficulty 2 from the newer one."""
+        rec = record(**{self.KEY: {"lost": NOW - timedelta(days=10), "unresolved": NOW - timedelta(days=2), "entered": NOW - timedelta(days=1)}})
+        self.assertEqual(NOW - timedelta(days=1), farm_plan.last_loss(rec, CONTROLLER, 3, STARTED))
+        self.assertEqual(2, plan([MIKA], rec=rec).difficulty)
+
+    def test_an_entry_made_in_this_step_is_neither_open_nor_the_second_in_a_row(self):
+        """The step began 5 minutes ago and entered 2 minutes ago, its fight still under way: no probe and no loss from it."""
+        started = NOW - timedelta(minutes=5)
+        entered = NOW - timedelta(minutes=2)
+        rec = record(**{self.KEY: {"won": NOW - timedelta(days=2), "entered": entered}})
+        result = plan([MIKA], rec=rec, started=started)
+        self.assertEqual((3, 4), (result.difficulty, result.efficiency))
+        rec = record(**{self.KEY: {"won": NOW - timedelta(days=2), "unresolved": NOW - timedelta(days=1), "entered": entered}})
+        result = plan([MIKA], rec=rec, started=started)
+        self.assertEqual((3, 4), (result.difficulty, result.efficiency))
+        result = plan([MIKA], rec=rec, started=NOW)
+        self.assertEqual(2, result.difficulty, "negative control: once the step started after that entry, it is the second in a row")
+
+    def test_the_probe_s_win_restores_full_efficiency(self):
+        rec = record(**won_hard(CONTROLLER, 3))
+        self.enter(rec, 2, efficiency=6)
+        probe = plan([MIKA], rec=rec)
+        self.assertEqual((3, 1), (probe.difficulty, probe.efficiency))
+        farm_plan.note_entered(rec, probe, None, NOW - timedelta(hours=2))
+        self.assertIn("unresolved", rec["results"][self.KEY])
+        farm_plan.note_outcome(rec, CONTROLLER, 3, True, NOW - timedelta(hours=1))
+        result = plan([MIKA], rec=rec)
+        self.assertEqual((3, 4), (result.difficulty, result.efficiency))
+
+    def test_the_probe_s_loss_gives_d2_for_7_days(self):
+        rec = record(**won_hard(CONTROLLER, 3))
+        self.enter(rec, 2, efficiency=6)
+        farm_plan.note_entered(rec, plan([MIKA], rec=rec), None, NOW - timedelta(hours=2))
+        farm_plan.note_outcome(rec, CONTROLLER, 3, False, NOW - timedelta(hours=1))
+        self.assertEqual(2, plan([MIKA], rec=rec).difficulty)
+        week = NOW + timedelta(days=7)
+        later = farm_plan.next_entry(farm_plan.material_keys([MIKA], UNITS, NOW), rec, today(), 240, 0, 240, week, week, UNITS)
+        self.assertEqual((3, 1), (later.difficulty, later.efficiency))
+
+    def test_the_stopped_passion_record_probes_d3(self):
+        now = datetime(2026, 11, 28, 4, 7, 0)
+        node = line("Mei Lin", "potential node 02", 0, 8, 12_000, PASSION, read_at=(now - timedelta(hours=1)).isoformat(timespec="seconds"))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "sim_record.json")
+            Path(path).write_text(json.dumps(STOPPED_PASSION), encoding="utf-8")
+            rec = farm_plan.load_record(path)
+        self.assertEqual(STOPPED_PASSION, rec)
+        keys = farm_plan.material_keys([node], UNITS, now)
+        result = farm_plan.next_entry(keys, rec, today(), 240, 0, 240, now, now - timedelta(minutes=5), UNITS)
+        self.assertEqual((PASSION, 3, 1), (result.stage, result.difficulty, result.efficiency))
+        del rec["results"][f"{PASSION}|3"]["entered"]
+        result = farm_plan.next_entry(keys, rec, today(), 240, 0, 240, now, now - timedelta(minutes=5), UNITS)
+        self.assertEqual((PASSION, 3, 4), (result.stage, result.difficulty, result.efficiency))
+
+    def test_an_old_record_with_one_unresolved_entry_loads_plans_and_keeps_its_shape(self):
+        old = {"results": {self.KEY: {"won": READ, "entered": (NOW - timedelta(hours=9)).isoformat(timespec="seconds")}},
+               "farmed": {f"{CONTROLLER}|blue": {"at": READ, "read": READ, "have": 10}}}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "sim_record.json")
+            Path(path).write_text(json.dumps(old), encoding="utf-8")
+            rec = farm_plan.load_record(path)
+            self.assertEqual(old, rec)
+            result = plan([MIKA], rec=rec)
+            self.assertEqual((CONTROLLER, 3, 1), (result.stage, result.difficulty, result.efficiency))
+            farm_plan.note_entered(rec, result, None, NOW)
+            farm_plan.save_record(rec, path)
+            self.assertEqual(rec, farm_plan.load_record(path))
+        self.assertEqual(old["results"][self.KEY]["entered"], rec["results"][self.KEY]["unresolved"])
 
 
 class TestUnknownYield(unittest.TestCase):

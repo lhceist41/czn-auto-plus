@@ -7,10 +7,10 @@ share one stock. The goal list's order decides which unit is served first; insid
 its Partner's Promotion and its Potential nodes. Whatever the plan wants, it never spends below `Aether to Keep`, never
 more than the Aether read when the step started, and never more than `MAX_ENTRIES` entries a Daily.
 
-The record file keeps what the next Daily must know: each stage's last win, loss and entry by Difficulty, and when each
-material was last farmed with the count read then. A material whose count has not risen over two goal files read after
-farming it is left alone for `DROP_DAYS`, so a stage that does not drop what the plan expects cannot take every day's
-Aether. `data/` is in `.gitignore`.
+The record file keeps what the next Daily must know: each stage's last win, loss and entry by Difficulty, the entry before
+it when no outcome followed that one, and when each material was last farmed with the count read then. A material whose
+count has not risen over two goal files read after farming it is left alone for `DROP_DAYS`, so a stage that does not
+drop what the plan expects cannot take every day's Aether. `data/` is in `.gitignore`.
 """
 
 import json
@@ -294,10 +294,16 @@ def result_of(record, stage, difficulty):
 def note_entered(record, plan, key, now):
     """Mark an entry as made before its fight, and the material as farmed with the count the plan read.
 
-    An entry no win or loss follows counts as lost for the next Daily, so a stop on a loss screen Daily does not know
-    never sends the next one in at full Efficiency again.
+    When no win or loss followed the entry before it, that entry is kept as `unresolved`: two entries in a row with no
+    outcome count as lost, so fights that keep ending on a screen Daily does not know cannot keep the stage at Difficulty 3.
     """
-    result_of(record, plan.stage, plan.difficulty)["entered"] = stamp(now)
+    result = result_of(record, plan.stage, plan.difficulty)
+    earlier = open_entry(result, now)
+    if earlier is not None:
+        result["unresolved"] = stamp(earlier)
+    else:
+        result.pop("unresolved", None)
+    result["entered"] = stamp(now)
     if key is not None:
         farmed = record["farmed"].setdefault(key.id, {})
         farmed.update({"at": stamp(now), "read": stamp(key.read_at), "have": key.have})
@@ -308,12 +314,26 @@ def note_outcome(record, stage, difficulty, won, now):
     result_of(record, stage, difficulty)["won" if won else "lost"] = stamp(now)
 
 
+def latest_outcome(result):
+    """Give when one stage and Difficulty last ended in a win or a loss, or None."""
+    return max((moment for moment in (when(result.get("won")), when(result.get("lost"))) if moment is not None), default=None)
+
+
+def open_entry(result, started):
+    """Give when the last entry at one stage and Difficulty was made, if that was before `started` and no outcome followed it."""
+    entered, outcome = when(result.get("entered")), latest_outcome(result)
+    return entered if entered is not None and entered < started and (outcome is None or entered > outcome) else None
+
+
 def last_loss(record, stage, difficulty, started):
-    """Give when a stage was last lost at a Difficulty, an entry made before this step with no outcome after it counting as lost."""
+    """Give when a stage was last lost at a Difficulty.
+
+    A loss is one Daily saw, or the second of two entries in a row made before this step with no outcome after either.
+    One such entry alone is no loss: a timeout or a stop says nothing about the fight, so the next entry probes instead.
+    """
     result = record["results"].get(f"{stage}|{difficulty}", {})
-    lost, won, entered = when(result.get("lost")), when(result.get("won")), when(result.get("entered"))
-    outcome = max((moment for moment in (lost, won) if moment is not None), default=None)
-    if entered is not None and entered < started and (outcome is None or entered > outcome):
+    lost, entered, earlier, outcome = when(result.get("lost")), open_entry(result, started), when(result.get("unresolved")), latest_outcome(result)
+    if entered is not None and earlier is not None and earlier < entered and (outcome is None or outcome < earlier):
         lost = max(lost, entered) if lost is not None else entered
     return lost
 
@@ -371,10 +391,14 @@ def difficulty_for(record, stage, today, now, started):
     return NORMAL if lost is not None and now - lost < LOSS_DAYS else HARD
 
 
-def probing(record, stage, difficulty, now):
-    """Say whether an entry is the Efficiency 1 probe: Difficulty 3 on a stage with no win there within `WIN_DAYS`."""
+def probing(record, stage, difficulty, now, started):
+    """Say whether an entry is the Efficiency 1 probe.
+
+    That is Difficulty 3 on a stage with no win there within `WIN_DAYS`, or whose last entry there before this step has no outcome.
+    """
     won = last_win(record, stage, HARD)
-    return difficulty == HARD and (won is None or now - won >= WIN_DAYS)
+    unresolved = open_entry(record["results"].get(f"{stage}|{HARD}", {}), started) is not None
+    return difficulty == HARD and (won is None or now - won >= WIN_DAYS or unresolved)
 
 
 def budget(aether, keep, start, spent):
@@ -429,13 +453,13 @@ def next_entry(keys, record, today, aether, keep, start, now, started, units):
             why, unknown = f"{key.have}/{key.need}", False
         if wanted < 1:
             continue
-        efficiency = 1 if probing(record, key.stage, difficulty, now) else min(MAX_EFFICIENCY, left // RUN_COST, wanted)
+        efficiency = 1 if probing(record, key.stage, difficulty, now, started) else min(MAX_EFFICIENCY, left // RUN_COST, wanted)
         return Plan(key.stage, difficulty, efficiency, key, why, unknown)
     stage = fallback_stage(units, today)
     if stage is None:
         return "no stage left to farm"
     difficulty = difficulty_for(record, stage, today, now, started)
-    efficiency = 1 if probing(record, stage, difficulty, now) else min(MAX_EFFICIENCY, left // RUN_COST)
+    efficiency = 1 if probing(record, stage, difficulty, now, started) else min(MAX_EFFICIENCY, left // RUN_COST)
     return Plan(stage, difficulty, efficiency, None, "no fresh goal file" if keys is None else "fallback", False)
 
 
