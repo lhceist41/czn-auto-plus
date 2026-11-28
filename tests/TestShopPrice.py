@@ -24,6 +24,33 @@ BUY = ("购买", 0.550, 0.930)
 PRICE_AT = (0.719, 0.931)
 # The struck-through price before the discounted one, read with its strike marks, which upstream cannot parse.
 UNREADABLE = "-101-71"
+# The same price as the live Purchase Card page read it: the struck-through price, a space, the price to pay.
+DISCOUNTED = "101 71"
+# Each shape a price box can take, and the price to pay a discount reading makes of it. None leaves the box as it is: plain
+# digits for upstream's own parse, anything else unread.
+SHAPES = {
+    "101 71": "71",
+    " 101 71 ": "71",
+    "1000 750": "750",
+    "10171": None,
+    "71": None,
+    "71 101": None,
+    "101 101": None,
+    "101 71 5": None,
+    "101  71": None,
+    "101\t71": None,
+    "1 01": None,
+    "17 1": None,
+    "10 1": None,
+    "23 9": None,
+    "0 0": None,
+    "101 0": None,
+    "1200 1000": None,
+    "１０１ ７１": None,
+    "-101-71": None,
+}
+# Spaced shapes that are not a discount, so the price stays unread and the purchase is cancelled.
+NOT_A_DISCOUNT = ("71 101", "101 101", "101 71 5", "101  71", "1 01", "17 1", "10 1", "23 9", "0 0", "101 0", "1200 1000", "１０１ ７１")
 LEVEL_ROW = FakeBox("LEVEL", 0.449, 0.335)
 CARD_PAGE = [("请选择要接受卡牌的主战员", 0.863, 0.133, 500), ("购买卡牌", 0.500, 0.130, 250)]
 GEAR_PAGE = [("装备", 0.499, 0.126, 80), ("请选择主战员", 0.921, 0.135, 250)]
@@ -50,18 +77,19 @@ class ShopTask:
         self.all_texts = []
         self.config, self.default_config = {}, {}
         self.node_status, self.member_status = {}, {}
-        self.pressed = []
+        self.pressed, self.logged = [], []
 
-    def show(self, price):
+    def show(self, price, extra=()):
         """Draw the page with the price beside Buy reading as given, or no price at all.
 
         Args:
             price: The price's text, or None for no price box.
+            extra: More boxes on the page, each `(name, x, y, width)`.
 
         Returns:
             The task.
         """
-        texts = [*self.page, (*CANCEL, 200), (*BUY, 200)] + ([(price, *PRICE_AT, 100)] if price is not None else [])
+        texts = [*self.page, (*CANCEL, 200), (*BUY, 200)] + ([(price, *PRICE_AT, 100)] if price is not None else []) + list(extra)
         self.all_texts = [FakeBox(name, x, y, width=width) for name, x, y, width in texts]
         return self
 
@@ -72,7 +100,7 @@ class ShopTask:
         pass
 
     def log_info(self, message, *args, **kwargs):
-        pass
+        self.logged.append(str(message))
 
 
 def upstream(name):
@@ -153,7 +181,7 @@ class TestShopPrice(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def run_page(self, label, prices, seconds=0.5, guarded=True):
+    def run_page(self, label, prices, seconds=0.5, guarded=True, credits=CREDITS, extra=()):
         """Show a purchase page once per price, a fixed time apart, through the guard over upstream's handler.
 
         Args:
@@ -161,6 +189,8 @@ class TestShopPrice(unittest.TestCase):
             prices: Each pass's price text, None for no price box.
             seconds: The time between passes.
             guarded: False runs upstream's handler bare, which is what the guard's removal leaves.
+            credits: The run's Credits as upstream reads them.
+            extra: More boxes on the page, as `ShopTask.show` takes them.
 
         Returns:
             `(task, claims)`: the task with its presses, and what the handler returned on each pass.
@@ -171,9 +201,9 @@ class TestShopPrice(unittest.TestCase):
         if guarded:
             handler = shop_price.reading_the_price(handler, utils, read, attribute, label)
         claims = []
-        with stand_ins(task):
+        with stand_ins(task), standing_in(utils, _get_current_credit=lambda task_: credits):
             for price in prices:
-                claims.append(handler(task.show(price)))
+                claims.append(handler(task.show(price, extra)))
                 self.clock.now += seconds
         return task, claims
 
@@ -210,6 +240,96 @@ class TestShopPrice(unittest.TestCase):
             with self.subTest(page=label):
                 task, _ = self.run_page(label, ["10171"])
                 self.assertEqual(["row", "购买"], task.pressed)
+
+    def test_each_price_shape_reads_as_decided(self):
+        for text, price in SHAPES.items():
+            with self.subTest(text=text):
+                self.assertEqual(price, shop_price.discounted(text))
+
+    def test_a_discounted_price_buys_at_the_price_to_pay_on_the_first_pass(self):
+        for label in PAGES:
+            with self.subTest(page=label):
+                task, claims = self.run_page(label, [DISCOUNTED])
+                self.assertEqual([True], claims)
+                self.assertEqual(["row", "购买"], task.pressed)
+                # Upstream's own read logs the number its budget check compares.
+                self.assertTrue(any("实际价格=71" in line for line in task.logged), task.logged)
+
+    def test_upstreams_budget_check_compares_the_price_to_pay(self):
+        # Below 71 upstream cancels; between 71 and the struck-through 101 it buys, so it compared 71.
+        for label in PAGES:
+            for credits, bought in ((70, False), (100, True), (CREDITS, True)):
+                with self.subTest(page=label, credits=credits):
+                    task, _ = self.run_page(label, [DISCOUNTED], credits=credits)
+                    self.assertEqual(bought, "购买" in task.pressed, task.pressed)
+                    self.assertEqual(not bought, task.pressed == ["取消"], task.pressed)
+        # The card page needs Credits above the price, the equipment page allows equal: upstream's own rules, now on 71.
+        card, _ = self.run_page("Purchase Card", [DISCOUNTED], credits=71)
+        gear, _ = self.run_page("Purchase Equipment", [DISCOUNTED], credits=71)
+        self.assertEqual((["取消"], ["row", "购买"]), (card.pressed, gear.pressed))
+
+    def test_upstream_alone_buys_a_discounted_item_blind_whatever_the_credits(self):
+        for label in PAGES:
+            with self.subTest(page=label):
+                task, _ = self.run_page(label, [DISCOUNTED], guarded=False, credits=70)
+                self.assertIn("购买", task.pressed)
+
+    def test_a_spaced_shape_that_is_not_a_discount_stays_unread_and_is_cancelled(self):
+        for label in PAGES:
+            for text in NOT_A_DISCOUNT:
+                with self.subTest(page=label, price=text):
+                    task, claims = self.run_page(label, [text] * 5)
+                    self.assertEqual([True] * 5, claims)
+                    self.assertEqual(["取消"], task.pressed)
+
+    def test_plain_and_glued_prices_behave_as_upstream_alone(self):
+        # Upstream parses "101710" as 710, above the Credits, and the rest as 71 or 7, within them.
+        for label in PAGES:
+            for price, bought in (("10171", True), ("７１", True), ("7", True), ("101710", False)):
+                with self.subTest(page=label, price=price):
+                    guarded, _ = self.run_page(label, [price])
+                    bare, _ = self.run_page(label, [price], guarded=False)
+                    self.assertEqual(bare.pressed, guarded.pressed)
+                    self.assertEqual(bought, "购买" in guarded.pressed)
+
+    def test_two_numbers_beside_buy_are_not_taken_for_a_price(self):
+        stray = ("5", 0.200, 0.931, 40)
+        split = ("101", PRICE_AT[0] - 0.030, PRICE_AT[1], 60)
+        for label in PAGES:
+            for price, extra in (("71", [stray]), ("71", [split]), (DISCOUNTED, [stray])):
+                with self.subTest(page=label, price=price, extra=extra[0][0]):
+                    task, claims = self.run_page(label, [price] * 5, extra=extra)
+                    self.assertEqual([True] * 5, claims)
+                    self.assertEqual(["取消"], task.pressed)
+
+    def test_only_the_price_in_the_band_is_renamed(self):
+        # Discount shapes at mid screen and just above the band, on a page whose own price is discounted.
+        elsewhere = [("30 8", 0.500, 0.500, 60), ("40 20", PRICE_AT[0], 0.860, 60)]
+        for label, (page, name, read, attribute, stand_ins) in PAGES.items():
+            with self.subTest(page=label):
+                seen = []
+                handler = shop_price.reading_the_price(lambda task_: seen.extend(box.name for box in task_.all_texts) or True, utils, read,
+                                                       attribute, label)
+                task = ShopTask(page)
+                with stand_ins(task):
+                    self.assertTrue(handler(task.show(DISCOUNTED, elsewhere)))
+                self.assertIn("71", seen)
+                self.assertNotIn(DISCOUNTED, seen)
+                self.assertIn("30 8", seen)
+                self.assertIn("40 20", seen)
+
+    def test_the_page_is_read_as_it_was_once_the_pass_is_over(self):
+        for label in PAGES:
+            with self.subTest(page=label):
+                page, name, read, attribute, stand_ins = PAGES[label]
+                task = ShopTask(page)
+                handler = shop_price.reading_the_price(upstream(name), utils, read, attribute, label)
+                with stand_ins(task):
+                    shown = task.show(DISCOUNTED).all_texts
+                    handler(task)
+                self.assertIs(shown, task.all_texts)
+                self.assertIn(DISCOUNTED, [box.name for box in task.all_texts])
+                self.assertNotIn("click_box", vars(task))
 
     def test_a_readable_price_within_the_credits_buys(self):
         for label in PAGES:
@@ -339,7 +459,7 @@ class TestShopPrice(unittest.TestCase):
         Returns:
             What the wrapped handler returned: "shop" when the shop was reached, False when it declined the shelf.
         """
-        return shop_price.leaving_after_unread_prices(lambda task_: "shop")(task)
+        return shop_price.leaving_after_cancelled_purchases(lambda task_: "shop")(task)
 
     def test_the_second_unread_cancel_in_a_visit_leaves_the_shop(self):
         for first, second in (("Purchase Card", "Purchase Card"), ("Purchase Card", "Purchase Equipment")):
@@ -366,11 +486,112 @@ class TestShopPrice(unittest.TestCase):
         self.assertEqual("shop", self.shop_pass(task))
         self.assertIsNone(getattr(task, shop_price.CANCELS))
 
-    def test_a_bought_or_cancelled_purchase_with_a_readable_price_does_not_count(self):
-        for price in ("71", str(CREDITS + 1)):
-            with self.subTest(price=price):
-                task, _ = self.run_page("Purchase Card", [price])
+    def page_pass(self, task, label, price, without=()):
+        """Run one pass of a purchase page through the guard over upstream's handler, on a run that carries the visit's cancels.
+
+        Args:
+            task: The run.
+            label: The page, a key of `PAGES`.
+            price: The price's text, None for no price box.
+            without: Names of boxes the pass does not read.
+        """
+        page, name, read, attribute, stand_ins = PAGES[label]
+        handler = shop_price.reading_the_price(upstream(name), utils, read, attribute, label)
+        task.page = page
+        with stand_ins(task):
+            task.show(price)
+            task.all_texts = [box for box in task.all_texts if box.name not in without]
+            handler(task)
+        self.clock.now += 0.5
+
+    def test_a_bought_purchase_does_not_count(self):
+        for label in PAGES:
+            for price in ("71", DISCOUNTED):
+                with self.subTest(page=label, price=price):
+                    task, _ = self.run_page(label, [price])
+                    self.assertIn("购买", task.pressed)
+                    self.assertIsNone(getattr(task, shop_price.CANCELS, None))
+
+    def test_upstreams_own_cancels_count(self):
+        cases = {"over the Credits on the Purchase Card page": ("Purchase Card", str(CREDITS + 1), ()),
+                 "over the Credits on the equipment purchase page": ("Purchase Equipment", str(CREDITS + 1), ()),
+                 "Buy unread on the Purchase Card page": ("Purchase Card", "71", ("购买",))}
+        for case, (label, price, without) in cases.items():
+            with self.subTest(case=case):
+                task = ShopTask(CARD_PAGE)
+                self.page_pass(task, label, price, without)
+                self.assertEqual(["取消"], task.pressed)
+                self.assertEqual(1, getattr(task, shop_price.CANCELS, None))
+
+    def test_the_second_cancel_of_any_kind_in_a_visit_leaves_the_shop(self):
+        over = lambda task, label: self.page_pass(task, label, str(CREDITS + 1))
+        unread_buy = lambda task, label: self.page_pass(task, label, "71", ("购买",))
+        sequences = {"over the Credits twice": ((over, "Purchase Card"), (over, "Purchase Card")),
+                     "over the Credits, then an unread price": ((over, "Purchase Equipment"), (self.cancel_unread, "Purchase Card")),
+                     "Buy unread, then over the Credits": ((unread_buy, "Purchase Card"), (over, "Purchase Equipment"))}
+        for case, ((first, first_page), (second, second_page)) in sequences.items():
+            with self.subTest(case=case):
+                task = ShopTask(CARD_PAGE)
+                task.node_status = {"shop": True}
+                self.assertEqual("shop", self.shop_pass(task))
+                task.node_status["shop"] = False
+                first(task, first_page)
+                self.assertEqual("shop", self.shop_pass(task))
+                second(task, second_page)
+                self.assertEqual(["取消", "取消"], task.pressed)
+                for _ in range(3):
+                    self.assertIs(False, self.shop_pass(task))
+
+    def test_a_cancel_off_the_purchase_pages_does_not_count(self):
+        for label, (page, name, read, attribute, stand_ins) in PAGES.items():
+            with self.subTest(page=label):
+                handler = shop_price.reading_the_price(lambda task_: task_.click_box(FakeBox("取消", *CANCEL[1:])) or True, utils, read, attribute,
+                                                       label)
+                task = ShopTask(page[:1])
+                with stand_ins(task):
+                    self.assertTrue(handler(task.show("71")))
+                self.assertEqual(["取消"], task.pressed)
                 self.assertIsNone(getattr(task, shop_price.CANCELS, None))
+
+    def live_visit(self, task):
+        """Replay the live shop visit: the shelf picks the card, its Purchase Card page reads `101 71` until Buy or Cancel, and
+        a cancelled card is picked again once.
+
+        Args:
+            task: The run, with 239 Credits as live.
+
+        Returns:
+            What each shelf pass through the leave check returned.
+        """
+        shelf = []
+        task.node_status = {"shop": True}
+        for _ in range(2):
+            shelf.append(self.shop_pass(task))
+            task.node_status["shop"] = False
+            for _ in range(10):
+                if task.pressed[-1:] in (["购买"], ["取消"]):
+                    break
+                self.page_pass(task, "Purchase Card", DISCOUNTED)
+            task.pressed.append("shelf")
+            if "购买" in task.pressed:
+                break
+        shelf.append(self.shop_pass(task))
+        return shelf
+
+    def test_the_live_discounted_visit_buys_at_71(self):
+        task = ShopTask(CARD_PAGE)
+        self.assertEqual(["shop", "shop"], self.live_visit(task))
+        self.assertEqual(["row", "购买", "shelf"], task.pressed)
+        self.assertTrue(any("当前信用点=239，OCR价格=「71」，实际价格=71" in line for line in task.logged), task.logged)
+        self.assertIsNone(getattr(task, shop_price.CANCELS, None))
+
+    def test_without_the_discount_read_the_live_visit_cancels_again(self):
+        """The negative control: the live sequence as it went before the discount read."""
+        task = ShopTask(CARD_PAGE)
+        with mock.patch.object(shop_price, "discounted", lambda text: None):
+            shelf = self.live_visit(task)
+        self.assertEqual(["shop", "shop", False], shelf)
+        self.assertEqual(["取消", "shelf", "取消", "shelf"], task.pressed)
 
     def test_a_fresh_start_forgets_the_wait(self):
         from ok.task.task import BaseTask

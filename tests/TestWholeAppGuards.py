@@ -346,6 +346,19 @@ def unread_purchase_loop():
             "screens": [[shelf_texts, 1], [page, 5], [shelf_texts, 1], [page, 5], [shelf_texts, 2]]}
 
 
+def upstream_cancel_loop():
+    """Build a shop visit whose listed card upstream itself cancels on a page that reads: shelf, purchase page, shelf, and so on.
+
+    Returns:
+        The case fields, as `unread_purchase_loop` gives them, with the price 71 on the page.
+    """
+    visit = shelf(True)
+    shelf_texts = [*visit["texts"], SHOP_LEAVE]
+    page = [*PURCHASE_PAGES["card"], *PURCHASE_TEXTS, ["71", 0.719, 0.931]]
+    return {**visit, "frame_seconds": PURCHASE_FRAME_SECONDS,
+            "screens": [[shelf_texts, 1], [page, 1], [shelf_texts, 1], [page, 1], [shelf_texts, 2]]}
+
+
 def whole_app(*cases_only):
     """Run `replay` on every case in a fresh interpreter.
 
@@ -403,8 +416,9 @@ def whole_app(*cases_only):
         **{f"{page} purchase in {mode}, price {price or 'unread'}": {
             "kind": "list", "mode": mode, "frames": 5 if price is None else 1, "frame_seconds": PURCHASE_FRAME_SECONDS,
             "texts": [*texts, *PURCHASE_TEXTS, *([[price, 0.719, 0.931]] if price else [])]}
-           for page, texts in PURCHASE_PAGES.items() for mode in ("ChaosMode", "SortieMode") for price in (None, "71")},
+           for page, texts in PURCHASE_PAGES.items() for mode in ("ChaosMode", "SortieMode") for price in (None, "71", "101 71")},
         **{f"unread purchase loop in {mode}": {"kind": "list", "mode": mode, **unread_purchase_loop()} for mode in ("ChaosMode", "SortieMode")},
+        **{f"upstream cancel loop in {mode}": {"kind": "list", "mode": mode, **upstream_cancel_loop()} for mode in ("ChaosMode", "SortieMode")},
         "empty trauma center, treat breakdown on": {"kind": "list", "mode": "ChaosMode", "config": {heal.TREAT: True},
                                                     "texts": [[heal.TITLE, *heal.TITLE_POINT], [heal.NOBODY_RECOVERING, 0.5, 0.5]]},
     }
@@ -574,6 +588,28 @@ class TestWholeAppGuards(unittest.TestCase):
                 with self.subTest(page=page, mode=mode):
                     result = self.results[f"{page} purchase in {mode}, price 71"]
                     self.assertNotEqual([], result["inputs"])
+
+    def test_a_discounted_purchase_price_reads_as_the_price_to_pay_for_upstream_too(self):
+        for page in PURCHASE_PAGES:
+            for mode in ("ChaosMode", "SortieMode"):
+                with self.subTest(page=page, mode=mode):
+                    discounted = self.results[f"{page} purchase in {mode}, price 101 71"]
+                    plain = self.results[f"{page} purchase in {mode}, price 71"]
+                    self.assertEqual(plain["inputs"], discounted["inputs"])
+                    self.assertEqual(plain["claims"], discounted["claims"])
+                    self.assertTrue(any("OCR价格=「71」，实际价格=71" in line for line in discounted["logged"]), discounted["logged"])
+
+    def test_a_card_upstream_cancels_twice_leaves_the_shop(self):
+        card_icon = [round(SHELF_ICON_XS[0], 3), round(SHELF_ICON_Y, 3)]
+        cancel = [*PURCHASE_CANCEL[1:3], PURCHASE_CANCEL[0]]
+        for mode in ("ChaosMode", "SortieMode"):
+            with self.subTest(mode=mode):
+                result = self.results[f"upstream cancel loop in {mode}"]
+                self.assertEqual([card_icon, cancel, card_icon, cancel, [*SHOP_LEAVE[1:], SHOP_LEAVE[0]]],
+                                 [press[:2] if press[2] == "" else press for press in result["inputs"]][:5])
+                self.assertEqual("handle_leave", result["claims"][-1])
+                self.assertNotIn("购买", [press[2] for press in result["inputs"]])
+                self.assertFalse(result["disabled"])
 
     def test_a_card_whose_price_never_reads_is_cancelled_twice_then_the_shop_is_left(self):
         card_icon = [round(SHELF_ICON_XS[0], 3), round(SHELF_ICON_Y, 3)]

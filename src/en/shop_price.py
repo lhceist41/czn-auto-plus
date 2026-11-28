@@ -2,16 +2,20 @@
 
 Upstream's `handle_card_assign` and `handle_equipment` cancel a purchase whose price is above the run's Credits, but a
 price that does not read falls through to Buy. So the Purchase Card page and the equipment purchase page are held with
-nothing pressed while the price is read again, for a couple of seconds, and cancelled if it still does not read. The shop
-keeps no memory of a cancelled item and picks it again, so after a second such cancel in one visit the shop is left.
+nothing pressed while the price is read again, for a couple of seconds, and cancelled if it still does not read. A
+discounted price, which OCR reads on these pages as the struck-through price, a space and the price to pay, is read as the
+price to pay, by this guard and by upstream's own budget check alike. The shop keeps no memory of a cancelled item and
+picks it again, so after a second cancel of any kind in one visit the shop is left.
 """
 
+import contextlib
+import copy
 import re
 import time
 
 from ok import Logger
 
-from src.en.handlers import loaded, register, wrap
+from src.en.handlers import loaded, register, standing_in, wrap
 from src.en.runs import forgetting
 from src.en.screen import in_region
 from src.en.state import GEAR, say_once
@@ -34,6 +38,11 @@ GEAR_BUTTONS_REGION = (0.013, 0.881, 0.992, 0.994)
 CANCEL = "取消"
 BUY = "购买"
 PRICE = re.compile(r"\d+")
+# A discounted price as OCR reads it on these pages: the struck-through price, one space, then the lower price to pay.
+# Upstream reads only plain digits there, so it never parses. The price to pay is held to 2 or 3 digits with no leading
+# 0: 3 is the most upstream's parser keeps whole, and a single digit after a space is more likely a plain price split by a
+# stray space (`17 1` for 171) than a discount. Any other shape stays unread.
+DISCOUNTED = re.compile(r"([1-9][0-9]*) ([1-9][0-9]{1,2})")
 # A price still drawing in, or one misread pass, gets this long to read before the purchase is cancelled: several
 # passes at the loop's usual pace, and short enough that a page that never reads is left soon.
 UNREAD_SECONDS = 2
@@ -43,8 +52,9 @@ UNREAD_GAP_SECONDS = 60
 # `(first, latest)` `time.monotonic()` of each page's unread passes.
 CARD_UNREAD = "_en_shop_price_card_unread"
 GEAR_UNREAD = "_en_shop_price_gear_unread"
-# Unread-price cancels in this shop visit. From the second on, `handle_shop` declines the shelf, so `handle_leave` behind it
-# leaves: the shop would only pick the same item again, and a misread every pass would cycle the run forever.
+# Cancels pressed on a purchase page in this shop visit, this guard's and upstream's alike (too few Credits, an item it does
+# not want or cannot place, Buy unread). From the second on, `handle_shop` declines the shelf, so `handle_leave` behind it
+# leaves: the shop would only pick the same item again, and the same cancel every pass would cycle the run forever.
 CANCELS = "_en_shop_price_cancels"
 LEAVE_AFTER = 2
 # Set on every route page while the run enters shops, and cleared by `handle_shop` on its first pass of a visit.
@@ -52,9 +62,47 @@ SHOP_PENDING = "shop"
 # Name each change in the shared record of what a function already carries.
 CARD_TAG = "card price read"
 GEAR_TAG = "equipment price read"
-LEAVE_TAG = "shop left after unread prices"
+LEAVE_TAG = "shop left after cancelled purchases"
 
 _patched = False
+
+
+def discounted(text):
+    """Read a discounted price the way the purchase pages show it: the struck-through price, a space, the price to pay.
+
+    Args:
+        text: An OCR box's text.
+
+    Returns:
+        The price to pay as digits, or None when the text is not that shape or its second number is not the lower one.
+    """
+    match = DISCOUNTED.fullmatch(text.strip())
+    if not match:
+        return None
+    original, price = match.groups()
+    return price if int(price) < int(original) else None
+
+
+def as_paid(task, region):
+    """Name each discounted price in a purchase page's band by the price to pay alone, so every read of the band sees that.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+        region: The band holding the buttons and the price.
+
+    Returns:
+        A copy of `all_texts` with each such box replaced by a renamed copy, or None when the band holds none.
+    """
+    texts, renamed = [], False
+    for box in task.all_texts:
+        price = discounted(box.name) if in_region(box, region, task.width, task.height) else None
+        if price:
+            logger.info(f"the price reads as {box.name.strip()}, a struck-through price and the price to pay, so it is read as {price}")
+            box = copy.copy(box)
+            box.name = price
+            renamed = True
+        texts.append(box)
+    return texts if renamed else None
 
 
 def buttons_and_price(task, utils, region):
@@ -66,14 +114,17 @@ def buttons_and_price(task, utils, region):
         region: The band holding the buttons and the price.
 
     Returns:
-        `(cancel, buy, price)`: the two boxes, each None when it is not there, and the price, None when it did not read or read 0.
+        `(cancel, buy, price)`: the two boxes, each None when it is not there, and the price, None when it did not read, read 0
+        or was not the only number in the band.
     """
     band = [box for box in task.all_texts if box.name.strip() and in_region(box, region, task.width, task.height)]
     cancel = next((box for box in band if CANCEL in box.name), None)
     buy = next((box for box in band if BUY in box.name), None)
-    price_box = next((box for box in band if PRICE.fullmatch(box.name.strip())), None)
+    prices = [box for box in band if PRICE.fullmatch(box.name.strip())]
+    # Upstream takes the first number in the band; with two, which one is the price to pay is unknown, so neither is.
+    price = utils._parse_discounted_price(prices[0].name) if len(prices) == 1 else None
     # Nothing in the shop is free, so a 0 is a misread rather than a price.
-    return cancel, buy, (utils._parse_discounted_price(price_box.name) or None) if price_box else None
+    return cancel, buy, price or None
 
 
 def card_purchase(task, utils):
@@ -84,14 +135,14 @@ def card_purchase(task, utils):
         utils: The module holding upstream's reads.
 
     Returns:
-        `(cancel, buy, price)` as `buttons_and_price` gives them, or None on any other screen.
+        The band holding the page's buttons and price, or None on any other screen.
     """
     prompt = utils.find_box_at_point(task, *CARD_PROMPT_POINT)
     if not (prompt and utils._get_game_text(task, CARD_PROMPT) in prompt.name):
         return None
     if not any(CARD_TITLE in box.name and in_region(box, CARD_TITLE_REGION, task.width, task.height) for box in task.all_texts):
         return None
-    return buttons_and_price(task, utils, CARD_BUTTONS_REGION)
+    return CARD_BUTTONS_REGION
 
 
 def gear_purchase(task, utils):
@@ -102,7 +153,7 @@ def gear_purchase(task, utils):
         utils: The module holding upstream's reads.
 
     Returns:
-        `(cancel, buy, price)` as `buttons_and_price` gives them, or None on any other screen.
+        The band holding the page's buttons and price, or None on any other screen.
     """
     title = utils.find_box_at_point(task, *GEAR_TITLE_POINT)
     if not (title and title.name == GEAR_TITLE):
@@ -110,7 +161,7 @@ def gear_purchase(task, utils):
     prompt = utils.find_box_at_point(task, *GEAR_PROMPT_POINT)
     if not (prompt and utils._get_game_text(task, GEAR_PROMPT) in prompt.name):
         return None
-    return buttons_and_price(task, utils, GEAR_BUTTONS_REGION)
+    return GEAR_BUTTONS_REGION
 
 
 def unread_for(task, name):
@@ -131,13 +182,32 @@ def unread_for(task, name):
     return now - first
 
 
+def counting_cancels(task, click_box):
+    """Stand in for `task.click_box` on a purchase page, counting each Cancel pressed toward leaving the shop.
+
+    Args:
+        task: The running task, which carries the visit's cancels.
+        click_box: The press every tap is passed on to.
+
+    Returns:
+        The stand-in.
+    """
+    def clicking(box=None, *args, **kwargs):
+        result = click_box(box, *args, **kwargs)
+        if CANCEL in (getattr(box, "name", None) or ""):
+            setattr(task, CANCELS, (getattr(task, CANCELS, None) or 0) + 1)
+        return result
+
+    return clicking
+
+
 def reading_the_price(handler, utils, page, name, label):
     """Wrap a purchase page's handler so it only reaches Buy once the price has read.
 
     Args:
         handler: The handler to wrap, upstream's or another patch's.
         utils: The module holding upstream's reads.
-        page: Reads the page as `card_purchase` does, or None on any other screen.
+        page: Gives the page's band as `card_purchase` does, or None on any other screen.
         name: The attribute the page's wait is kept under.
         label: The page as the log names it.
 
@@ -145,7 +215,19 @@ def reading_the_price(handler, utils, page, name, label):
         The wrapped handler.
     """
     def wrapped(task):
-        cancel, buy, price = page(task, utils) or (None, None, None)
+        region = page(task, utils)
+        if region is None:
+            setattr(task, name, None)
+            return handler(task)
+        paid = as_paid(task, region)
+        # Every read of this pass, upstream's budget check included, sees the price to pay, and every Cancel pressed counts
+        # toward leaving the shop, whoever presses it.
+        with standing_in(task, all_texts=paid) if paid is not None else contextlib.nullcontext(), \
+                standing_in(task, click_box=counting_cancels(task, task.click_box)):
+            return purchasing(task, region)
+
+    def purchasing(task, region):
+        cancel, buy, price = buttons_and_price(task, utils, region)
         # Upstream only presses Buy with both buttons on screen, and handles a page missing either itself.
         if not (cancel and buy) or price is not None:
             setattr(task, name, None)
@@ -157,7 +239,6 @@ def reading_the_price(handler, utils, page, name, label):
             # Claimed with nothing pressed, so neither upstream's Buy nor any later handler acts on this frame.
             return True
         setattr(task, name, None)
-        setattr(task, CANCELS, (getattr(task, CANCELS, None) or 0) + 1)
         logger.info(f"{label}: the price still did not read after {waited:.1f} seconds, so the purchase is cancelled")
         task.click_box(cancel)
         task.sleep(1)
@@ -166,8 +247,8 @@ def reading_the_price(handler, utils, page, name, label):
     return wrapped
 
 
-def leaving_after_unread_prices(handler):
-    """Wrap `handle_shop` so it declines the shelf once this visit has cancelled `LEAVE_AFTER` purchases for an unread price.
+def leaving_after_cancelled_purchases(handler):
+    """Wrap `handle_shop` so it declines the shelf once this visit has cancelled `LEAVE_AFTER` purchases, for any reason.
 
     Declining hands the frame to `handle_leave`, which presses the shop's Leave, the same way `src/en/shop.py` leaves a shop
     it cannot spend in.
@@ -186,14 +267,14 @@ def leaving_after_unread_prices(handler):
         cancels = getattr(task, CANCELS, None) or 0
         if cancels < LEAVE_AFTER:
             return handler(task)
-        say_once(task, GEAR, f"{cancels} purchases in this shop were cancelled for a price that did not read, so the shop is left")
+        say_once(task, GEAR, f"{cancels} purchases in this shop were cancelled, so the shop is left")
         return False
 
     return wrapped
 
 
 def install(utils):
-    """Wrap both purchase pages' handlers, and the shop's, which leaves after repeated unread prices.
+    """Wrap both purchase pages' handlers, and the shop's, which leaves after repeated cancelled purchases.
 
     Args:
         utils: The loaded `utils` module, or None when it is not importable yet.
@@ -204,11 +285,11 @@ def install(utils):
          CARD_TAG)
     wrap(utils, "handle_equipment", lambda handler: reading_the_price(handler, utils, gear_purchase, GEAR_UNREAD, "Purchase Equipment"),
          GEAR_TAG)
-    wrap(utils, "handle_shop", leaving_after_unread_prices, LEAVE_TAG)
+    wrap(utils, "handle_shop", leaving_after_cancelled_purchases, LEAVE_TAG)
 
 
 def apply():
-    """Cancel a run shop purchase whose price does not read instead of buying it."""
+    """Buy in a run shop only at a price that reads, and leave the shop after repeated cancelled purchases."""
     global _patched
     if _patched:
         return
