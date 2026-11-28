@@ -175,6 +175,12 @@ def replay(spec):
         def swipe_relative(self, *args, **kwargs):
             self.inputs.append([None, None, "swipe"])
 
+        def scroll_relative(self, x, y, amount, *args, **kwargs):
+            self.inputs.append([round(x, 3), round(y, 3), f"scroll {amount}"])
+
+        def is_adb(self):
+            return False
+
         def move_relative(self, *args, **kwargs):
             pass
 
@@ -257,7 +263,7 @@ def replay(spec):
                         errors.append(f"{name} {handler.__name__}: {error!r}"[:200])
                 claims.append(claimed)
                 clock["now"] += case.get("frame_seconds", 0)
-            results[name] = outcome(task, claims=claims)
+            results[name] = outcome(task, claims=claims, config=dict(task.config))
         elif case["kind"] == "entry":
             # Recorded rather than raised: ok-script owns stderr here, so an uncaught error would leave nothing to read.
             try:

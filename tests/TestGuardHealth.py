@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from ok.task.exceptions import TaskDisabledException  # noqa: E402
 
-from src.en import claims, equipment, farm_restart, guard_health, handlers, heal, reason, shell, shop_price, sortie_cost, spend_guard  # noqa: E402
+from src.en import claims, equipment, farm_restart, guard_health, handlers, heal, reason, shell, shop_price, sortie_cost, sortie_reason, spend_guard  # noqa: E402
 from src.en.handlers import WRAPS  # noqa: E402
 
 CHAOS, SORTIE, STORY, DAILY = guard_health.CHAOS, guard_health.SORTIE, guard_health.STORY, guard_health.DAILY
@@ -95,6 +95,10 @@ PINS = {
         carrying("handle_sortie_reward_claim", reason.CLAIM_TAG),
         ("Sortie Aether check (handle_sortie_cost ahead of handle_battle_member_config)",
          ("before", "handle_sortie_cost", "handle_battle_member_config")),
+        ("Sortie Reason stop (handle_sortie_out_of_reason ahead of handle_charge_reason)",
+         ("before", "handle_sortie_out_of_reason", "handle_charge_reason")),
+        ("Sortie Reason stop (handle_sortie_settlement_out_of_reason ahead of handle_sortie_reward_settlement)",
+         ("before", "handle_sortie_settlement_out_of_reason", "handle_sortie_reward_settlement")),
         *FAINT_MEMORY, *EQUIPMENT, *SHOP_PRICE, STUCK_STOP, LANGUAGE_CHECK])),
     "StoryMode": ("utils_story", dict([
         *spend_pins(("handle_next_step", "handle_close_page"), taps_and_escape=False), STUCK_STOP, LANGUAGE_CHECK])),
@@ -109,6 +113,7 @@ RAISED = {
     "src.en.spend_guard": (("spend guard", ("ChaosMode", "SortieMode", "StoryMode")),),
     "src.en.reason": (("Reason only", ("SortieMode",)),),
     "src.en.sortie_cost": (("Sortie Aether check", ("SortieMode",)),),
+    "src.en.sortie_reason": (("Sortie Reason stop", ("SortieMode",)),),
     "src.en.heal": (("Credits-only healing", ("ChaosMode", "SortieMode")), ("Delete Memories stop", ("ChaosMode",))),
     "src.en.memory_limit": (("Faint Memory limit", ("ChaosMode", "SortieMode")),),
     "src.en.equipment": (("equipment rules", ("ChaosMode", "SortieMode")),),
@@ -208,6 +213,41 @@ for module in sorted({guard.module for guard in guard_health.GUARDS if guard.mod
     result["skipped"][module] = refusals(module)
 print("RESULT " + json.dumps(result))
 """
+
+
+# Every handler-list `apply` from `src/globals.py` in its order, then one install pass, as the first task load runs them.
+SINGLE_INSTALL = r"""
+import importlib, json, re, sys
+root = sys.argv[1]
+sys.path[:0] = [root, root + "/ok_tasks"]
+import utils, utils_chaos, utils_sortie, utils_story
+import src.en.daily
+source = open(root + "/src/globals.py", encoding="utf-8").read()
+calls = re.findall(r"^\s*(\w+)\.(apply\w*)\(\)", source, re.M)
+names = [module for module, _ in calls]
+for module, function in calls[names.index("navigation"):names.index("shell")]:
+    getattr(importlib.import_module("src.en." + module), function)()
+from src.en import guard_health, handlers
+handlers.run_installs(list(handlers._pending))
+missing = {}
+for name in guard_health.MODES:
+    task = type(name, (), {"config": {"刷空档": True}, "default_config": {}})()
+    missing[name] = guard_health.missing(task)
+print("RESULT " + json.dumps({"failed": sorted(map(str, handlers.failed)), "missing": missing}))
+"""
+
+
+@functools.lru_cache(maxsize=None)
+def single_install():
+    """Run `SINGLE_INSTALL` once.
+
+    Returns:
+        `(result, stderr)`: the parsed result, or None when the run printed none, and the end of its error output.
+    """
+    run = subprocess.run([sys.executable, "-c", SINGLE_INSTALL, str(REPO_ROOT)], capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=FULL_INSTALL_SECONDS, cwd=REPO_ROOT, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    lines = [line for line in run.stdout.splitlines() if line.startswith("RESULT ")]
+    return (json.loads(lines[0][len("RESULT "):]) if len(lines) == 1 else None), run.stderr[-3000:]
 
 
 @functools.lru_cache(maxsize=None)
@@ -315,7 +355,18 @@ def healthy(mode, called, utils, skip=()):
     # An anchor no guard needs for itself, as Daily's Simulation formation, still stands behind what must come ahead of it.
     needed = {need.handler for guard in guard_health.GUARDS for need in guard.needs.get(mode, ())}
     behind = [handler(name, called, ()) for name in sorted(anchors - needed)]
-    return [*ahead, *functions, *(handler(name, called, found) for name, found in tags.items() if name in anchors), *behind]
+    entries = [*ahead, *functions, *(handler(name, called, found) for name, found in tags.items() if name in anchors), *behind]
+    # An anchor can itself have to come ahead of another, as the Reason decline does ahead of the Confirm, so each is moved in front
+    # of what it must precede until none is out of place.
+    orders = [(need.handler, need.before) for guard in guard_health.GUARDS if guard.label not in skip
+              for need in guard.needs.get(mode, ()) if need.before is not None and need.on is None and need.function is None]
+    for _ in range(len(entries)):
+        names = [entry.__name__ for entry in entries]
+        late = next(((first, then) for first, then in orders if first in names and then in names and names.index(first) > names.index(then)), None)
+        if late is None:
+            break
+        entries.insert(names.index(late[1]), entries.pop(names.index(late[0])))
+    return entries
 
 
 def from_module(module, install):
@@ -495,6 +546,24 @@ class TestGuardHealth(unittest.TestCase):
         self.assert_refused(SORTIE, f"Sortie Aether check ({name}")
         self.assert_started(CHAOS)
 
+    def test_a_missing_sortie_reason_stop_refuses_sortie_only(self):
+        entries = self.modules[SORTIE].PAGE_HANDLERS
+        whole = list(entries)
+        for name in (sortie_reason.handle_sortie_out_of_reason.__name__, sortie_reason.settlement_handler(None).__name__):
+            with self.subTest(name=name):
+                entries[:] = [entry for entry in whole if entry.__name__ != name]
+                self.assert_refused(SORTIE, f"Sortie Reason stop ({name}")
+                self.assert_started(CHAOS)
+        entries[:] = whole
+
+    def test_one_install_pass_in_the_app_order_leaves_no_guard_missing(self):
+        # The first task load must already hold every guard: a module applied ahead of the one whose handler it anchors on finds no
+        # anchor on that pass, and only a later load would put it in.
+        result, stderr = single_install()
+        self.assertIsNotNone(result, stderr)
+        self.assertEqual([], result["failed"])
+        self.assertEqual({}, {name: labels for name, labels in result["missing"].items() if labels})
+
     def test_a_quality_install_raising_starts_with_one_warning(self):
         def install():
             raise RuntimeError("dice broke")
@@ -525,6 +594,7 @@ class TestGuardHealth(unittest.TestCase):
             "src.en.spend_guard": ("ChaosMode", "SortieMode", "StoryMode"),
             "src.en.reason": ("SortieMode",),
             "src.en.sortie_cost": ("SortieMode",),
+            "src.en.sortie_reason": ("SortieMode",),
             "src.en.heal": ("ChaosMode",),
             "src.en.memory_limit": ("ChaosMode", "SortieMode"),
             "src.en.equipment": ("ChaosMode", "SortieMode"),
@@ -542,7 +612,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 37, "SortieMode": 31, "StoryMode": 8, "DailyMode": 3},
+        self.assertEqual({"ChaosMode": 37, "SortieMode": 33, "StoryMode": 8, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):

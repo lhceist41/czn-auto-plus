@@ -19,7 +19,7 @@ class Globals(QObject):
         from src.en import (  # noqa: E501
             battle, battle_missions, boss, chaos_entry, claims, cursor, dashboard, deck, desire, devices, dialog_ticks, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_restart, farm_start, fates, forms, frame_log, game_language, guard_health, heal, humanize,
             kept_forms, language_check, log_text, loot_cards, meditation, memory_limit, monitors, move_on, navigation, obtain, observe, ocr_text, overrides, persona, picker, piles, pins, reobserve, remote, rest, rewards, sections,
-            reason, route, run_end, shell, shop, shop_price, shutdown, skip_tutorial, sortie_cost, spend_guard, story, story_guard, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, upload, zero_system,
+            reason, route, run_end, shell, shop, shop_price, shutdown, skip_tutorial, sortie_cost, sortie_loop, sortie_reason, spend_guard, story, story_guard, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, upload, zero_system,
         )
         from src.en import daily
 
@@ -56,9 +56,13 @@ class Globals(QObject):
         persona.apply()
         dice.apply()
         draft.apply()
+        # Ahead of sortie_loop: both stop ahead of the formation's Enter, and ours, which stops on an unread number too, claims the page first.
+        sortie_cost.apply()
+        sortie_loop.apply()
         boss.apply()
         reason.apply()
-        sortie_cost.apply()
+        # After reason: its Charge Reason decline is the handler Sortie's stop goes in front of.
+        sortie_reason.apply()
         loot_cards.apply()
         heal.apply()
         # After heal.apply, so the Delete Memories stop wraps the English tap that would press it from outside.

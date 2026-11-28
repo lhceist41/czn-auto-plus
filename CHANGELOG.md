@@ -30,6 +30,29 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 
 CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes), and runs on [ok-script](https://github.com/ok-oldking/ok-script) with the [pyappify](https://github.com/ok-oldking/pyappify) installer. Thanks to all of them.
 
+## 2026-11-28
+
+Sortie starts its next run by itself until your Aether cannot pay for one, stops with nothing pressed once your Reason runs out while **Claim Chaos Loot** is on, and a run shop's purchase pages press Buy only once the price has read. From steve's version, Sortie gets settings for its tier, the Drafted Combatant, Hardcore Mode and the Lv.80 Risk Modifiers, and card play waits for each play to resolve.
+
+### Changed
+
+- **Sortie:** once your Reason has run out, Sortie now stops with nothing pressed and says why, instead of starting more runs whose loot it cannot claim. It stops on the Settlement page when your Reason reads 0, and on the Charge Reason dialog if Obtain opens it. Your **Claim Chaos Loot** setting stays as you set it, and with it off Sortie keeps chaining runs as before. Chaos Manifestation still declines the dialog and plays on.
+- **Sortie:** on the formation page with the slot empty and your Aether already short, Sortie now stops with nothing pressed instead of tapping the slot.
+
+### Fixed
+
+- **Chaos Manifestation** and **Sortie:** on a run shop's Purchase Card and equipment purchase pages, the bot now presses Buy only once it has read the price. A discounted item, whose old price is shown struck through beside the new one, is bought at the new price, and only when the run's Credits cover it. A price that does not read, or reads as 0, is read again for 2 seconds, and if it still does not read the bot presses Cancel and the run goes on. After a second Cancel on these pages in one shop visit, whatever the reason (a price that does not read, too few Credits, or an item the bot does not want or cannot place), the bot leaves the shop instead of picking the same item again. Before, it bought without knowing the price.
+
+### From steve's version
+
+- **Sortie:** runs now chain. After the last boss Sortie presses `Send Coordinates` to end the run, and on the Sortie lobby it presses Enter to start the next one, so one press of Start keeps playing runs until **Stop After This Many Runs (0 = never)** is reached or your Aether cannot pay for the next run. That setting is 0 by default, so by default Sortie plays until the Aether runs short, spending the cost shown on the formation page for every run. Then it stops with nothing pressed and says why. A won run now also counts as won in the Runs row and the finish notice.
+- **Sortie:** four new settings. **Sortie Level** is the tier each run starts on (default Keep current, the lobby's own tier). **Drafted Combatant** is who fills the formation's slot (default Auto, the week's red Drafted Combatant) and replaces **Deployed Combatant Priority**, whose saved list is no longer read. **Hardcore Mode** is off by default, and **Risk Modifiers** (Lv.80 only) picks none by default. With these defaults Sortie switches the formation's Hardcore Mode off, and at Lv.80 turns every Risk Modifier off, before each run, whatever you had set in the game.
+- **Sortie:** the run shop's card removal now takes only a Curse or a Basic card, and is left alone when the deck holds neither. Chaos Manifestation is unchanged.
+- **Chaos Manifestation** and **Sortie:** an equipment slot that is still bare on a combatant now gets a cheap piece from the run shop even outside a buying spree, as long as 300 Credits stay in hand after it. The equipment purchase page's price check still applies.
+- **Chaos Manifestation** and **Sortie:** at an event, an option that names a Foretold Fate ranks by that Fate's tier, and when two options rank the same, the bot takes the one naming the rarer equipment (Legendary or Unique), even if it costs Credits, for example a Legendary piece for 50 Credits over a free Rare one.
+- **Sortie**, **Story** and **Chaos Manifestation:** in the fights the bot plays itself (in Chaos Manifestation, those before Captain Lv 30, with Auto locked), card play waits for each play to resolve instead of a fixed 2 seconds after Enter, plays Lead cards first and aims at the leading boss. A damage card whose hit the bot learns from still gets the full 2 seconds, so the Health it reads afterwards has dropped.
+- **Sortie:** the draft now takes a Healer second.
+
 ## 2026-11-27
 
 Sortie recognises its Combatant Formation page and presses Enter there while your Aether covers the run's cost, a Recharge Aether dialog is also recognised by its title, so the bot cancels it instead of confirming, and Daily no longer holds a Simulation stage at Difficulty 2 for 7 days after a fight it stopped during. From steve's version, Sortie gets a **Draft Least Played** switch, off by default, that drafts the combatant who has played the fewest cards so far instead of the role the team lacks, and Chaos Manifestation and Sortie choose a Fate by a ranking instead of at random, passing over costly ones such as a Fate that adds a Curse.
@@ -40,7 +63,6 @@ Sortie recognises its Combatant Formation page and presses Enter there while you
 - **Chaos Manifestation**, **Sortie** and **Story:** a Recharge Aether dialog is now also recognised by its title, so the bot presses Cancel and stops even on a screen where the dialog's other lines do not read. Its Confirm spends Aether Cells or Crystals.
 - **Sortie:** on the formation page, one misread of your Aether or the page caught before its numbers appear no longer ends the session. Sortie presses nothing while the cost or your Aether does not read, and stops only if that lasts 5 seconds.
 - **Daily:** in Simulation, a fight Daily stopped during, such as one that ran 5 minutes, no longer sends its stage to Difficulty 2 for 7 days. The next Difficulty 3 entry on that stage is a single run at x1 instead, and full Combat Efficiency comes back once that run is won. Only a loss Daily saw, or two such fights in a row, still sends the stage to Difficulty 2 for 7 days.
-- **Chaos Manifestation** and **Sortie:** on a run shop's Purchase Card and equipment purchase pages, the bot now presses Buy only once it has read the price. A discounted item, whose old price is shown struck through beside the new one, is bought at the new price, and only when the run's Credits cover it. A price that does not read, or reads as 0, is read again for 2 seconds, and if it still does not read the bot presses Cancel and the run goes on. After a second Cancel on these pages in one shop visit, whatever the reason (a price that does not read, too few Credits, or an item the bot does not want or cannot place), the bot leaves the shop instead of picking the same item again. Before, it bought without knowing the price.
 
 ### From steve's version
 

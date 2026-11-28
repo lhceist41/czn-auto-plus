@@ -6,6 +6,7 @@ else's code for good. The files are read as text, since no YAML parser is a proj
 """
 
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -73,6 +74,29 @@ def workflow_steps():
         elif steps and (not line.strip() or line.startswith("        ")):
             steps[-1].append(line)
     return [(block[0], block) for block in steps]
+
+
+# The only push the build makes: the release tag, once every guard has passed.
+ALLOWED_PUSHES = ["git push origin $env:TAG"]
+# `git`, any options such as `-c key=value` or `-C path`, then the verb, within one command of a line.
+GIT_COMMIT = re.compile(r"\bgit\b[^&|;]*?(?<![\w$.-])commit\b")
+GIT_PUSH = re.compile(r"\bgit\b[^&|;]*?(?<![\w$.-])push\b[^&|;]*")
+
+
+def git_writes(lines):
+    """Find every git commit and git push a workflow's lines run.
+
+    Args:
+        lines: The workflow's lines.
+
+    Returns:
+        `(commits, pushes)`, each command as written up to its verb or the end of the command. Comments are skipped, and quoted text is a
+        message, as the warning that tells the user how to remove a tag.
+    """
+    commands = [re.sub(r'"[^"]*"', '""', line) for line in lines if not line.strip().startswith("#")]
+    commits = [found.group().strip() for line in commands for found in GIT_COMMIT.finditer(line)]
+    pushes = [found.group().strip() for line in commands for found in GIT_PUSH.finditer(line)]
+    return commits, pushes
 
 
 def step_named(name):
@@ -175,6 +199,32 @@ class TestReleaseWorkflow(unittest.TestCase):
     def test_tag_guard_reads_every_tag_on_origin(self):
         guard = [line.strip() for line in step_named("Check every tag on origin stays on this fork's update line")]
         self.assertIn("$listing = git ls-remote --tags origin", guard)
+
+    def test_the_build_never_commits_and_pushes_only_the_tag(self):
+        # An upstream merge brings workflow steps in without a conflict, and a step that commits and pushes lands unreviewed on master.
+        text = "\n".join(read_lines(".github/workflows/release-en.yml"))
+        self.assertNotIn("launcher/", text)
+        self.assertNotIn("dry_run", text)
+        commits, pushes = git_writes(read_lines(".github/workflows/release-en.yml"))
+        self.assertEqual([], commits)
+        self.assertEqual(ALLOWED_PUSHES, pushes)
+
+    def test_a_commit_or_push_written_with_options_before_the_verb_is_still_seen(self):
+        lines = ['          git -c user.name=x commit -am "launcher"', "          git -C build -c k=v push origin HEAD:master",
+                 '          git tag -a $env:TAG -m "$subject" HEAD && git push origin $env:TAG',
+                 '          Write-Host "Remove it with: git push --delete origin $env:TAG"', '          $text = git show "$commit^{commit}:pyappify.yml"']
+        commits, pushes = git_writes(lines)
+        self.assertEqual(["git -c user.name=x commit"], commits)
+        self.assertEqual(["git -C build -c k=v push origin HEAD:master", *ALLOWED_PUSHES], pushes)
+
+
+class TestTrackedFiles(unittest.TestCase):
+
+    def test_no_launcher_folder_and_no_exe_is_tracked(self):
+        # A player's install is a clone of this repository, so a tracked launcher would sit in every install folder.
+        listed = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, check=True).stdout.decode("utf-8").split("\0")
+        self.assertTrue(listed and any(path == "pyappify.yml" for path in listed))
+        self.assertEqual([], [path for path in listed if path.startswith("launcher/") or path.lower().endswith(".exe")])
 
 
 if __name__ == "__main__":

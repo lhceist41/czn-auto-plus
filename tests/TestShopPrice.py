@@ -14,6 +14,7 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 import utils  # noqa: E402
 
 from src.en import shop_price  # noqa: E402
+from src.en.equipment import SPREE_END  # noqa: E402
 from src.en.handlers import WRAPS, standing_in  # noqa: E402
 from tests.fakes import FakeBox  # noqa: E402
 
@@ -368,6 +369,20 @@ class TestShopPrice(unittest.TestCase):
             with self.subTest(page=label):
                 task, _ = self.run_page(label, [None], guarded=False)
                 self.assertIn("购买", task.pressed)
+
+    def test_a_cheap_piece_for_a_bare_slot_off_a_spree_is_held_and_cancelled_on_an_unread_price(self):
+        # `equipment.buying_on_spree` sends such a piece to this page with 300 Credits to spare, on a shelf price alone.
+        installed = {}
+        with mock.patch.object(shop_price, "wrap", lambda module, name, factory, tag: installed.setdefault(name, factory)):
+            shop_price.install(utils)
+        page, name, *_, stand_ins = PAGES["Purchase Equipment"]
+        task = ShopTask(page)
+        handler = installed.get(name, lambda handler: handler)(upstream(name))
+        with stand_ins(task), standing_in(utils, _get_current_credit=lambda task_: SPREE_END + 150):
+            for _ in range(5):
+                handler(task.show(None))
+                self.clock.now += 0.5
+        self.assertEqual(["取消"], task.pressed)
 
     def test_the_wait_starts_afresh_after_a_cancel_and_after_a_read(self):
         for label in PAGES:

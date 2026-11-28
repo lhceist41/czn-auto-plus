@@ -322,8 +322,9 @@ then press Start again. A Lobby without its Chaos caption skips this step.
   Units, Manuals, certificates, Combat Memories, Support Data and Growth Stones a Promotion, Level Up or Potential node
   costs, never below Units to Keep. With Spend Aether in Simulation on, Daily also spends Aether in Simulation, never
   below Aether to Keep; it never recharges Aether or uses Aether Cells for it.
-- **Weekly and daily items:** Loot Certification Cards for Chaos loot and Reason for Sortie loot. When they run out, the
-  rest of that run's loot is left; Aether is never used for loot.
+- **Weekly and daily items:** Loot Certification Cards for Chaos loot and Reason for Sortie loot. When Chaos runs out
+  of cards, the rest of that run's loot is left. When Sortie runs out of Reason with **Claim Chaos Loot** on, it stops
+  with nothing pressed; turn that setting off to keep running Sortie without claiming loot. Aether is never used for loot.
 - **Deletes only what you set:** after a run it can delete stored saves worth a size you set or less. The default, 0,
   keeps every save. The run that reaches **Stop After This Many Runs** keeps all its saves. **Treat Breakdown** is off
   by default. With it on, a run visits the Epione Center for a Mental Breakdown or a combatant in Deep Trauma and stops

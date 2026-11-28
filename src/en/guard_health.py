@@ -12,7 +12,7 @@ from typing import Callable, NamedTuple
 from ok import Logger
 from ok.task.exceptions import TaskDisabledException
 
-from src.en import equipment, farm_restart, heal, language_check, memory_limit, reason, shop_price, sortie_cost, spend_guard, stuck_stop, zero_system
+from src.en import equipment, farm_restart, heal, language_check, memory_limit, reason, shop_price, sortie_cost, sortie_reason, spend_guard, stuck_stop, zero_system
 from src.en import handlers
 from src.en.handlers import HANDLER_LIST, WRAPS, loaded
 from src.en.notify import announce
@@ -162,6 +162,13 @@ GUARDS = (
     Guard("Sortie Aether check", sortie_cost.__name__, (SORTIE,), {SORTIE: (
         Need(f"Sortie Aether check ({sortie_cost.cost_handler(None).__name__} ahead of {sortie_cost.ANCHOR})",
              sortie_cost.cost_handler(None).__name__, before=sortie_cost.ANCHOR),
+    )}),
+    # Without them a chain out of Reason keeps spending Aether on runs whose loot it gives up.
+    Guard("Sortie Reason stop", sortie_reason.__name__, (SORTIE,), {SORTIE: (
+        Need(f"Sortie Reason stop ({sortie_reason.handle_sortie_out_of_reason.__name__} ahead of {sortie_reason.ANCHOR})",
+             sortie_reason.handle_sortie_out_of_reason.__name__, before=sortie_reason.ANCHOR),
+        Need(f"Sortie Reason stop ({sortie_reason.settlement_handler(None).__name__} ahead of {sortie_reason.SETTLEMENT_ANCHOR})",
+             sortie_reason.settlement_handler(None).__name__, before=sortie_reason.SETTLEMENT_ANCHOR),
     )}),
     # Sortie's list holds no Trauma Center, so there only a raise counts.
     Guard("Credits-only healing", heal.__name__, (CHAOS, SORTIE), {CHAOS: (tagged("handle_trauma_center", heal.TAG),)}),

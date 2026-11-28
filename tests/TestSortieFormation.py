@@ -29,7 +29,9 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 from ok.task.task import OCR  # noqa: E402
 from utils import find_box_at_point  # noqa: E402
 
-from src.en import daily, ocr_text, sortie_cost  # noqa: E402
+from src.en import daily, ocr_text, reason, sortie_cost  # noqa: E402
+from src.en.overrides import HARDCORE  # noqa: E402
+from src.en.sortie_loop import HARDCORE_CLOSE, HARDCORE_SWITCH, KNOB_END  # noqa: E402
 from tests.TestDailyLeave import UNKNOWN_STOP  # noqa: E402
 from tests.TestDailyMode import Daily, run_pass  # noqa: E402
 from tests.TestSpendGuard import RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE, without  # noqa: E402
@@ -171,6 +173,28 @@ FORMATION_ENTER = [0.719, 0.914, "tap"]
 EMPTY_SLOT = [0.315, 0.475, "tap"]
 # What `handle_enter` presses on the Risk Modifiers page, as it did before the line.
 RISK_ENTER = [0.931, 0.913, "进入"]
+RISK_SCROLL = [0.25, 0.6, "scroll -3"]
+# The Sortie lobby as `sortie_loop` places it: the clears counter, and its centre Enter, then the round button's corner instead.
+LOBBY_CLEARS = ("Cumulative Sortie Clears", 0.111, 0.244, 330, 32)
+LOBBIES = {"lobby": (LOBBY_CLEARS, ("Enter", 0.499, 0.902, 100, 44)),
+           "lobby, corner enter": (LOBBY_CLEARS, ("Enter", 0.931, 0.913, 111, 50)),
+           "lobby, no counter": (("Enter", 0.499, 0.902, 100, 44),)}
+LOBBY_ENTER = [0.499, 0.902, "进入"]
+# Charge Reason as the guard tests place it, over whatever page Obtain was pressed on.
+CHARGE_REASON = (("补充理性", 0.5, 0.17), ("确认", 0.664, 0.774), ("取消", 0.352, 0.774))
+CHARGE_CONFIRM = (0.664, 0.774)
+# The player's Claim Chaos Loot setting, which upstream's `handle_rational_supply` switches off on that dialog.
+CLAIMING = "领取奖励"
+# The Settlement page as a run's capture read it, and the Reason counter top right, as `TestRewardQuality` places them.
+SETTLEMENT = (("结算", 0.590, 0.065, 259, 54), ("获得", 0.857, 0.386, 108, 36))
+REASON_COUNTER_AT = (0.880, 0.051)
+OBTAIN = [0.857, 0.386, "获得"]
+# `(screen, counter or None, Claim Chaos Loot, the run already declined Charge Reason)`.
+SETTLEMENTS = (("settlement, reason 0", "0/9", True, False), ("settlement, reason 3", "3/9", True, False),
+               ("settlement, reason unread", None, True, False), ("settlement, reason 0, no claims", "0/9", False, False),
+               ("settlement, declined", "3/9", True, True))
+# A bare "Clear" in the band Story's Complete tap reads, which `ocr.po` now turns into that tap's 完成. No saved capture shows one there.
+CLEAR_STAMP = ("Clear", 0.900, 0.930, 90, 40)
 
 
 def catalog(language="en_US", without=()):
@@ -218,6 +242,36 @@ def readings_now_and_before():
             for side, translation in (("now", now), ("before", before))}
 
 
+def run_cases():
+    """Build the cases of a chained run's own screens: the lobby, the Hardcore Mode switch on the formation, and Charge Reason.
+
+    Returns:
+        The cases, keyed `mode|screen|now` like the rest.
+    """
+    now = catalog()
+    cases = {}
+    for screen, readings in LOBBIES.items():
+        cases[f"SortieMode|{screen}|now"] = {"kind": "list", "mode": "SortieMode", "texts": read(readings, now)}
+    for wanted in (True, False):
+        for knob in ("on", "off"):
+            case = {"kind": "list", "mode": "SortieMode", "texts": read(FILLED, now), "config": {HARDCORE: wanted}}
+            if knob == "on":
+                case.update(zone=list(KNOB_END), colour=[255, 255, 255])
+            cases[f"SortieMode|hardcore {wanted}, knob {knob}|now"] = case
+    cases["SortieMode|short, hardcore on|now"] = {"kind": "list", "mode": "SortieMode", "texts": read(SCREENS["short"], now),
+                                                  "config": {HARDCORE: True}}
+    for mode in MODES:
+        cases[f"{mode}|charge reason|now"] = {"kind": "list", "mode": mode, "texts": [list(text) for text in CHARGE_REASON], "config": {CLAIMING: True}}
+    for screen, counter, claiming, status in SETTLEMENTS:
+        texts = [list(text) for text in SETTLEMENT] + ([[counter, *REASON_COUNTER_AT]] if counter else [])
+        for mode in ("SortieMode", "ChaosMode"):
+            cases[f"{mode}|{screen}|now"] = {"kind": "list", "mode": mode, "texts": texts, "config": {CLAIMING: claiming},
+                                             "status": {reason.OUT_OF_REASON: True} if status else {}}
+    for side, translation in (("now", now), ("before", catalog(without=("CLEAR", "FAIL")))):
+        cases[f"StoryMode|clear stamp|{side}"] = {"kind": "list", "mode": "StoryMode", "texts": read((CLEAR_STAMP,), translation)}
+    return cases
+
+
 def whole_lists(readings):
     """Run every screen, read both ways, through Sortie's, Chaos's and Story's whole lists in a fresh interpreter.
 
@@ -231,6 +285,7 @@ def whole_lists(readings):
              for (screen, side), texts in readings.items() for mode in MODES}
     cases.update({f"{mode}|recharge {name}|now": {"kind": "list", "mode": mode, "texts": [list(text) for text in texts]}
                   for name, texts in RECHARGES.items() for mode in MODES})
+    cases.update(run_cases())
     code = f"import json, sys\n{inspect.getsource(replay)}\nprint('REPLAY ' + json.dumps(replay(json.load(sys.stdin))))\n"
     done = subprocess.run([sys.executable, "-I", "-B", "-c", code], input=json.dumps({"root": str(REPO_ROOT), "cases": cases}),
                           capture_output=True, text=True, encoding="utf-8", timeout=600, cwd=str(REPO_ROOT),
@@ -316,10 +371,124 @@ class TestWholeLists(unittest.TestCase):
         self.assertEqual([FORMATION_ENTER], shown["inputs"])
         self.assertFalse(shown["disabled"])
 
-    def test_the_empty_slot_is_tapped_whatever_the_aether(self):
+    def test_an_empty_slot_with_aether_short_stops_with_nothing_pressed(self):
+        # Ours leaves an empty slot alone, since its tap spends nothing, so upstream's own Aether stop takes the page.
         shown = self.result("SortieMode", "empty and short")
-        self.assertEqual([EMPTY_SLOT], shown["inputs"])
+        self.assertEqual([], shown["inputs"])
+        self.assertEqual(["handle_out_of_aether"], shown["claims"])
+        self.assertTrue(shown["disabled"])
+
+    def test_the_formation_handlers_run_ours_first_and_enter_last(self):
+        names = self.shown["names"]["SortieMode"]
+        formation = ["handle_sortie_cost", "handle_out_of_aether", "handle_slot_check", "handle_hardcore_mode", "handle_battle_member_config"]
+        self.assertEqual(formation, [name for name in names if name in formation])
+        self.assertEqual(1, names.count("handle_sortie_cost"))
+        for name in ("handle_sortie_lobby", "handle_risk_modifiers"):
+            with self.subTest(name=name):
+                self.assertLess(names.index(name), names.index("handle_enter"))
+
+    def test_no_hardcore_setting_taps_the_notice_close_on_the_formation(self):
+        # The close sits inside the Reason counter's box at the top right, so on the formation itself it would press the counter.
+        for wanted in (True, False):
+            for knob in ("on", "off"):
+                with self.subTest(wanted=wanted, knob=knob):
+                    shown = self.result("SortieMode", f"hardcore {wanted}, knob {knob}")
+                    self.assertFalse(any(x is not None and abs(x - HARDCORE_CLOSE[0]) < 0.02 and abs(y - HARDCORE_CLOSE[1]) < 0.02
+                                         for x, y, _ in shown["inputs"]), shown["inputs"])
+                    flips = wanted != (knob == "on")
+                    self.assertEqual([[*HARDCORE_SWITCH, "tap"]] if flips else [FORMATION_ENTER], shown["inputs"])
+
+    def test_short_aether_with_hardcore_set_on_touches_nothing_and_says_so(self):
+        shown = self.result("SortieMode", "short, hardcore on")
+        self.assertEqual([], shown["inputs"])
+        self.assertEqual(["handle_sortie_cost"], shown["claims"])
+        self.assertTrue(shown["disabled"])
+        self.assertIn("costs 10 Aether and you have 5", shown["notifications"][0])
+
+    def test_the_lobby_enter_is_pressed_once_with_the_clears_counter_beside_it(self):
+        shown = self.result("SortieMode", "lobby")
+        self.assertEqual([LOBBY_ENTER], shown["inputs"])
+        self.assertEqual(["handle_sortie_lobby"], shown["claims"])
+
+    def test_the_lobby_handler_presses_nothing_without_the_counter_or_off_the_centre(self):
+        for screen in ("lobby, corner enter", "lobby, no counter"):
+            with self.subTest(screen=screen):
+                shown = self.result("SortieMode", screen)
+                self.assertNotEqual(["handle_sortie_lobby"], shown["claims"])
+                self.assertNotIn(LOBBY_ENTER, shown["inputs"])
+
+    def test_story_taps_a_bare_clear_in_its_complete_band_where_it_pressed_nothing_before(self):
+        now, before = self.result("StoryMode", "clear stamp"), self.result("StoryMode", "clear stamp", "before")
+        self.assertEqual(([], [None]), (before["inputs"], before["claims"]))
+        self.assertEqual([[CLEAR_STAMP[1], CLEAR_STAMP[2], "tap"]], now["inputs"])
+        self.assertEqual(["handle_story_complete"], now["claims"])
+
+    def test_sortie_stops_on_charge_reason_with_nothing_pressed_and_the_claim_setting_kept(self):
+        # Declining it would leave the chain running on Aether for runs whose loot is given up.
+        shown = self.result("SortieMode", "charge reason")
+        self.assertEqual([], shown["inputs"])
+        self.assertEqual(["handle_sortie_out_of_reason"], shown["claims"])
+        self.assertTrue(shown["disabled"])
+        self.assertIn("out of Reason", shown["notifications"][0])
+        self.assertIs(True, shown["config"][CLAIMING])
+
+    def test_sortie_stops_on_the_settlement_page_with_reason_at_0_or_already_declined(self):
+        for screen in ("settlement, reason 0", "settlement, declined"):
+            with self.subTest(screen=screen):
+                shown = self.result("SortieMode", screen)
+                self.assertEqual([], shown["inputs"])
+                self.assertEqual(["handle_sortie_settlement_out_of_reason"], shown["claims"])
+                self.assertTrue(shown["disabled"])
+                self.assertIn("out of Reason", shown["notifications"][0])
+                self.assertIs(True, shown["config"][CLAIMING])
+
+    def test_sortie_obtains_with_reason_left_or_a_counter_that_does_not_read(self):
+        # An unread counter is not 0: Obtain goes ahead, and the Charge Reason stop catches a claim that cannot be paid.
+        for screen in ("settlement, reason 3", "settlement, reason unread"):
+            with self.subTest(screen=screen):
+                shown = self.result("SortieMode", screen)
+                self.assertEqual([OBTAIN], shown["inputs"])
+                self.assertEqual(["handle_sortie_reward_settlement"], shown["claims"])
+                self.assertFalse(shown["disabled"])
+
+    def test_sortie_chains_on_without_reason_when_claims_are_off(self):
+        shown = self.result("SortieMode", "settlement, reason 0, no claims")
+        self.assertNotIn(OBTAIN, shown["inputs"])
+        self.assertNotEqual(["handle_sortie_settlement_out_of_reason"], shown["claims"])
         self.assertFalse(shown["disabled"])
+        self.assertIs(False, shown["config"][CLAIMING])
+
+    def test_chaos_never_stops_on_a_settlement_page_out_of_reason(self):
+        self.assertNotIn("handle_sortie_settlement_out_of_reason", self.shown["names"]["ChaosMode"])
+        for screen, *_ in SETTLEMENTS:
+            with self.subTest(screen=screen):
+                shown = self.result("ChaosMode", screen)
+                self.assertFalse(shown["disabled"])
+                self.assertEqual([], shown["notifications"])
+
+    def test_chaos_and_story_still_decline_charge_reason_and_run_on(self):
+        for mode in ("ChaosMode", "StoryMode"):
+            with self.subTest(mode=mode):
+                shown = self.result(mode, "charge reason")
+                self.assertEqual([[*reason.DECLINE_POINT, "tap"]], shown["inputs"])
+                self.assertEqual(["handle_charge_reason"], shown["claims"])
+                self.assertFalse(shown["disabled"])
+                self.assertIs(True, shown["config"][CLAIMING])
+
+    def test_sorties_reason_stop_runs_just_ahead_of_the_decline(self):
+        names = self.shown["names"]["SortieMode"]
+        self.assertEqual(names.index("handle_charge_reason") - 1, names.index("handle_sortie_out_of_reason"))
+        self.assertEqual(names.index("handle_sortie_reward_settlement") - 1, names.index("handle_sortie_settlement_out_of_reason"))
+        for mode in ("ChaosMode", "StoryMode"):
+            with self.subTest(mode=mode):
+                self.assertNotIn("handle_sortie_out_of_reason", self.shown["names"][mode])
+
+    def test_charge_reasons_confirm_is_never_pressed_in_any_mode(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                shown = self.result(mode, "charge reason")
+                self.assertFalse(any(label == "确认" or (x is not None and abs(x - CHARGE_CONFIRM[0]) < 0.02 and abs(y - CHARGE_CONFIRM[1]) < 0.02)
+                                     for x, y, label in shown["inputs"]), shown["inputs"])
 
     def test_before_the_line_sortie_pressed_nothing_on_either_formation(self):
         for screen in FORMATIONS:
@@ -328,8 +497,17 @@ class TestWholeLists(unittest.TestCase):
                 self.assertEqual([], shown["inputs"])
                 self.assertEqual([None], shown["claims"])
 
-    def test_the_risk_modifiers_page_gets_only_the_enter_it_got_before_in_every_mode(self):
-        for mode in MODES:
+    def test_sorties_risk_modifiers_page_scrolls_its_list_before_any_enter(self):
+        # Every toggle reads off and nothing is picked, so the rows below the first screen are read before the Enter handler gets the page.
+        for side in ("now", "before"):
+            with self.subTest(side=side):
+                shown = self.result("SortieMode", "risk modifiers", side)
+                self.assertEqual([RISK_SCROLL], shown["inputs"])
+                self.assertEqual(["handle_risk_modifiers"], shown["claims"])
+                self.assertFalse(shown["disabled"])
+
+    def test_the_risk_modifiers_page_gets_only_the_enter_it_got_before_in_chaos_and_story(self):
+        for mode in ("ChaosMode", "StoryMode"):
             with self.subTest(mode=mode):
                 now, before = self.result(mode, "risk modifiers"), self.result(mode, "risk modifiers", "before")
                 self.assertEqual([RISK_ENTER], before["inputs"])
