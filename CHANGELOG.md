@@ -14,7 +14,7 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 
 ### What you need to do
 
-- **Install:** from this release's Assets, download `czn-auto-plus-win32-en-setup-v1.0.0.exe` (the full installer) or `czn-auto-plus-win32-online-setup-v1.0.0.exe` (a small setup that downloads Python and the app on its first start). The installer is not code-signed, so on "Windows protected your PC" press **More info**, then **Run anyway**. The app asks for administrator rights when it starts, because the game runs elevated. Then follow [Before your first run](https://github.com/lhceist41/czn-auto-plus#before-your-first-run).
+- **Install:** from this release's Assets, download `czn-auto-plus-win32-en-setup-v1.0.0.exe` (the full installer) or `czn-auto-plus-win32-online-setup-v1.0.0.exe` (a small setup that downloads Python and the app on its first start). The installer is not code-signed, so on "Windows protected your PC" press **More info**, then **Run anyway**. The app asks for administrator rights when it starts, because the game runs elevated. Then follow [Before your first run](https://github.com/lhceist41/czn-auto-plus#first-start).
 - **Coming from steve's ok-czn-english:** CZN Auto+ installs next to it, in its own folder. Copy the `configs` folder across if you want your settings, uninstall the old one, and never run both at once. [The steps](https://github.com/lhceist41/czn-auto-plus#coming-from-steves-ok-czn-english).
 - **Use at your own risk:** third-party tools that automate a game can break its terms of service and may lead to penalties or a suspended account.
 
@@ -24,7 +24,7 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 - **Chaos Manifestation:** walks from the Lobby to The Blue Pot and plays whole runs: routes, events, cards, shops, equipment and fights.
 - **Sortie:** plays whole Sortie runs and picks every card in its fights itself.
 - **Story:** skips story scenes, plays story fights and a chapter's open Battle Missions, and hands a chapter's Chaos stage to Chaos mode and back.
-- **Safe by default:** stops instead of spending Crystals or money, deleting saves or abandoning a run nobody asked to leave, and most stops raise a Windows notification saying why. See [what the bot changes on your account](https://github.com/lhceist41/czn-auto-plus#what-the-bot-changes-on-your-account).
+- **Safe by default:** stops instead of spending Crystals or money, deleting saves or abandoning a run nobody asked to leave, and most stops raise a Windows notification saying why. See [what the bot changes on your account](https://github.com/lhceist41/czn-auto-plus/blob/master/GUIDE.md#what-the-bot-changes-on-your-account).
 - **Updates:** by default the app updates itself from this repository's releases when it starts, never from or to steve's version. You can switch to manual updates or pick a version on the About page.
 - **Bug reports:** [open a bug report](https://github.com/lhceist41/czn-auto-plus/issues/new/choose) with your version from the About page and the log zip from **Export Logs**.
 
