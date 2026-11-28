@@ -40,6 +40,7 @@ Sortie recognises its Combatant Formation page and presses Enter there while you
 - **Chaos Manifestation**, **Sortie** and **Story:** a Recharge Aether dialog is now also recognised by its title, so the bot presses Cancel and stops even on a screen where the dialog's other lines do not read. Its Confirm spends Aether Cells or Crystals.
 - **Sortie:** on the formation page, one misread of your Aether or the page caught before its numbers appear no longer ends the session. Sortie presses nothing while the cost or your Aether does not read, and stops only if that lasts 5 seconds.
 - **Daily:** in Simulation, a fight Daily stopped during, such as one that ran 5 minutes, no longer sends its stage to Difficulty 2 for 7 days. The next Difficulty 3 entry on that stage is a single run at x1 instead, and full Combat Efficiency comes back once that run is won. Only a loss Daily saw, or two such fights in a row, still sends the stage to Difficulty 2 for 7 days.
+- **Chaos Manifestation** and **Sortie:** on a run shop's Purchase Card and equipment purchase pages, the bot now presses Buy only once it has read the price. A price that does not read, or reads as 0, is read again for 2 seconds, and if it still does not read the bot presses Cancel and the run goes on. After a second such Cancel in one shop visit, the bot leaves the shop instead of picking the item again. Before, it bought without knowing the price.
 
 ### From steve's version
 

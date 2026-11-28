@@ -12,7 +12,7 @@ from typing import Callable, NamedTuple
 from ok import Logger
 from ok.task.exceptions import TaskDisabledException
 
-from src.en import equipment, farm_restart, heal, language_check, memory_limit, reason, sortie_cost, spend_guard, stuck_stop, zero_system
+from src.en import equipment, farm_restart, heal, language_check, memory_limit, reason, shop_price, sortie_cost, spend_guard, stuck_stop, zero_system
 from src.en import handlers
 from src.en.handlers import HANDLER_LIST, WRAPS, loaded
 from src.en.notify import announce
@@ -111,6 +111,8 @@ EQUIPMENT_TAGS = (equipment.UPGRADE_TAG, equipment.PLACEMENT_TAG, equipment.RECO
                   equipment.SLOT_TAG, equipment.PICK_TAG, equipment.SELECTED_TAG, equipment.DRAWN_TAG)
 EQUIPMENT = (*(tagged("handle_equipment", tag) for tag in EQUIPMENT_TAGS),
              Need(f"{equipment.LISTS_TAG} (_equipment_priority)", "_equipment_priority", tag=equipment.LISTS_TAG, on="utils"))
+SHOP_PRICE = (tagged("handle_card_assign", shop_price.CARD_TAG), tagged("handle_equipment", shop_price.GEAR_TAG),
+              tagged("handle_shop", shop_price.LEAVE_TAG))
 ZERO_SYSTEM = (
     *(Need(f"Zero System Codex ({name})", name) for name in (
         zero_system.select_handler(None, None).__name__,
@@ -171,6 +173,7 @@ GUARDS = (
     )}),
     Guard("Faint Memory limit", memory_limit.__name__, (CHAOS, SORTIE), {CHAOS: FAINT_MEMORY, SORTIE: FAINT_MEMORY}),
     Guard("equipment rules", equipment.__name__, (CHAOS, SORTIE), {CHAOS: EQUIPMENT, SORTIE: EQUIPMENT}),
+    Guard("shop price check", shop_price.__name__, (CHAOS, SORTIE), {CHAOS: SHOP_PRICE, SORTIE: SHOP_PRICE}),
     # No setting says whether a Chaos run will reach Zero System, so every Chaos start needs it.
     Guard("Zero System Codex rules", zero_system.__name__, (CHAOS,), {CHAOS: ZERO_SYSTEM}),
     Guard("farm restart off", farm_restart.__name__, (CHAOS,), {CHAOS: (

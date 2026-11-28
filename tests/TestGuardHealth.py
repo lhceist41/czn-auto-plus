@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from ok.task.exceptions import TaskDisabledException  # noqa: E402
 
-from src.en import claims, equipment, farm_restart, guard_health, handlers, heal, reason, shell, sortie_cost, spend_guard  # noqa: E402
+from src.en import claims, equipment, farm_restart, guard_health, handlers, heal, reason, shell, shop_price, sortie_cost, spend_guard  # noqa: E402
 from src.en.handlers import WRAPS  # noqa: E402
 
 CHAOS, SORTIE, STORY, DAILY = guard_health.CHAOS, guard_health.SORTIE, guard_health.STORY, guard_health.DAILY
@@ -73,6 +73,8 @@ EQUIPMENT = [*(carrying("handle_equipment", tag) for tag in (
                  equipment.UPGRADE_TAG, equipment.PLACEMENT_TAG, equipment.RECOMMENDED_TAG, equipment.MYTHIC_TAG,
                  equipment.SLOT_TAG, equipment.PICK_TAG, equipment.SELECTED_TAG, equipment.DRAWN_TAG)),
              (f"{equipment.LISTS_TAG} (_equipment_priority)", ("utils", "_equipment_priority", equipment.LISTS_TAG))]
+SHOP_PRICE = [carrying("handle_card_assign", shop_price.CARD_TAG), carrying("handle_equipment", shop_price.GEAR_TAG),
+              carrying("handle_shop", shop_price.LEAVE_TAG)]
 ZERO_SYSTEM = [*((f"Zero System Codex ({name})", ("name", name, None))
                  for name in ("handle_select_codex", "handle_merge_codices", "handle_codex_obtained")),
                ("Zero System Codex (handle_discovery_select)", ("identity", "handle_discovery_select", None))]
@@ -82,7 +84,7 @@ PINS = {
     "ChaosMode": ("utils_chaos", dict([
         *spend_pins(CAPTIONS), carrying("handle_trauma_center", heal.TAG), carrying("handle_memory_elimination", heal.STOP_TAG),
         (f"Delete Memories stop (handle_delete_memories ahead of {CONFIRM})", ("before", "handle_delete_memories", CONFIRM)),
-        *FAINT_MEMORY, *EQUIPMENT, *ZERO_SYSTEM,
+        *FAINT_MEMORY, *EQUIPMENT, *SHOP_PRICE, *ZERO_SYSTEM,
         *(carrying(name, farm_restart.TAG)
           for name in ("handle_event_task", "handle_card_reward", "handle_disable_adaptation_distortion")),
         STUCK_STOP, LANGUAGE_CHECK])),
@@ -93,7 +95,7 @@ PINS = {
         carrying("handle_sortie_reward_claim", reason.CLAIM_TAG),
         ("Sortie Aether check (handle_sortie_cost ahead of handle_battle_member_config)",
          ("before", "handle_sortie_cost", "handle_battle_member_config")),
-        *FAINT_MEMORY, *EQUIPMENT, STUCK_STOP, LANGUAGE_CHECK])),
+        *FAINT_MEMORY, *EQUIPMENT, *SHOP_PRICE, STUCK_STOP, LANGUAGE_CHECK])),
     "StoryMode": ("utils_story", dict([
         *spend_pins(("handle_next_step", "handle_close_page"), taps_and_escape=False), STUCK_STOP, LANGUAGE_CHECK])),
     "DailyMode": ("src.en.daily", dict([("Rescue stop (handle_rescue_screen)", ("name", "handle_rescue_screen", None)),
@@ -110,6 +112,7 @@ RAISED = {
     "src.en.heal": (("Credits-only healing", ("ChaosMode", "SortieMode")), ("Delete Memories stop", ("ChaosMode",))),
     "src.en.memory_limit": (("Faint Memory limit", ("ChaosMode", "SortieMode")),),
     "src.en.equipment": (("equipment rules", ("ChaosMode", "SortieMode")),),
+    "src.en.shop_price": (("shop price check", ("ChaosMode", "SortieMode")),),
     "src.en.zero_system": (("Zero System Codex rules", ("ChaosMode",)),),
     "src.en.farm_restart": (("farm restart off", ("ChaosMode",)),),
     "src.en.stuck_stop": (("stuck stop", ("ChaosMode", "SortieMode", "StoryMode", "DailyMode")),),
@@ -525,6 +528,7 @@ class TestGuardHealth(unittest.TestCase):
             "src.en.heal": ("ChaosMode",),
             "src.en.memory_limit": ("ChaosMode", "SortieMode"),
             "src.en.equipment": ("ChaosMode", "SortieMode"),
+            "src.en.shop_price": ("ChaosMode", "SortieMode"),
             "src.en.zero_system": ("ChaosMode",),
             "src.en.stuck_stop": ("ChaosMode", "DailyMode", "SortieMode", "StoryMode"),
             "src.en.language_check": ("ChaosMode", "SortieMode", "StoryMode"),
@@ -538,7 +542,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 34, "SortieMode": 28, "StoryMode": 8, "DailyMode": 3},
+        self.assertEqual({"ChaosMode": 37, "SortieMode": 31, "StoryMode": 8, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):

@@ -45,6 +45,15 @@ ENGLISH_ESCAPE, UPSTREAM_ESCAPE = ["Escape", *ESCAPE_POINT, 125, 49], ["逃脱",
 # The shop's card removal, where `handle_shop` reads it and its price.
 REMOVAL, REMOVAL_COST = ["移除卡牌", 0.729, 0.261], ["50", 0.724, 0.319]
 CARD, GEAR = CardAndGearShelfTask.CARD, CardAndGearShelfTask.GEAR
+# The Purchase Card and equipment purchase pages where upstream reads them, their Cancel and Buy, and the run's Credits.
+PURCHASE_PAGES = {"card": [["请选择要接受卡牌的主战员", 0.863, 0.133, 500], ["购买卡牌", 0.500, 0.130, 250]],
+                  "equipment": [["装备", 0.499, 0.126, 80], ["请选择主战员", 0.921, 0.135, 250]]}
+PURCHASE_CANCEL = ["取消", 0.374, 0.931, 200]
+PURCHASE_TEXTS = [PURCHASE_CANCEL, ["购买", 0.550, 0.930, 200], ["239", 0.734, 0.053]]
+# Seconds between frames on a purchase page, so the fifth frame is the first past the wait for an unread price.
+PURCHASE_FRAME_SECONDS = 0.5
+# The shop's Leave, where `handle_leave` reads it.
+SHOP_LEAVE = ["离开", 0.945, 0.918]
 # Every saved key a renamed switch's migration must leave as it found it.
 SAVED = {VERSION_KEY: SETTINGS_VERSION, OLD_BUY_CARDS: False, "卡牌奖励优先级": [CARD], heal.TREAT: True, "几轮后停止(0为不停止)": 5}
 
@@ -108,6 +117,10 @@ def replay(spec):
         return answer
 
     farm_start.farming_start = recording_farming_start
+    # The purchase pages' wait for a price reads this clock, which each frame of a case moves on by its `frame_seconds`.
+    from src.en import shop_price
+    clock = {"now": 1000.0}
+    shop_price.time = type("Clock", (), {"monotonic": staticmethod(lambda: clock["now"])})
 
     width, height = 1920, 1080
 
@@ -229,7 +242,11 @@ def replay(spec):
         farming.clear()
         if case["kind"] == "list":
             claims = []
-            for _ in range(case.get("frames", 1)):
+            # A case moving through several screens lists each screen's texts and its number of frames.
+            screens = case.get("screens") or [[None, case.get("frames", 1)]]
+            for texts in (texts for texts, count in screens for _ in range(count)):
+                if texts is not None:
+                    task.all_texts = [Box(*text) for text in texts]
                 claimed = None
                 for handler in modes[case["mode"]].PAGE_HANDLERS:
                     try:
@@ -239,6 +256,7 @@ def replay(spec):
                     except Exception as error:
                         errors.append(f"{name} {handler.__name__}: {error!r}"[:200])
                 claims.append(claimed)
+                clock["now"] += case.get("frame_seconds", 0)
             results[name] = outcome(task, claims=claims)
         elif case["kind"] == "entry":
             # Recorded rather than raised: ok-script owns stderr here, so an uncaught error would leave nothing to read.
@@ -315,6 +333,19 @@ def shelf(buys_cards):
             "config": {"卡牌奖励优先级": [CARD], "装备1号位优先级": [GEAR], BUY_CARDS: buys_cards}}
 
 
+def unread_purchase_loop():
+    """Build a shop visit whose listed card never shows a readable price: shelf, purchase page, shelf, and so on.
+
+    Returns:
+        The case fields: the shelf holds the listed card in its first slot and Leave, and opens as a new visit.
+    """
+    visit = shelf(True)
+    shelf_texts = [*visit["texts"], SHOP_LEAVE]
+    page = [*PURCHASE_PAGES["card"], *PURCHASE_TEXTS]
+    return {**visit, "frame_seconds": PURCHASE_FRAME_SECONDS,
+            "screens": [[shelf_texts, 1], [page, 5], [shelf_texts, 1], [page, 5], [shelf_texts, 2]]}
+
+
 def whole_app(*cases_only):
     """Run `replay` on every case in a fresh interpreter.
 
@@ -369,6 +400,11 @@ def whole_app(*cases_only):
         **{f"trauma center, treat breakdown {'on' if treat else 'off'}": {"kind": "list", "mode": "ChaosMode", "config": {heal.TREAT: treat},
                                                                           "texts": [[heal.TITLE, *heal.TITLE_POINT]]}
            for treat in (True, False)},
+        **{f"{page} purchase in {mode}, price {price or 'unread'}": {
+            "kind": "list", "mode": mode, "frames": 5 if price is None else 1, "frame_seconds": PURCHASE_FRAME_SECONDS,
+            "texts": [*texts, *PURCHASE_TEXTS, *([[price, 0.719, 0.931]] if price else [])]}
+           for page, texts in PURCHASE_PAGES.items() for mode in ("ChaosMode", "SortieMode") for price in (None, "71")},
+        **{f"unread purchase loop in {mode}": {"kind": "list", "mode": mode, **unread_purchase_loop()} for mode in ("ChaosMode", "SortieMode")},
         "empty trauma center, treat breakdown on": {"kind": "list", "mode": "ChaosMode", "config": {heal.TREAT: True},
                                                     "texts": [[heal.TITLE, *heal.TITLE_POINT], [heal.NOBODY_RECOVERING, 0.5, 0.5]]},
     }
@@ -522,6 +558,34 @@ class TestWholeAppGuards(unittest.TestCase):
         card_icon, gear_icon = ([round(x, 3), round(SHELF_ICON_Y, 3)] for x in SHELF_ICON_XS)
         self.assertEqual([card_icon], [press[:2] for press in self.results["shop shelf, buy shop cards on"]["inputs"]])
         self.assertEqual([gear_icon], [press[:2] for press in self.results["shop shelf, buy shop cards off"]["inputs"]])
+
+    def test_an_unread_purchase_price_is_held_then_cancelled_outside_every_other_wrapper(self):
+        for page in PURCHASE_PAGES:
+            for mode in ("ChaosMode", "SortieMode"):
+                with self.subTest(page=page, mode=mode):
+                    result = self.results[f"{page} purchase in {mode}, price unread"]
+                    self.assertEqual(1, len(set(result["claims"])), result["claims"])
+                    self.assertIsNotNone(result["claims"][0])
+                    self.assertEqual([[*PURCHASE_CANCEL[1:3], PURCHASE_CANCEL[0]]], result["inputs"])
+
+    def test_a_purchase_price_that_reads_is_left_to_the_handlers_behind_the_wait(self):
+        for page in PURCHASE_PAGES:
+            for mode in ("ChaosMode", "SortieMode"):
+                with self.subTest(page=page, mode=mode):
+                    result = self.results[f"{page} purchase in {mode}, price 71"]
+                    self.assertNotEqual([], result["inputs"])
+
+    def test_a_card_whose_price_never_reads_is_cancelled_twice_then_the_shop_is_left(self):
+        card_icon = [round(SHELF_ICON_XS[0], 3), round(SHELF_ICON_Y, 3)]
+        cancel = [*PURCHASE_CANCEL[1:3], PURCHASE_CANCEL[0]]
+        for mode in ("ChaosMode", "SortieMode"):
+            with self.subTest(mode=mode):
+                result = self.results[f"unread purchase loop in {mode}"]
+                self.assertEqual([card_icon, cancel, card_icon, cancel, [*SHOP_LEAVE[1:], SHOP_LEAVE[0]]],
+                                 [press[:2] if press[2] == "" else press for press in result["inputs"]][:5])
+                self.assertEqual("handle_leave", result["claims"][-1])
+                self.assertNotIn("购买", [press[2] for press in result["inputs"]])
+                self.assertFalse(result["disabled"])
 
     def test_a_saved_buy_monster_cards_loads_as_buy_shop_cards_with_every_other_key_kept(self):
         saved = self.results["migrated settings"]["saved"]

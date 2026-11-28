@@ -316,6 +316,7 @@ then press Start again. A Lobby without its Chaos caption skips this step.
   Tutorial, and stops on every Rescue screen without pressing anything, so pulls stay your choice.
 - **Spends inside a run:** in-run Credits on shops, card removals, Meditation and Extract. A shop is never rerolled for
   Credits after its free refreshes unless you set a threshold.
+  A shop item is bought only when its price reads and fits the run's Credits.
 - **May spend outside a run:** event currency for Re-observe (on by default), and Credits or Chaos Orbs for Zero System
   merges, up to 3 per Codex by default. Daily spends Dream Park's own profit and, for the Goal Combatants you set, the
   Units, Manuals, certificates, Combat Memories, Support Data and Growth Stones a Promotion, Level Up or Potential node

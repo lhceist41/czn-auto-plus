@@ -19,7 +19,7 @@ class Globals(QObject):
         from src.en import (  # noqa: E501
             battle, battle_missions, boss, chaos_entry, claims, cursor, dashboard, deck, desire, devices, dialog_ticks, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_restart, farm_start, forms, frame_log, game_language, guard_health, heal, humanize,
             kept_forms, language_check, log_text, loot_cards, meditation, memory_limit, monitors, move_on, navigation, obtain, observe, ocr_text, overrides, persona, picker, piles, pins, reobserve, remote, rest, rewards, sections,
-            reason, route, run_end, shell, shop, shutdown, skip_tutorial, sortie_cost, spend_guard, story, story_guard, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, upload, zero_system,
+            reason, route, run_end, shell, shop, shop_price, shutdown, skip_tutorial, sortie_cost, spend_guard, story, story_guard, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, upload, zero_system,
         )
         from src.en import daily
 
@@ -69,6 +69,8 @@ class Globals(QObject):
         # list entry it builds - after that rename, a later wrapper looking for the original name finds
         # nothing. Order does not otherwise matter: `handlers.wrap` composes rather than replaces.
         shop.apply()
+        # After desire, pins, equipment and piles, so the hold on an unread price sits outside every wrapper that could press Buy.
+        shop_price.apply()
         farm_restart.apply()
         rewards.apply()
         # Before battle and observe: both take the battle Auto check story.py wraps and build on it under another name.
