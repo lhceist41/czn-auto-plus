@@ -32,7 +32,7 @@ CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok
 
 ## 2026-11-27
 
-Sortie recognises its Combatant Formation page and presses Enter there while your Aether covers the run's cost, and a Recharge Aether dialog is also recognised by its title, so the bot cancels it instead of confirming. From steve's version, Sortie gets a **Draft Least Played** switch, off by default, that drafts the combatant who has played the fewest cards so far instead of the role the team lacks.
+Sortie recognises its Combatant Formation page and presses Enter there while your Aether covers the run's cost, a Recharge Aether dialog is also recognised by its title, so the bot cancels it instead of confirming, and Daily no longer holds a Simulation stage at Difficulty 2 for 7 days after a fight it stopped during. From steve's version, Sortie gets a **Draft Least Played** switch, off by default, that drafts the combatant who has played the fewest cards so far instead of the role the team lacks, and Chaos Manifestation and Sortie choose a Fate by a ranking instead of at random, passing over costly ones such as a Fate that adds a Curse.
 
 ### Fixed
 
@@ -45,6 +45,7 @@ Sortie recognises its Combatant Formation page and presses Enter there while you
 ### From steve's version
 
 - **Sortie:** a new **Draft Least Played** switch in the Settings page's Auto Analysis section, off by default. Turned on, the Sortie draft takes the offered combatant who has played the fewest cards so far, rerolling first to find one who has never played, so every kit gets played, and the bot counts card plays only while it is on. Off, the draft fills the role the team lacks.
+- **Chaos Manifestation** and **Sortie:** on the `Choose your fate` screen, the bot now takes the Fate ranked best for the mode instead of one at random, and aims at the Fates' names instead of the lines below them. Fates that give equipment come first, then those that add combat power for the rest of the run, and it passes over the ones that cost more than they give, such as a Fate that adds a Curse or takes half the team's Health. When all three on offer are such Fates, it still takes one of them, at random. A Fate whose name does not read counts as an average one.
 
 ## 2026-11-26
 
