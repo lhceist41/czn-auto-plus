@@ -23,8 +23,8 @@ jobs:
       # year.MMDD version from upstream's line cannot be typed in by habit.
       VERSION_PATTERN: '(0|[1-9]\d{0,2})\.(0|[1-9]\d*)\.(0|[1-9]\d*)'
       # The action checks the launcher out by tag name and cannot take a commit, so the commit is checked below.
-      PYAPPIFY_VERSION: 'v1.2.8'
-      PYAPPIFY_COMMIT: 'e0c6087e6769e5b5569201552aac2489b413129b'
+      PYAPPIFY_VERSION: 'v1.2.9'
+      PYAPPIFY_COMMIT: 'dceecfb8f1d413987b59ae3550b56688da0a9c06'
 
     steps:
       - name: Configure git
