@@ -1,8 +1,6 @@
 <div align="center">
   <h1 align="center">
     <img src="docs/images/banner.png" width="830" alt="CZN Auto+"/>
-    <br/>
-    <img src="icons/icon.png" width="200" alt="CZN Auto+ icon"/>
   </h1>
 
   <p>
