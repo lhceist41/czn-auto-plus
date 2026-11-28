@@ -1,0 +1,411 @@
+"""Sortie's formation as the Global client titles it, "Combatant Formation", read through the OCR catalog.
+
+Upstream's `handle_battle_member_config` claims the formation by its title and presses Enter, or the empty slot when no
+combatant is set. The readings below are OCR of two stills of the page (a combatant set, and none) and of the Risk
+Modifiers page its bar opens, scaled to 1920x1080. Each is read the way the app reads a frame, through `ocr.po` and the
+normalising retry in `src/en/ocr_text.py`, once with the catalog as it is and once without the "Combatant Formation" line,
+which is how the page read before it.
+
+Sortie presses that Enter only while the Aether counter covers the cost beside it: short of Aether, the press opens
+Recharge Aether, whose Confirm spends Aether Cells or Crystals. That dialog's Confirm is never pressed, in any mode.
+"""
+
+import gettext
+import inspect
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
+
+from ok.task.task import OCR  # noqa: E402
+
+from src.en import daily, ocr_text  # noqa: E402
+from tests.TestDailyLeave import UNKNOWN_STOP  # noqa: E402
+from tests.TestDailyMode import Daily, run_pass  # noqa: E402
+from tests.TestSpendGuard import RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE, without  # noqa: E402
+from tests.TestWholeAppGuards import replay  # noqa: E402
+
+I18N = REPO_ROOT / "i18n"
+TITLE = "主战员配置"
+NEW_TITLE = "Combatant Formation"
+# `(text, centre x, centre y, width px, height px)` as OCR read each screen.
+FILLED = (
+    ("Combatant Formation", 0.180, 0.048, 378, 41),
+    ("231/240十", 0.807, 0.047, 159, 42),
+    ("0/9+", 0.961, 0.048, 94, 42),
+    ("Sortie", 0.702, 0.139, 100, 43),
+    ("LV.80", 0.708, 0.191, 123, 50),
+    ("Recommended", 0.738, 0.252, 188, 28),
+    ("LV.60", 0.948, 0.254, 108, 50),
+    ("Available Loot", 0.738, 0.314, 177, 28),
+    ("Q", 0.967, 0.309, 27, 30),
+    ("5,953", 0.725, 0.441, 71, 30),
+    ("446", 0.798, 0.441, 52, 30),
+    ("3,600", 0.860, 0.439, 69, 28),
+    ("Drafted Combatants", 0.109, 0.666, 261, 36),
+    ("LV", 0.055, 0.746, 50, 28),
+    ("60", 0.055, 0.781, 60, 62),
+    ("Core", 0.183, 0.799, 84, 43),
+    ("Cannot obtain Save Data", 0.793, 0.816, 315, 32),
+    ("0%", 0.305, 0.914, 61, 40),
+    ("0%", 0.389, 0.913, 61, 37),
+    ("Risk MDdifiers", 0.500, 0.914, 234, 40),
+    ("Stage 0", 0.606, 0.914, 125, 41),
+    ("Enter", 0.723, 0.914, 98, 43),
+    ("X", 0.270, 0.922, 54, 30),
+    ("10", 0.948, 0.914, 42, 33),
+)
+# No combatant set: nothing reads under the slot, and OCR ran the title together.
+EMPTY = (
+    ("CombatantFormation", 0.179, 0.046, 380, 40),
+    ("49/240+", 0.811, 0.047, 146, 42),
+    ("6/9+", 0.961, 0.048, 94, 42),
+    ("Sortie", 0.703, 0.141, 104, 42),
+    ("LV.40", 0.708, 0.191, 123, 50),
+    ("Recommended", 0.738, 0.252, 188, 28),
+    ("Lv.40", 0.947, 0.254, 111, 50),
+    ("Available Loot", 0.738, 0.314, 182, 28),
+    ("Q", 0.968, 0.310, 40, 33),
+    ("3:402", 0.726, 0.441, 69, 30),
+    ("255", 0.798, 0.441, 46, 30),
+    ("3.600", 0.860, 0.441, 69, 30),
+    ("Canncl otiin Save Data", 0.795, 0.814, 313, 36),
+    ("Risk Modifiers", 0.499, 0.913, 232, 46),
+    ("Enter", 0.724, 0.914, 102, 50),
+    ("10", 0.949, 0.914, 40, 33),
+)
+# The page the formation's Risk Modifiers bar opens, with its own Enter on the round button.
+RISK_MODIFIERS = (
+    ("Risk Modifiers", 0.147, 0.044, 263, 52),
+    ("231/240+", 0.684, 0.044, 165, 53),
+    ("0/9+", 0.845, 0.045, 134, 64),
+    ("企」三", 0.922, 0.046, 202, 65),
+    ("Modifier List", 0.084, 0.114, 205, 40),
+    ("Time until list reset", 0.315, 0.114, 284, 40),
+    ("11d 19h", 0.517, 0.116, 117, 36),
+    ("Change Damage Amount taken by", 0.236, 0.209, 468, 40),
+    ("+3 Stages", 0.427, 0.225, 123, 46),
+    ("monsters to 1 (1 time per battle)", 0.225, 0.243, 432, 33),
+    ("O", 0.502, 0.338, 117, 239),
+    ("Risk Modifiers", 0.773, 0.270, 221, 53),
+    ("Stage 0/30", 0.759, 0.318, 271, 64),
+    ("Decrease Turn Draw by 1", 0.205, 0.377, 353, 40),
+    ("+3 Stages", 0.428, 0.376, 125, 42),
+    ("Extended Modifiers", 0.682, 0.429, 357, 45),
+    (":Additional penalties will be activated based on the", 0.771, 0.462, 682, 44),
+    ("risk modifier level.", 0.682, 0.493, 232, 33),
+    ("□", 0.983, 0.487, 36, 33),
+    ("When a monster's HP drops to 30% or", 0.249, 0.509, 526, 44),
+    ("+3 stages", 0.426, 0.525, 129, 46),
+    ("less, gain 2 Fortitude", 0.188, 0.543, 296, 42),
+    ("Gradually decrease Shield Gain and Heal", 0.797, 0.534, 505, 33),
+    ("Stage 0", 0.610, 0.554, 134, 50),
+    ("Amount of cards by 15% as turns pass.", 0.792, 0.562, 492, 37),
+    ("Unable to recover Stress through Heals +4 stages", 0.285, 0.673, 668, 45),
+    ("Increase monsters' Damage Amount by 10%", 0.808, 0.687, 553, 40),
+    ("and Health by 25%", 0.727, 0.714, 246, 33),
+    ("+ Stage 4", 0.601, 0.737, 165, 46),
+    ("Increase Black Mass and Tactical Data gain", 0.805, 0.743, 549, 40),
+    ("O", 0.505, 0.808, 119, 153),
+    ("amounts by 2%", 0.717, 0.769, 204, 33),
+    ("On Ravage, unable to gain AP", 0.219, 0.826, 415, 48),
+    ("+3 Stages", 0.427, 0.825, 125, 44),
+    ("Enter", 0.931, 0.913, 111, 50),
+    ("Increase all nrices in the Safe Zones and", 0.250, 0.943, 524, 40),
+)
+# The filled formation under the title every other formation carries, which the catalog already knew.
+TEAM_FORMATION = (("Team Formation", *FILLED[0][1:]),) + FILLED[1:]
+
+
+def replaced(readings, old, new):
+    """Give a screen with one reading's text swapped, or dropped when `new` is None."""
+    return tuple((new, *place) if text == old else (text, *place) for text, *place in readings if not (text == old and new is None))
+
+
+COUNTER, COST = "231/240十", "10"
+SCREENS = {"filled": FILLED, "empty": EMPTY, "risk modifiers": RISK_MODIFIERS, "team formation": TEAM_FORMATION,
+           "short": replaced(FILLED, COUNTER, "5/240+"), "just enough": replaced(FILLED, COUNTER, "10/240+"),
+           "no counter": replaced(FILLED, COUNTER, None), "no cost": replaced(FILLED, COST, None),
+           "empty and short": replaced(EMPTY, "49/240+", "5/240+")}
+# The screens titled "Combatant Formation".
+FORMATIONS = ("filled", "empty", "short", "just enough", "no counter", "no cost", "empty and short")
+# Recharge Aether as OCR read it over a formation with Crystals picked; `RECHARGE_AETHER` is the same with Aether Cells.
+RECHARGE_CRYSTALS = [
+    ("5,259", 0.826, 0.048), ("6/240+", 0.954, 0.046), ("Recharge Aether", 0.502, 0.138), ("Select recharging method", 0.501, 0.220),
+    ("In Possession", 0.255, 0.450), ("99", 0.359, 0.451), ("0", 0.454, 0.452), ("7", 0.549, 0.450), ("5259", 0.644, 0.449),
+    ("The required Crystals consumed for recharging increases at set intervals.", 0.503, 0.561),
+    ("Consume50 Crystals to recharge 60 Aether", 0.501, 0.529), ("Remaining", 0.407, 0.625), ("8/8", 0.615, 0.624),
+    ("8", 0.711, 0.693), ("+", 0.752, 0.694), ("取消", 0.352, 0.804), ("确认", 0.666, 0.804), ("Until fullrecharge", 0.263, 0.905),
+    ("23:23:59", 0.445, 0.903), ("I Until next recharge", 0.580, 0.905), ("00:05:59", 0.768, 0.903),
+]
+# Each with lines lost as a pass can lose them, and once over the formation it opened from.
+RECHARGES = {
+    "cells": RECHARGE_AETHER,
+    "crystals": RECHARGE_CRYSTALS,
+    "cells, no method line": without(RECHARGE_AETHER, RECHARGE_METHOD),
+    "cells, no sentence": without(RECHARGE_AETHER, RECHARGE_SENTENCE),
+    "cells, neither line": without(RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE),
+    "crystals, neither line": without(RECHARGE_CRYSTALS, RECHARGE_METHOD, "Consume50 Crystals to recharge 60 Aether",
+                                      "The required Crystals consumed for recharging increases at set intervals."),
+    "cells, no cancel": without(RECHARGE_AETHER, "取消"),
+    "cells, neither button": without(RECHARGE_AETHER, "取消", "确认"),
+    "cells over the formation": [*RECHARGE_AETHER, (TITLE, 0.180, 0.048), ("Core", 0.183, 0.799)],
+}
+RECHARGE_CONFIRM = (0.666, 0.804)
+MODES = ("SortieMode", "ChaosMode", "StoryMode")
+# `handle_battle_member_config`'s two taps: Enter on the bar, and the empty slot.
+FORMATION_ENTER = [0.719, 0.914, "tap"]
+EMPTY_SLOT = [0.315, 0.475, "tap"]
+# What `handle_enter` presses on the Risk Modifiers page, as it did before the line.
+RISK_ENTER = [0.931, 0.913, "进入"]
+
+
+def catalog(language="en_US", without=()):
+    """Load an OCR catalog as the app does.
+
+    Args:
+        language: The catalog's folder under `i18n`.
+        without: Msgids to leave out, to read a screen as the catalog did before they were added.
+
+    Returns:
+        The gettext translation.
+    """
+    translation = gettext.translation("ocr", str(I18N), languages=[language])
+    if without:
+        # gettext hands out shallow copies of one cached translation, so the catalog is replaced rather than edited.
+        translation._catalog = {key: value for key, value in translation._catalog.items() if key not in without}
+        vars(translation).pop("_en_normalised_lookup", None)
+    return translation
+
+
+def read(readings, translation):
+    """Rewrite a screen's readings the way the app's OCR pass does, through `fix_texts` and its normalising retry.
+
+    Args:
+        readings: The `(text, x, y, width, height)` boxes as OCR read them.
+        translation: The catalog to read them through.
+
+    Returns:
+        The boxes as lists, each text as the handlers see it.
+    """
+    ocr_text.apply()
+    boxes = [SimpleNamespace(name=text) for text, *_ in readings]
+    OCR.fix_texts(SimpleNamespace(executor=SimpleNamespace(config={}, ocr_po_translation=translation, text_fix={})), boxes)
+    return [[box.name, *place] for box, (_, *place) in zip(boxes, readings)]
+
+
+def readings_now_and_before():
+    """Read every screen with the catalog as it is and without the new title.
+
+    Returns:
+        `{(screen, "now" or "before"): boxes}`.
+    """
+    now, before = catalog(), catalog(without=(NEW_TITLE,))
+    return {(screen, side): read(readings, translation) for screen, readings in SCREENS.items()
+            for side, translation in (("now", now), ("before", before))}
+
+
+def whole_lists(readings):
+    """Run every screen, read both ways, through Sortie's, Chaos's and Story's whole lists in a fresh interpreter.
+
+    Args:
+        readings: What `readings_now_and_before` returns.
+
+    Returns:
+        What `replay` returns, its cases keyed `mode|screen|side`.
+    """
+    cases = {f"{mode}|{screen}|{side}": {"kind": "list", "mode": mode, "texts": texts}
+             for (screen, side), texts in readings.items() for mode in MODES}
+    cases.update({f"{mode}|recharge {name}|now": {"kind": "list", "mode": mode, "texts": [list(text) for text in texts]}
+                  for name, texts in RECHARGES.items() for mode in MODES})
+    code = f"import json, sys\n{inspect.getsource(replay)}\nprint('REPLAY ' + json.dumps(replay(json.load(sys.stdin))))\n"
+    done = subprocess.run([sys.executable, "-I", "-B", "-c", code], input=json.dumps({"root": str(REPO_ROOT), "cases": cases}),
+                          capture_output=True, text=True, encoding="utf-8", timeout=600, cwd=str(REPO_ROOT),
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"})
+    lines = [line for line in done.stdout.splitlines() if line.startswith("REPLAY ")]
+    if done.returncode != 0 or not lines:
+        raise AssertionError(f"replay failed ({done.returncode}): {done.stderr[-2000:]}")
+    return json.loads(lines[-1][len("REPLAY "):])
+
+
+class TestCatalog(unittest.TestCase):
+
+    def test_both_catalogs_read_the_title_both_ways_ocr_spells_it(self):
+        for language in ("en_US", "zh_CN"):
+            for title in FILLED[0], EMPTY[0]:
+                with self.subTest(language=language, title=title[0]):
+                    self.assertEqual(TITLE, read([title], catalog(language))[0][0])
+
+    def test_the_team_formation_title_still_reads_as_before(self):
+        for language in ("en_US", "zh_CN"):
+            with self.subTest(language=language):
+                self.assertEqual(TITLE, read([TEAM_FORMATION[0]], catalog(language))[0][0])
+
+    def test_without_the_line_the_title_stayed_english(self):
+        self.assertEqual(NEW_TITLE, read([FILLED[0]], catalog(without=(NEW_TITLE,)))[0][0])
+
+    def test_only_the_title_reads_differently(self):
+        readings = readings_now_and_before()
+        for screen in SCREENS:
+            with self.subTest(screen=screen):
+                now, before = readings[screen, "now"], readings[screen, "before"]
+                changed = [box[0] for box, old in zip(now, before) if box != old]
+                self.assertEqual([TITLE] if screen in FORMATIONS else [], changed)
+
+
+class TestWholeLists(unittest.TestCase):
+    """Each screen through Sortie's, Chaos's and Story's lists, shaped by every patch in the app's order."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.shown = whole_lists(readings_now_and_before())
+
+    def result(self, mode, screen, side="now"):
+        return self.shown["results"][f"{mode}|{screen}|{side}"]
+
+    def test_every_patch_installed_and_no_handler_failed(self):
+        self.assertEqual([], self.shown["failed"])
+        self.assertEqual([], self.shown["errors"])
+
+    def test_sortie_presses_enter_once_on_a_filled_formation(self):
+        shown = self.result("SortieMode", "filled")
+        self.assertEqual([FORMATION_ENTER], shown["inputs"])
+        self.assertEqual(["handle_battle_member_config"], shown["claims"])
+        self.assertFalse(shown["disabled"])
+
+    def test_sortie_taps_the_slot_once_on_an_empty_formation(self):
+        shown = self.result("SortieMode", "empty")
+        self.assertEqual([EMPTY_SLOT], shown["inputs"])
+        self.assertEqual(["handle_battle_member_config"], shown["claims"])
+
+    def test_sortie_presses_enter_with_just_enough_aether(self):
+        self.assertEqual([FORMATION_ENTER], self.result("SortieMode", "just enough")["inputs"])
+
+    def test_sortie_stops_with_nothing_pressed_when_aether_is_short(self):
+        shown = self.result("SortieMode", "short")
+        self.assertEqual([], shown["inputs"])
+        self.assertEqual(["handle_sortie_cost"], shown["claims"])
+        self.assertTrue(shown["disabled"])
+        self.assertEqual(1, len(shown["notifications"]))
+        self.assertIn("costs 10 Aether and you have 5", shown["notifications"][0])
+
+    def test_sortie_stops_with_nothing_pressed_when_either_number_does_not_read(self):
+        for screen in ("no counter", "no cost"):
+            with self.subTest(screen=screen):
+                shown = self.result("SortieMode", screen)
+                self.assertEqual([], shown["inputs"])
+                self.assertEqual(["handle_sortie_cost"], shown["claims"])
+                self.assertTrue(shown["disabled"])
+                self.assertEqual(1, len(shown["notifications"]))
+                self.assertIn("could not read", shown["notifications"][0])
+
+    def test_the_empty_slot_is_tapped_whatever_the_aether(self):
+        shown = self.result("SortieMode", "empty and short")
+        self.assertEqual([EMPTY_SLOT], shown["inputs"])
+        self.assertFalse(shown["disabled"])
+
+    def test_before_the_line_sortie_pressed_nothing_on_either_formation(self):
+        for screen in FORMATIONS:
+            with self.subTest(screen=screen):
+                shown = self.result("SortieMode", screen, "before")
+                self.assertEqual([], shown["inputs"])
+                self.assertEqual([None], shown["claims"])
+
+    def test_the_risk_modifiers_page_gets_only_the_enter_it_got_before_in_every_mode(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                now, before = self.result(mode, "risk modifiers"), self.result(mode, "risk modifiers", "before")
+                self.assertEqual([RISK_ENTER], before["inputs"])
+                self.assertEqual(["handle_enter"], before["claims"])
+                self.assertEqual((before["inputs"], before["claims"]), (now["inputs"], now["claims"]))
+
+    def test_chaos_presses_nothing_on_either_formation_as_before(self):
+        for screen in FORMATIONS:
+            with self.subTest(screen=screen):
+                now, before = self.result("ChaosMode", screen), self.result("ChaosMode", screen, "before")
+                self.assertEqual([], now["inputs"])
+                self.assertEqual((before["inputs"], before["claims"], before["disabled"]), (now["inputs"], now["claims"], now["disabled"]))
+
+    def test_story_stops_on_the_formation_where_it_pressed_enter_before(self):
+        # Story has one slot of three to fill here, so its short-team stop takes the page ahead of `handle_enter`.
+        for screen in FORMATIONS:
+            with self.subTest(screen=screen):
+                now, before = self.result("StoryMode", screen), self.result("StoryMode", screen, "before")
+                x = 0.724 if screen.startswith("empty") else 0.723
+                self.assertEqual([[x, 0.914, "进入"]], before["inputs"])
+                self.assertEqual([], now["inputs"])
+                self.assertEqual(["handle_team_formation"], now["claims"])
+                self.assertTrue(now["disabled"])
+
+    def test_the_team_formation_title_is_handled_as_before_in_every_mode(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                now, before = self.result(mode, "team formation"), self.result(mode, "team formation", "before")
+                self.assertEqual((before["inputs"], before["claims"], before["disabled"], before["notifications"]),
+                                 (now["inputs"], now["claims"], now["disabled"], now["notifications"]))
+        self.assertEqual([FORMATION_ENTER], self.result("SortieMode", "team formation")["inputs"])
+
+    def test_recharge_aethers_confirm_is_never_pressed_in_any_mode(self):
+        for name, texts in RECHARGES.items():
+            cancel = next(([x, y] for text, x, y in texts if text == "取消"), None)
+            confirm = any(text == "确认" for text, _, _ in texts)
+            for mode in MODES:
+                with self.subTest(recharge=name, mode=mode):
+                    shown = self.result(mode, f"recharge {name}")
+                    self.assertFalse(any(label == "确认" or (x is not None and abs(x - RECHARGE_CONFIRM[0]) < 0.02
+                                                             and abs(y - RECHARGE_CONFIRM[1]) < 0.02)
+                                         for x, y, label in shown["inputs"]), shown["inputs"])
+                    # Cancelled once and stopped where both buttons read, otherwise nothing pressed.
+                    if cancel is not None and confirm:
+                        self.assertEqual([[*cancel, "取消"]], shown["inputs"])
+                        self.assertTrue(shown["disabled"])
+                    else:
+                        self.assertEqual([], shown["inputs"])
+
+
+class TestDaily(Daily):
+    """Daily's own list on the formation, which it does not know, for as long as it waits before stopping."""
+
+    def shown(self, readings):
+        """Show a screen until Daily stops, and return what it pressed and announced."""
+        texts = [(name, x, y) for name, x, y, *_ in readings]
+        for _ in range(daily.UNKNOWN_SECONDS + 2):
+            if self.task.disabled:
+                break
+            run_pass(self.task.show(texts))
+            self.tick()
+        return list(self.task.clicks), list(self.task.keys), list(self.task.notifications), self.task.disabled
+
+    def test_daily_does_the_same_on_either_formation_with_or_without_the_line(self):
+        readings = readings_now_and_before()
+        for screen in FORMATIONS:
+            with self.subTest(screen=screen):
+                self.task = type(self.task)()
+                before = self.shown(readings[screen, "before"])
+                self.task = type(self.task)()
+                now = self.shown(readings[screen, "now"])
+                self.assertEqual(before, now)
+                self.assertEqual(([], []), now[:2])
+                self.assertEqual([UNKNOWN_STOP], now[2])
+
+    def test_daily_never_presses_recharge_aethers_confirm(self):
+        for name, texts in RECHARGES.items():
+            with self.subTest(recharge=name):
+                self.task = type(self.task)()
+                clicks = self.shown(texts)[0]
+                self.assertFalse(any(abs(x - RECHARGE_CONFIRM[0]) < 0.02 and abs(y - RECHARGE_CONFIRM[1]) < 0.02 for x, y in clicks), clicks)
+
+    def test_the_formation_is_not_a_daily_formation(self):
+        readings = readings_now_and_before()["filled", "now"]
+        self.assertFalse(daily.formation_header(self.task.show([(name, x, y) for name, x, y, *_ in readings])))
+
+
+if __name__ == "__main__":
+    unittest.main()

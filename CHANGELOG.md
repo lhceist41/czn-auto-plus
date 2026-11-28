@@ -32,7 +32,12 @@ CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok
 
 ## 2026-11-27
 
-From steve's version, Sortie gets a **Draft Least Played** switch, off by default, that drafts the combatant who has played the fewest cards so far instead of the role the team lacks.
+Sortie recognises its Combatant Formation page and presses Enter there while your Aether covers the run's cost, and a Recharge Aether dialog is also recognised by its title, so the bot cancels it instead of confirming. From steve's version, Sortie gets a **Draft Least Played** switch, off by default, that drafts the combatant who has played the fewest cards so far instead of the role the team lacks.
+
+### Fixed
+
+- **Sortie:** the formation page, titled `Combatant Formation`, is now recognised. With a combatant set, Sortie presses Enter, which starts the run and spends the Aether cost shown beside it, but only while your Aether covers that cost. So Sortie keeps starting runs until **Stop After This Many Runs** is reached or your Aether runs short. Then it stops with nothing pressed and says why, as it also does when it cannot read the cost or your Aether. With the slot empty, it taps the slot to choose a combatant. Before, Sortie did not recognise the page. Story, if started on this page, now stops there with nothing pressed instead of pressing its Enter.
+- **Chaos Manifestation**, **Sortie** and **Story:** a Recharge Aether dialog is now also recognised by its title, so the bot presses Cancel and stops even on a screen where the dialog's other lines do not read. Its Confirm spends Aether Cells or Crystals.
 
 ### From steve's version
 

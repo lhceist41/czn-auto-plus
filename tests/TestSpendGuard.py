@@ -871,6 +871,7 @@ RECHARGE_AETHER = [
 ]
 RECHARGE_METHOD = "Select recharging method"
 RECHARGE_SENTENCE = "Use 99 unit(s) to recharge 99 Aether."
+RECHARGE_TITLE = "Recharge Aether"
 # Card names and text holding the same stem, from `game_text.py` and `game_data.py`.
 RECHARGE_CARD_LINES = ("Recharging", "2 Charging to Beam Shooter", "Recharge Tenacity", "If the target is in a Ravage state, recharge Tenacity")
 
@@ -889,7 +890,7 @@ def without(frame, *names):
 
 
 class TestRechargeAether(unittest.TestCase):
-    """The Recharge Aether dialog spends 99 Cells on its Confirm, so it is cancelled on either of its two text lines in the band."""
+    """The Recharge Aether dialog spends 99 Cells on its Confirm, so it is cancelled on its title or either of its two text lines in the band."""
 
     def assertCancelled(self, texts):
         task = FakeTask(texts, node_status={})
@@ -906,12 +907,30 @@ class TestRechargeAether(unittest.TestCase):
         self.assertCancelled(without(RECHARGE_AETHER, RECHARGE_SENTENCE))
 
     def test_each_line_alone_cancels(self):
-        bare = without(RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE)
+        bare = without(RECHARGE_AETHER, RECHARGE_TITLE, RECHARGE_METHOD, RECHARGE_SENTENCE)
         self.assertIsNone(spend_guard.risky_confirm(FakeTask(bare, node_status={})), "the rest of the frame holds no marker")
         # The sentence with its Aether misread, so only the new words can carry it.
         for line, y in ((RECHARGE_METHOD, 0.220), ("Use 99 unit(s) to recharge 99 Acther.", 0.579)):
             with self.subTest(line=line):
                 self.assertCancelled([*bare, (line, 0.501, y)])
+
+    def test_the_title_alone_cancels(self):
+        """A pass that reads Confirm and neither line in the band, as a dialog fading in can."""
+        self.assertCancelled(without(RECHARGE_AETHER, RECHARGE_METHOD, RECHARGE_SENTENCE))
+
+    def test_the_title_is_read_where_daily_reads_it(self):
+        from src.en import daily
+        self.assertEqual(daily.RECHARGE_TITLE_REGION, spend_guard.RECHARGE_TITLE_REGION)
+        self.assertIn(spend_guard.RECHARGE_TITLE, daily.RECHARGE_PHRASES)
+
+    def test_the_title_counts_only_whole_and_in_its_band(self):
+        """A card holding the stem, read where the title sits or in the hand, leaves a Confirm to be pressed."""
+        bare = without(RECHARGE_AETHER, RECHARGE_TITLE, RECHARGE_METHOD, RECHARGE_SENTENCE)
+        for line in RECHARGE_CARD_LINES:
+            for x, y in ((0.502, 0.138), (0.5, 0.95)):
+                with self.subTest(line=line, y=y):
+                    self.assertIsNone(spend_guard.risky_confirm(FakeTask([*bare, (line, x, y)], node_status={})))
+        self.assertIsNone(spend_guard.risky_confirm(FakeTask([*bare, (RECHARGE_TITLE, 0.502, 0.95)], node_status={})))
 
     def test_recharge_card_text_is_no_spend(self):
         """A shop or reward dialog over one of these cards is confirmed as before."""

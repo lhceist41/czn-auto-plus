@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from ok.task.exceptions import TaskDisabledException  # noqa: E402
 
-from src.en import claims, equipment, farm_restart, guard_health, handlers, heal, reason, shell, spend_guard  # noqa: E402
+from src.en import claims, equipment, farm_restart, guard_health, handlers, heal, reason, shell, sortie_cost, spend_guard  # noqa: E402
 from src.en.handlers import WRAPS  # noqa: E402
 
 CHAOS, SORTIE, STORY, DAILY = guard_health.CHAOS, guard_health.SORTIE, guard_health.STORY, guard_health.DAILY
@@ -91,6 +91,8 @@ PINS = {
         (f"Reason only (handle_charge_reason ahead of {CONFIRM})", ("before", "handle_charge_reason", CONFIRM)),
         carrying("handle_sortie_reward_settlement", reason.SETTLEMENT_TAG),
         carrying("handle_sortie_reward_claim", reason.CLAIM_TAG),
+        ("Sortie Aether check (handle_sortie_cost ahead of handle_battle_member_config)",
+         ("before", "handle_sortie_cost", "handle_battle_member_config")),
         *FAINT_MEMORY, *EQUIPMENT, STUCK_STOP, LANGUAGE_CHECK])),
     "StoryMode": ("utils_story", dict([
         *spend_pins(("handle_next_step", "handle_close_page"), taps_and_escape=False), STUCK_STOP, LANGUAGE_CHECK])),
@@ -104,6 +106,7 @@ STATIC = {"DailyMode": ("Rescue stop (handle_rescue_screen)", "Recharge Aether s
 RAISED = {
     "src.en.spend_guard": (("spend guard", ("ChaosMode", "SortieMode", "StoryMode")),),
     "src.en.reason": (("Reason only", ("SortieMode",)),),
+    "src.en.sortie_cost": (("Sortie Aether check", ("SortieMode",)),),
     "src.en.heal": (("Credits-only healing", ("ChaosMode", "SortieMode")), ("Delete Memories stop", ("ChaosMode",))),
     "src.en.memory_limit": (("Faint Memory limit", ("ChaosMode", "SortieMode")),),
     "src.en.equipment": (("equipment rules", ("ChaosMode", "SortieMode")),),
@@ -482,6 +485,13 @@ class TestGuardHealth(unittest.TestCase):
         self.assert_refused(SORTIE, f"Reason only ({name}")
         self.assert_started(CHAOS)
 
+    def test_a_missing_sortie_aether_check_refuses_sortie_only(self):
+        name = sortie_cost.cost_handler(None).__name__
+        entries = self.modules[SORTIE].PAGE_HANDLERS
+        entries[:] = [entry for entry in entries if entry.__name__ != name]
+        self.assert_refused(SORTIE, f"Sortie Aether check ({name}")
+        self.assert_started(CHAOS)
+
     def test_a_quality_install_raising_starts_with_one_warning(self):
         def install():
             raise RuntimeError("dice broke")
@@ -511,6 +521,7 @@ class TestGuardHealth(unittest.TestCase):
         expected = {
             "src.en.spend_guard": ("ChaosMode", "SortieMode", "StoryMode"),
             "src.en.reason": ("SortieMode",),
+            "src.en.sortie_cost": ("SortieMode",),
             "src.en.heal": ("ChaosMode",),
             "src.en.memory_limit": ("ChaosMode", "SortieMode"),
             "src.en.equipment": ("ChaosMode", "SortieMode"),
@@ -527,7 +538,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 34, "SortieMode": 27, "StoryMode": 8, "DailyMode": 3},
+        self.assertEqual({"ChaosMode": 34, "SortieMode": 28, "StoryMode": 8, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):

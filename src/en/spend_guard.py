@@ -44,6 +44,11 @@ DELETION = "delete something nobody asked to delete"
 RETREAT = "retreat from a run nobody asked to leave"
 IN_RUN = "spend or discard within the run"
 
+# Recharge Aether's title, folded, and where it sits above the band: (0.502, 0.138), as Daily reads it. Its Confirm spends
+# Aether Cells or Crystals, so the title alone makes it risky. Matched whole, since the card Recharging shares its stem.
+RECHARGE_TITLE = "rechargeaether"
+RECHARGE_TITLE_REGION = (0.42, 0.11, 0.58, 0.17)
+
 # Words `ocr.po` maps, in both forms, and upstream's own literals. "Escape" stays English: the Global client's button
 # that abandons a run, on the resume prompt and both battle menus. Card text reading Escape counts too, as the card
 # named Retreat does.
@@ -388,6 +393,10 @@ def risky_confirm(task):
     """
     if centred_confirm(task) is None:
         return None
+    title = next((box for box in task.all_texts
+                  if folded(box.name) == RECHARGE_TITLE and in_region(box, RECHARGE_TITLE_REGION, task.width, task.height)), None)
+    if title is not None:
+        return ACCOUNT, title.name
     boxes = [box for box in task.all_texts if in_region(box, CONFIRM_REGION, task.width, task.height)]
     # The synopsis retells the scene, so a story in which the group retreats or buys something would stop Story at its skip.
     if shown(task, SKIP_DIALOG):

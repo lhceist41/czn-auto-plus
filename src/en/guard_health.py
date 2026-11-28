@@ -12,7 +12,7 @@ from typing import Callable, NamedTuple
 from ok import Logger
 from ok.task.exceptions import TaskDisabledException
 
-from src.en import equipment, farm_restart, heal, language_check, memory_limit, reason, spend_guard, stuck_stop, zero_system
+from src.en import equipment, farm_restart, heal, language_check, memory_limit, reason, sortie_cost, spend_guard, stuck_stop, zero_system
 from src.en import handlers
 from src.en.handlers import HANDLER_LIST, WRAPS, loaded
 from src.en.notify import announce
@@ -156,6 +156,10 @@ GUARDS = (
              reason.charge_reason_handler(None).__name__, before=CONFIRM),
         tagged("handle_sortie_reward_settlement", reason.SETTLEMENT_TAG),
         tagged("handle_sortie_reward_claim", reason.CLAIM_TAG),
+    )}),
+    Guard("Sortie Aether check", sortie_cost.__name__, (SORTIE,), {SORTIE: (
+        Need(f"Sortie Aether check ({sortie_cost.cost_handler(None).__name__} ahead of {sortie_cost.ANCHOR})",
+             sortie_cost.cost_handler(None).__name__, before=sortie_cost.ANCHOR),
     )}),
     # Sortie's list holds no Trauma Center, so there only a raise counts.
     Guard("Credits-only healing", heal.__name__, (CHAOS, SORTIE), {CHAOS: (tagged("handle_trauma_center", heal.TAG),)}),
