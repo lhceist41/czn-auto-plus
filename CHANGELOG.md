@@ -30,6 +30,16 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 
 CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes), and runs on [ok-script](https://github.com/ok-oldking/ok-script) with the [pyappify](https://github.com/ok-oldking/pyappify) installer. Thanks to all of them.
 
+## 2026-11-29
+
+Daily's Simulation step no longer stops on its own fight once the game has taken the Aether, the policy approvals now stamp Special Grade documents, and when a run reaches **Stop After This Many Runs**, Chaos waits for the screen the game settles on, so the stop line names it.
+
+### Fixed
+
+- **Daily:** in Simulation, the formation stays on screen for a moment while the fight loads, with your Aether already down by the cost. Daily now takes that as the fight starting: it presses nothing, waits for the fight and never presses Enter again for that entry. A point of Aether that refilled in those seconds is allowed for. Any other change on the formation still stops Daily with nothing pressed, and so does a formation still showing 30 seconds after the cost was taken. Before, Daily stopped there while the fight was starting, and that fight's win or loss was not recorded.
+- **Daily:** the policy approvals now recognise Special Grade documents and handle them like the other grades: Daily stamps the option the rule picks, and leaves the document pending when the rule picks the left option or a price or any other Crystal text shows. Before, Daily waited 30 seconds on a Special Grade document and skipped the rest of the policy approvals.
+- **Chaos Manifestation:** when a run reaches **Stop After This Many Runs**, Chaos now stops on the screen the game settles on. The Chaos Manifestation map and The Blue Pot's detail turn into the Team Formation by themselves, so Chaos waits past them with nothing pressed and stops once the Team Formation, the Chaos hub or the Lobby has shown for 3 seconds. The 45 second limit on the closing screens still applies, and if it runs out on the map or the detail, the stop names that screen. Before, Chaos could stop on The Blue Pot's detail while the game was still moving on to the Team Formation, so the stop line named a screen the game then left.
+
 ## 2026-11-28
 
 Sortie starts its next run by itself until your Aether cannot pay for one, stops with nothing pressed once your Reason runs out while **Claim Chaos Loot** is on, and a run shop's purchase pages press Buy only once the price has read. From steve's version, Sortie gets settings for its tier, the Drafted Combatant, Hardcore Mode and the Lv.80 Risk Modifiers, and card play waits for each play to resolve.

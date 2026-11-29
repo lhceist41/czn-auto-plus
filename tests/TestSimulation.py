@@ -69,6 +69,8 @@ FORM_D4 = edited(without(FORM, "5"), ("LV.20", "LV.30"))
 FORM_D1 = without(edited(FORM, ("LV.20", "LV.1"), ("3", "2")), "日", "5")
 FORM_D2 = without(edited(FORM, ("LV.20", "LV.10")), "日") + (("日", 0.946, 0.266),)
 FORM_OTHER = edited(FORM, (STRIKER, "Combatant Promotion Materials - Hunter"))
+# The formation as it still shows while the fight loads, the cost already taken off the Aether.
+TAKEN = edited(FORM, ("145/240+", "125/240+"))
 LOCKED = (("日", 0.5, 0.33), ("Content locked", 0.502, 0.446), ("Clear the promotion mission [Veteran Captain]", 0.391, 0.558),
           ("点击屏幕关闭窗口", 0.501, 0.935))
 # As its saved image reads (no OCR dump of it was kept): the Lobby's popup while a Chaos run is open.
@@ -604,6 +606,90 @@ class TestEnter(Sim):
         self.frames(FORM, LIT)
         self.assertPressed(daily.SIM_ENTER)
         self.assertEqual({"entered"}, set(farm_plan.load_record()["results"][f"{STRIKER}|3"]))
+
+
+class TestTakenEntry(Sim):
+    """The formation still showing while the fight loads, its Aether already down by the cost, is the entry taken."""
+
+    def entered(self):
+        """Press `Enter` and Battle Prep's `进入`, then show the formation as the live log read it right after: unchanged once."""
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(PREP_TICKED, count=1)
+        self.frames(FORM, LIT, count=1)
+        self.assertPressed(daily.SIM_ENTER, daily.PREP_ENTER)
+        self.task.clicks.clear()
+
+    def test_the_formation_with_the_cost_taken_waits_for_the_fight_and_the_record_gets_its_win(self):
+        self.entered()
+        self.frames(TAKEN, LIT, count=3)
+        self.assertEqual(0, self.task.disabled)
+        self.assertEqual([], self.task.clicks)
+        self.frames(FIGHT, AUTO_ON, count=3)
+        self.frames(RESULT, count=2)
+        self.assertPressed(daily.RESULT_CONFIRM)
+        self.assertEqual(0, self.task.disabled)
+        result = farm_plan.load_record()["results"][f"{STRIKER}|3"]
+        self.assertGreaterEqual(result["won"], result["entered"])
+        self.assertIs(True, self.sim()["today"]["entries"][-1]["won"])
+        self.assertNever()
+
+    def test_a_point_regenerated_during_the_load_still_reads_as_taken(self):
+        """The cost less one: a regeneration tick between the read at `Enter` and the load."""
+        self.entered()
+        self.frames(edited(FORM, ("145/240+", "126/240+")), LIT, count=3)
+        self.assertEqual(0, self.task.disabled)
+        self.assertEqual([], self.task.clicks)
+        self.assertIsNotNone(self.sim()["entry"]["taken"])
+        self.frames(TAKEN, LIT, count=daily.ENTER_RETRY + 2)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_negative_control_any_other_change_still_stops_with_nothing_pressed(self):
+        cases = {
+            "Aether down by one more than the cost": edited(FORM, ("145/240+", "124/240+")),
+            "Aether down by the cost less two": edited(FORM, ("145/240+", "127/240+")),
+            "Aether down by twice the cost": edited(FORM, ("145/240+", "105/240+")),
+            "Aether up": edited(FORM, ("145/240+", "146/240+")),
+            "Cells changed with the cost taken": edited(FORM, ("145/240+", "125/240+"), ("99", "98")),
+            "another Efficiency with the cost taken": edited(FORM, ("145/240+", "125/240+"), ("Combat Efficiency: 1", "Combat Efficiency: 2")),
+            "another stage with the cost taken": edited(FORM, ("145/240+", "125/240+"), (STRIKER, "Combatant Promotion Materials - Hunter")),
+            "another Difficulty with the cost taken": edited(TAKEN, ("LV.20", "LV.10")),
+            "another cost with the cost taken": edited(TAKEN, ("20", "40")),
+        }
+        for name, texts in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.entered()
+                self.frames(texts, LIT, count=3)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("the formation changed after Enter was pressed")
+
+    def test_after_the_cost_was_taken_enter_is_never_pressed_again(self):
+        """The formation reading as at `Enter` again, for longer than the retry wait, stops instead of retrying."""
+        self.entered()
+        self.frames(TAKEN, LIT, count=1)
+        self.frames(FORM, LIT, count=daily.ENTER_RETRY + 5)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("the formation changed after Enter was pressed. The game is on a Simulation formation. Finish or leave the fight")
+
+    def test_battle_prep_or_the_higher_difficulty_dialog_after_the_cost_was_taken_gets_no_press(self):
+        for name, texts in (("Battle Prep", PREP_TICKED), ("higher Difficulty", HIGHER)):
+            with self.subTest(name):
+                self.setUp()
+                self.entered()
+                self.frames(TAKEN, LIT, count=1)
+                self.frames(texts, count=3)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("after the entry's Aether was taken")
+
+    def test_a_formation_with_the_cost_taken_that_never_turns_into_the_fight_stops_after_30_seconds(self):
+        self.entered()
+        self.frames(TAKEN, LIT, count=daily.SIM_IDLE_SECONDS)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(TAKEN, LIT, count=2)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("the Simulation took its Aether but the formation still showed 30s later")
 
 
 class TestConfirm(Sim):

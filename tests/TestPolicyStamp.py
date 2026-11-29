@@ -144,6 +144,18 @@ DOC_B_GRADE = (
     ("Economic Activity", 0.095, 0.814), ("27/100", 0.206, 0.816), ("Public Order Index", 0.096, 0.905), ("33/100", 0.206, 0.908),
     ("Drag the stamp onto the document to approve it", 0.734, 0.95),
 )
+# A Special Grade document: 1 day, Public Order +6, Economic Activity -1 and 10 Policy Points, or 2 days, Public Order +8,
+# Administrative +1 and 20 Policy Points.
+DOC_SPECIAL_GRADE = (
+    ("Policy Office", 0.14, 0.047), ("Special Grade", 0.344, 0.056), ("Bio-Quarantine System", 0.583, 0.055), ("N", 0.973, 0.031), ("D-16", 0.076, 0.15),
+    ("Vaccine Development", 0.606, 0.256), ("Initiating Adaptive", 0.608, 0.219), ("Diagnostic Algorithm", 0.86, 0.223), ("Advanced Bio-", 0.86, 0.187),
+    ("1 Day(s) Reduced", 0.585, 0.312), ("①2 Day(s) Reduced", 0.839, 0.278), ("Increase Public Order", 0.588, 0.366), ("Index by 8", 0.803, 0.362),
+    ("Increase Public Order", 0.84, 0.332), ("Index by 6", 0.551, 0.399), ("Reduce Economic Activity", 0.604, 0.452), ("by1", 0.532, 0.486),
+    ("Index by 1", 0.801, 0.448), ("Increase Administrative", 0.847, 0.418), ("Obtain Policy Point", 0.623, 0.535), ("Obtain Policy Point", 0.871, 0.503),
+    ("Current Grade", 0.117, 0.563), ("x20", 0.82, 0.531), ("×10", 0.572, 0.567), ("Happiness", 0.081, 0.633), ("32/100", 0.208, 0.632),
+    ("Administrative Index28/100", 0.131, 0.722), ("= Economic Activity", 0.095, 0.814), ("29/100", 0.206, 0.816), ("Public Order Index", 0.095, 0.906),
+    ("39/100", 0.206, 0.908), ("Drag the stamp onto the document to approve it", 0.735, 0.95),
+)
 CRYSTAL_REWARD = ("Obtain Crystals x10", 0.623, 0.38)
 # Nono's greeting on the day's first Ark City visit: her first line while it types, whole, with her name misread and a
 # stray digit, then her second line.
@@ -688,11 +700,12 @@ class TestAnyGrade(Policies):
         self.assertPressed(daily.DOCUMENT_BACK)
         self.assertIn("which Daily never approves", daily.policies_summary(self.state()))
 
-    def test_a_b_and_c_grade_documents_are_each_known(self):
-        for label, texts in (("A", DOC_A_GRADE), ("B", DOC_B_GRADE), ("C", DOC_TODAY)):
+    def test_a_b_c_and_special_grade_documents_are_each_known(self):
+        for label, texts in (("A", DOC_A_GRADE), ("B", DOC_B_GRADE), ("C", DOC_TODAY), ("Special", DOC_SPECIAL_GRADE)):
             with self.subTest(label):
                 self.assertTrue(daily.on_document(self.task.show(texts)))
-        for grade in ("Grade", "-Grade", "pgrade", "Upgrade", "Current Grade", "AB-Grade"):
+        for grade in ("Grade", "-Grade", "pgrade", "Upgrade", "Current Grade", "AB-Grade", "Special", "Special Grades", "Special Upgrade",
+                      "Very Special Grade"):
             with self.subTest(grade):
                 texts = tuple((grade, x, y) if name == "A-Grade" else (name, x, y) for name, x, y in DOC_A_GRADE)
                 self.assertFalse(daily.on_document(self.task.show(texts)))
@@ -719,6 +732,26 @@ class TestAnyGrade(Policies):
     def test_a_b_grade_document_is_stamped_as_the_rule_picks(self):
         self.passes(DOC_B_GRADE, count=daily.DOCUMENT_SETTLE + 1)
         self.assertEqual([STAMP], self.task.swipes)
+
+    def test_a_special_grade_document_reads_whole_and_is_stamped_as_the_rule_picks(self):
+        self.assertEqual({"left": daily.Option(10, 0, 1, 6), "right": daily.Option(20, 0, 0, 9)}, self.options(DOC_SPECIAL_GRADE))
+        self.passes(DOC_SPECIAL_GRADE, count=daily.DOCUMENT_SETTLE + 1)
+        self.assertEqual([STAMP], self.task.swipes)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
+
+    def test_a_special_grade_document_with_a_crystal_cost_is_left_pending(self):
+        self.passes(DOC_SPECIAL_GRADE + (("Consume Crystals x5", 0.86, 0.60),), count=daily.DOCUMENT_SETTLE + 1)
+        self.assertLeftPending()
+
+    def test_negative_control_the_special_grade_header_without_the_stamp_caption_is_an_unknown_screen_that_ends_the_chore(self):
+        no_caption = tuple(box for box in DOC_SPECIAL_GRADE if not box[0].startswith("Drag the stamp"))
+        self.assertFalse(daily.on_document(self.task.show(no_caption)))
+        self.passes(no_caption, count=daily.UNKNOWN_SECONDS + 1)
+        self.assertEqual([], self.task.swipes)
+        self.assertEqual([], self.task.clicks)
+        self.assertIn(f"skipping the policy approvals: Daily has not known this screen for {daily.UNKNOWN_SECONDS}s", self.task.logged)
+        self.assertEqual(daily.SKIPPED, self.state()["steps"][daily.POLICIES])
 
     def test_any_other_crystal_line_on_a_document_still_leaves_it_pending(self):
         for line in ("10 Crystals", "Crystals x10", "Use Crystals", "Obtain Crystals", "Obtain Crystals x", "Obtain Crystal x10",

@@ -111,6 +111,9 @@ SHOP = [("Dellang Shop", 0.15, 0.05), ("Refresh", 0.30, 0.90), ("120", 0.50, 0.5
 BATTLE = [("406/406", 0.213, 0.037), ("118", 0.7641, 0.0505), ("END", 0.0318, 0.4741)]
 IN_RUN = {"card removal": CARD_REMOVAL, "shop": SHOP, "Chaos Info": CHAOS_INFO, "battle": BATTLE, "Settlement": SETTLEMENT}
 
+# The Team Formation for one pass more than the hold, which ends the closing on it.
+HELD_FORMATION = [FORMATION] * (run_end.LANDING_HOLD + 1)
+
 CLOSING_FRAMES = {"Exploration Results": RESULT_PAGE, "run result early": RUN_RESULT_EARLY, "run result": RUN_RESULT, "saving": SAVING,
                   "Save Data": SAVE_DATA, "Save complete": SAVE_COMPLETE, "blank": BLANK, "Save Data dialog": SAVE_DIALOG,
                   "Save Data details": SAVE_DETAILS, "detail": DETAIL, "formation": FORMATION, **IN_RUN}
@@ -342,14 +345,15 @@ class TestWonRun(RunEndCase):
         return auto_stopped
 
     def test_the_closing_screens_get_exactly_the_presses_every_run_gets_and_it_stops_on_the_landing(self):
-        for landing, place in ((FORMATION, "the Team Formation"), (DETAIL, "The Blue Pot's detail")):
-            with self.subTest(place):
+        """The second chain is the logged end of a won last run: the detail, then the Team Formation 14 s later with nothing pressed."""
+        for label, landing in (("formation", HELD_FORMATION), ("detail first", [DETAIL] * 14 + HELD_FORMATION)):
+            with self.subTest(label):
                 task = self.counted()
-                frames = [RUN_RESULT_EARLY, RUN_RESULT_EARLY, RUN_RESULT, SAVING, SAVING, SAVE_DATA, SAVE_COMPLETE, BLANK, landing]
+                frames = [RUN_RESULT_EARLY, RUN_RESULT_EARLY, RUN_RESULT, SAVING, SAVING, SAVE_DATA, SAVE_COMPLETE, BLANK, *landing]
                 self.assertEqual([], self.chain(task, frames))
                 self.assertEqual(["确认", "下一步"], task.pressed())
                 self.assertEqual(1, task.stops)
-                self.assertEqual([f"Stopped after {LIMIT} runs, on {place}."], task.notifications)
+                self.assertEqual([f"Stopped after {LIMIT} runs, on the Team Formation."], task.notifications)
 
     def test_exploration_results_still_up_gets_its_next_and_upstreams_result_handler_is_not_reached(self):
         task = self.counted()
@@ -359,7 +363,7 @@ class TestWonRun(RunEndCase):
         self.assertEqual("finish_last_run", next((handler.__name__ for handler in chain if handler(task.show(RESULT_PAGE))), None))
         self.assertEqual([], reached)
         self.assertEqual(LIMIT, task.node_status["total_rounds"])
-        self.assertEqual([], self.chain(task, [RUN_RESULT, SAVE_DATA, FORMATION]))
+        self.assertEqual([], self.chain(task, [RUN_RESULT, SAVE_DATA, *HELD_FORMATION]))
         self.assertEqual(["下一步", "确认", "下一步"], task.pressed())
         self.assertEqual(1, task.stops)
 
@@ -419,7 +423,7 @@ class TestLostRun(RunEndCase):
 
     def test_a_won_result_behaves_as_today(self):
         task = self.counted()
-        for texts in (WON_RESULT, SAVE_DATA, FORMATION):
+        for texts in (WON_RESULT, SAVE_DATA, *HELD_FORMATION):
             self.assertIs(True, self.run_on(task, texts))
         self.assertEqual(["确认", "下一步"], task.pressed())
         self.assertEqual([f"Stopped after {LIMIT} runs, on the Team Formation."], task.notifications)
@@ -513,34 +517,36 @@ class TestSaveData(RunEndCase):
 class TestStops(RunEndCase):
     """Anything else is held with nothing pressed until a stop."""
 
-    def test_a_lost_run_landing_straight_away_stops_there_with_nothing_pressed(self):
-        task = self.counted()
-        self.assertIs(True, self.run_on(task, DETAIL))
-        self.assertEqual([], task.clicks)
-        self.assertEqual([f"Stopped after {LIMIT} runs, on The Blue Pot's detail."], task.notifications)
-
-    def test_the_other_chaos_screens_also_end_the_closing(self):
-        for texts, place in ((HUB, "the Chaos hub"), (LOBBY, "the Lobby")):
+    def test_a_landing_the_game_rests_on_ends_the_closing_once_it_has_held(self):
+        for texts, place in ((FORMATION, "the Team Formation"), (HUB, "the Chaos hub"), (LOBBY, "the Lobby")):
             with self.subTest(place):
                 task = self.counted()
+                for _ in range(run_end.LANDING_HOLD):
+                    self.assertIs(True, self.run_on(task, texts))
+                self.assertEqual(0, task.stops)
                 self.assertIs(True, self.run_on(task, texts))
                 self.assertEqual([], task.clicks)
                 self.assertEqual([f"Stopped after {LIMIT} runs, on {place}."], task.notifications)
 
-    def test_the_map_ends_the_closing_once_it_has_held(self):
-        task = self.counted()
-        for _ in range(run_end.MAP_HOLD):
-            self.assertIs(True, self.run_on(task, MAP))
-        self.assertEqual(0, task.stops)
-        self.assertIs(True, self.run_on(task, MAP))
-        self.assertEqual([], task.clicks)
-        self.assertEqual([f"Stopped after {LIMIT} runs, on the Chaos Manifestation map."], task.notifications)
+    def test_the_map_and_the_detail_are_held_until_closing_time_runs_out_and_then_named(self):
+        for texts, place in ((MAP, "the Chaos Manifestation map"), (DETAIL, "The Blue Pot's detail")):
+            with self.subTest(place):
+                task = self.counted()
+                for _ in range(run_end.CLOSING_SECONDS):
+                    self.assertIs(True, self.run_on(task, texts))
+                self.assertEqual(0, task.stops)
+                self.assertIs(True, self.run_on(task, texts))
+                self.assertEqual([], task.clicks)
+                self.assertEqual([f"Stopped after {LIMIT} runs, on {place}."], task.notifications)
 
     def test_a_map_that_turns_into_the_team_formation_stops_on_the_team_formation(self):
-        """The logged end of a won last run. Negative control: with no hold, the half-drawn map names the stop."""
-        frames = [SAVE_COMPLETE, CHAOS_TITLE, MAP_DRAWING] + [BLANK] * 2 + [MAP_DRAWING] * 3 + [FORMATION]
-        for hold, place in ((run_end.MAP_HOLD, "the Team Formation"), (0, "the Chaos Manifestation map")):
-            with self.subTest(hold=hold), mock.patch.object(run_end, "MAP_HOLD", hold):
+        """The logged end of a won last run, the map shown 7 s. Negative control: the map taken as a landing the game rests
+        on, with a hold of 6 s or less, names the map."""
+        frames = [SAVE_COMPLETE, CHAOS_TITLE, MAP_DRAWING] + [BLANK] * 2 + [MAP_DRAWING] * 7 + HELD_FORMATION
+        for passing, hold, place in ((run_end.PASSING, run_end.LANDING_HOLD, "the Team Formation"), ((), 6, "the Chaos Manifestation map"),
+                                     ((), run_end.LANDING_HOLD, "the Chaos Manifestation map")):
+            with self.subTest(passing=passing, hold=hold), mock.patch.object(run_end, "PASSING", passing), \
+                    mock.patch.object(run_end, "LANDING_HOLD", hold):
                 task = self.counted()
                 for texts in frames:
                     self.run_on(task, texts)
@@ -548,6 +554,25 @@ class TestStops(RunEndCase):
                         break
                 self.assertEqual([], task.clicks)
                 self.assertEqual([f"Stopped after {LIMIT} runs, on {place}."], task.notifications)
+
+    def test_any_other_frame_restarts_the_hold(self):
+        for label, between in (("blank", BLANK), ("another landing", HUB)):
+            with self.subTest(label):
+                task = self.counted()
+                for texts in [FORMATION] * run_end.LANDING_HOLD + [between] + [FORMATION] * run_end.LANDING_HOLD:
+                    self.assertIs(True, self.run_on(task, texts))
+                self.assertEqual(0, task.stops)
+                self.assertIs(True, self.run_on(task, FORMATION))
+                self.assertEqual([f"Stopped after {LIMIT} runs, on the Team Formation."], task.notifications)
+
+    def test_landings_that_keep_changing_end_at_the_closing_time(self):
+        task = self.counted()
+        for index in range(run_end.CLOSING_SECONDS):
+            self.assertIs(True, self.run_on(task, (FORMATION, HUB)[index % 2]))
+        self.assertEqual(0, task.stops)
+        self.assertIs(True, self.run_on(task, FORMATION))
+        self.assertEqual([], task.clicks)
+        self.assertEqual([f"Stopped after {LIMIT} runs, on the Team Formation."], task.notifications)
 
     def test_closing_time_running_out_on_the_map_stops_on_the_map(self):
         task = self.counted()
@@ -560,9 +585,10 @@ class TestStops(RunEndCase):
     def test_the_detail_still_drawing_in_is_held_until_it_names_the_planet(self):
         task = self.counted()
         self.assertIs(True, self.run_on(task, [entry for entry in DETAIL if entry[0] in ("卡厄思显现", "0/4+")]))
-        self.assertEqual(0, task.stops)
+        self.assertIn("closing the last run: a screen between the closing screens, pressing nothing", task.logged)
         self.assertIs(True, self.run_on(task, DETAIL))
-        self.assertEqual(1, task.stops)
+        self.assertIn("closing the last run: The Blue Pot's detail, which can still turn into the Team Formation, pressing nothing", task.logged)
+        self.assertEqual(0, task.stops)
 
     def test_an_unknown_or_blank_screen_is_held_then_stopped_after_the_closing_time(self):
         """In-run screens, a lit Confirm among them, are never pressed while closing."""
@@ -647,6 +673,20 @@ class TestMarks(RunEndCase):
         for texts in (FORMATION, RUN_RESULT, SAVE_DATA):
             self.assertIs(False, self.run_on(task, texts))
         self.assertEqual([], task.clicks)
+
+    def test_a_stop_or_a_raised_limit_on_a_landing_forgets_its_hold(self):
+        for label in ("dialog stop", "raised limit"):
+            with self.subTest(label):
+                task = self.counted()
+                self.run_on(task, FORMATION)
+                self.assertIn(run_end.LANDING_SINCE, vars(task))
+                if label == "dialog stop":
+                    self.run_on(task, FORMATION + [("取消", 0.400, 0.650)])
+                    self.assertEqual(1, task.stops)
+                else:
+                    task.config[run_end.LIMIT] = LIMIT + 1
+                    self.assertIs(False, self.run_on(task, FORMATION))
+                self.assertNotIn(run_end.LANDING_SINCE, vars(task))
 
     def test_every_start_and_stop_forgets_the_closing(self):
         class Task:

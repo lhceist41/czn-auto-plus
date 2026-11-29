@@ -627,7 +627,7 @@ OFFICE_CARD_REGION = (0.60, 0.52, 0.80, 0.62)
 PROPOSE = "proposepolicy"
 # A document: its grade and name over the two options, and the caption under the stamp. The left option is drawn at x
 # 0.50-0.72 and the right one at 0.755-0.98, from y 0.14 to 0.72, the right one slightly higher.
-DOCUMENT_GRADE = re.compile(r"[A-Z]-Grade", re.ASCII)
+DOCUMENT_GRADE = re.compile(r"(?:[A-Z]-|Special ?)Grade", re.ASCII)
 DOCUMENT_GRADE_REGION = (0.28, 0.03, 0.42, 0.08)
 DOCUMENT_NAME_REGION = (0.45, 0.03, 0.72, 0.08)
 DOCUMENT_CAPTION = ("Drag the stamp onto the document to approve it", (0.55, 0.93, 0.92, 0.97))
@@ -4008,8 +4008,9 @@ def handle_daily_sim_higher(task):
     entry = sim_state(task)["entry"]
     if entry is None or entry["entered"] is None:
         return sim_stop(task, "the higher Difficulty dialog showed outside an entry Daily made", "the higher Difficulty dialog")
-    if entry["result"] is not None:
-        return sim_stop(task, "the higher Difficulty dialog showed after the entry's result", "the higher Difficulty dialog")
+    if entry["result"] is not None or entry["taken"] is not None:
+        return sim_stop(task, "the higher Difficulty dialog showed after the entry's " + ("result" if entry["result"] is not None else "Aether was taken"),
+                        "the higher Difficulty dialog")
     if entry["higher"] is not None:
         if time.monotonic() - entry["higher"] < NAV_WAIT:
             return True
@@ -4053,6 +4054,8 @@ def handle_daily_sim_prep(task):
     entry, (level, enter, ticked) = sim["entry"], prep
     if entry is None or entry["entered"] is None or entry["result"] is not None:
         return sim_stop(task, "Battle Prep showed outside an entry Daily made", "Battle Prep Confirmation")
+    if entry["taken"] is not None:
+        return sim_stop(task, "Battle Prep showed after the entry's Aether was taken", "Battle Prep Confirmation")
     if level != PLAN_LEVEL[entry["plan"].difficulty]:
         return sim_stop(task, f"Battle Prep recommends Lv. {level}, not the planned Difficulty {entry['plan'].difficulty}", "Battle Prep Confirmation")
     now = time.monotonic()
@@ -4311,7 +4314,7 @@ def press_enter(task, form, plan, steady):
     today["entries"].append({"key": plan.key.id if plan.key else None, "stage": plan.stage, "difficulty": plan.difficulty,
                              "efficiency": plan.efficiency, "unknown": plan.unknown, "won": None})
     sim["entry"] = {"plan": plan, "entered": time.monotonic(), "aether": form.aether, "cells": form.cells, "cost": cost, "signature": formation_signature(form),
-                    "retried": False, "higher": None, "fight": None, "white": None, "lit": False, "result": None, "confirmed": None}
+                    "retried": False, "taken": None, "higher": None, "fight": None, "white": None, "lit": False, "result": None, "confirmed": None}
     taps = run_state(task)["taps"]
     for target in (SIM_ENTER, HIGHER_ENTER, PREP_ENTER, EFF_MINUS, EFF_PLUS, RESULT_CONFIRM, DIFF_RIGHT, DIFF_LEFT):
         taps[target] = 0
@@ -4320,11 +4323,32 @@ def press_enter(task, form, plan, steady):
     return press_sim(task, SIM_ENTER, form.enter_box)
 
 
+def entry_taken(entry, form):
+    """Say whether an entry's formation reads as its fight having taken the cost: all as at `Enter` but the Aether, down by
+    the cost, or by the cost less the one point that may have regenerated since, as `check_spend` allows."""
+    stage, difficulty, efficiency, cost, aether, cells = entry["signature"]
+    return (form.stage, form.difficulty, form.efficiency, form.cost, form.cells) == (stage, difficulty, efficiency, cost, cells) and (
+        form.aether - (aether - entry["cost"]) in (0, 1))
+
+
 def enter_retry(task, entry, form, seconds):
-    """While an entry's formation still shows, press `Enter` once more only after it read unchanged for `ENTER_RETRY` seconds."""
-    if entry["result"] is not None or formation_signature(form) != entry["signature"]:
-        return sim_stop(task, "the formation changed after Enter was pressed", "a Simulation formation")
-    if time.monotonic() - entry["entered"] < ENTER_RETRY or seconds < ENTER_RETRY:
+    """While an entry's formation still shows, press `Enter` once more only after it read unchanged for `ENTER_RETRY` seconds.
+
+    The formation stays on screen for a moment while the fight loads, its Aether already down by the cost. That reading
+    counts as the entry taken: from then on nothing is pressed on the formation, and any other reading stops Daily.
+    """
+    now = time.monotonic()
+    if entry["result"] is None and entry_taken(entry, form):
+        if entry["taken"] is None:
+            entry["taken"] = now
+            task.log_info(f"Simulation: the fight took {entry['cost']} Aether, waiting for it to start")
+        if now - entry["taken"] < SIM_IDLE_SECONDS:
+            return True
+        return sim_stop(task, f"the Simulation took its Aether but the formation still showed {SIM_IDLE_SECONDS}s later", "a Simulation formation",
+                        fight=True)
+    if entry["result"] is not None or entry["taken"] is not None or formation_signature(form) != entry["signature"]:
+        return sim_stop(task, "the formation changed after Enter was pressed", "a Simulation formation", fight=entry["taken"] is not None)
+    if now - entry["entered"] < ENTER_RETRY or seconds < ENTER_RETRY:
         return True
     if entry["retried"]:
         return sim_stop(task, "Enter did not start the Simulation fight", "a Simulation formation")
