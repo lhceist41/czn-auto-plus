@@ -3993,11 +3993,20 @@ def handle_daily_sim_recharge(task):
                     "a fight" if fight else "a Simulation formation", fight=fight)
 
 
+def dialog_after_fight(task, entry, name, place):
+    """Take a dialog that shows once the entry's fight has shown: the game may be taking the entry, so its `进入` is never
+    pressed. It is waited on for `SIM_IDLE_SECONDS` after the entry's latest sign, then Daily stops."""
+    went_on = entry_went_on(entry)
+    if time.monotonic() - went_on[0] < SIM_IDLE_SECONDS:
+        return True
+    return sim_stop(task, f"{name} showed {SIM_IDLE_SECONDS}s after {went_on[1]}", place, fight=True)
+
+
 def handle_daily_sim_higher(task):
     """Answer the higher Difficulty dialog by its `进入`, once for an entry whose `Enter` was pressed and that has no result yet.
 
-    Its tick box is never pressed. The dialog may still draw for a moment after the press, so it is waited on for
-    `NAV_WAIT` before it counts as stuck.
+    Its tick box is never pressed, and neither is its `进入` once the entry's fight has shown. The dialog may still draw
+    for a moment after the press, so it is waited on for `NAV_WAIT` before it counts as stuck.
     """
     if not sim_in_play(task):
         return False
@@ -4010,11 +4019,13 @@ def handle_daily_sim_higher(task):
         return sim_stop(task, "the higher Difficulty dialog showed outside an entry Daily made", "the higher Difficulty dialog")
     if entry["result"] is not None or entry["taken"] is not None:
         return sim_stop(task, "the higher Difficulty dialog showed after the entry's " + ("result" if entry["result"] is not None else "Aether was taken"),
-                        "the higher Difficulty dialog")
+                        "the higher Difficulty dialog", fight=entry["result"] is None)
     if entry["higher"] is not None:
         if time.monotonic() - entry["higher"] < NAV_WAIT:
             return True
-        return sim_stop(task, "the higher Difficulty dialog stayed after its Enter was pressed", "the higher Difficulty dialog")
+        return sim_stop(task, "the higher Difficulty dialog stayed after its Enter was pressed", "the higher Difficulty dialog", fight=True)
+    if entry["fight"] is not None:
+        return dialog_after_fight(task, entry, "the higher Difficulty dialog", "the higher Difficulty dialog")
     entry["higher"] = time.monotonic()
     return press_sim(task, HIGHER_ENTER, enter)
 
@@ -4043,7 +4054,10 @@ def handle_daily_sim_locked(task):
 
 
 def handle_daily_sim_prep(task):
-    """Tick Battle Prep's Do not show again box once a run, then press its `进入` for the entry under way at the planned level."""
+    """Tick Battle Prep's Do not show again box once a run, then press its `进入` for the entry under way at the planned level.
+
+    Nothing on it is pressed once the entry's fight has shown.
+    """
     if not sim_in_play(task):
         return False
     prep = sim_prep(task)
@@ -4055,9 +4069,12 @@ def handle_daily_sim_prep(task):
     if entry is None or entry["entered"] is None or entry["result"] is not None:
         return sim_stop(task, "Battle Prep showed outside an entry Daily made", "Battle Prep Confirmation")
     if entry["taken"] is not None:
-        return sim_stop(task, "Battle Prep showed after the entry's Aether was taken", "Battle Prep Confirmation")
+        return sim_stop(task, "Battle Prep showed after the entry's Aether was taken", "Battle Prep Confirmation", fight=True)
     if level != PLAN_LEVEL[entry["plan"].difficulty]:
-        return sim_stop(task, f"Battle Prep recommends Lv. {level}, not the planned Difficulty {entry['plan'].difficulty}", "Battle Prep Confirmation")
+        return sim_stop(task, f"Battle Prep recommends Lv. {level}, not the planned Difficulty {entry['plan'].difficulty}", "Battle Prep Confirmation",
+                        fight=entry["fight"] is not None)
+    if entry["fight"] is not None:
+        return dialog_after_fight(task, entry, "Battle Prep", "Battle Prep Confirmation")
     now = time.monotonic()
     last = sim["pressed"].get("prep")
     if last is not None and now - last < NAV_WAIT:
@@ -4066,6 +4083,8 @@ def handle_daily_sim_prep(task):
     taps = run_state(task)["taps"]
     if not ticked and taps[PREP_TICK] < TAP_LIMITS[PREP_TICK] and box_state(frame_of(task), TARGETS[PREP_TICK]) == UNTICKED:
         return press_sim(task, PREP_TICK)
+    if taps[PREP_ENTER] >= TAP_LIMITS[PREP_ENTER]:
+        return sim_stop(task, f"Battle Prep's Enter was pressed {taps[PREP_ENTER]} times and the screen did not move on", "Battle Prep Confirmation", fight=True)
     entry["prep"] = now
     return press_sim(task, PREP_ENTER, enter)
 
@@ -4233,7 +4252,8 @@ def handle_daily_sim_formation(task):
         read = counters(task, FORMATION_AETHER_REGION, FORMATION_CELLS_REGION)
         if check_due(task, read, steady_counters(task, read)) is True or seconds < SIM_IDLE_SECONDS:
             return True
-        return sim_stop(task, f"the formation did not read whole for {SIM_IDLE_SECONDS}s during a Simulation entry", "a Simulation formation")
+        return sim_stop(task, f"the formation did not read whole for {SIM_IDLE_SECONDS}s during a Simulation entry", "a Simulation formation",
+                        fight=sim["entry"] is not None and sim["entry"]["result"] is None)
     seconds = sim_arrive(task, "formation", formation_signature(form))
     sim["dragged"] = False
     read = (form.aether, form.cap, form.cells)

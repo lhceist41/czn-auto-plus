@@ -674,14 +674,14 @@ class TestTakenEntry(Sim):
         self.assertStopped("the formation changed after Enter was pressed. The game is on a Simulation formation. Finish or leave the fight")
 
     def test_battle_prep_or_the_higher_difficulty_dialog_after_the_cost_was_taken_gets_no_press(self):
-        for name, texts in (("Battle Prep", PREP_TICKED), ("higher Difficulty", HIGHER)):
+        for name, texts, place in (("Battle Prep", PREP_TICKED, "Battle Prep Confirmation"), ("higher Difficulty", HIGHER, "the higher Difficulty dialog")):
             with self.subTest(name):
                 self.setUp()
                 self.entered()
                 self.frames(TAKEN, LIT, count=1)
                 self.frames(texts, count=3)
                 self.assertEqual([], self.task.clicks)
-                self.assertStopped("after the entry's Aether was taken")
+                self.assertStopped(f"after the entry's Aether was taken. The game is on {place}. Finish or leave the fight first")
 
     def test_a_formation_with_the_cost_taken_that_never_turns_into_the_fight_stops_after_30_seconds(self):
         self.entered()
@@ -786,6 +786,70 @@ class TestNoEnterAfterADialog(Sim):
                 self.assertStopped(f"Stopped: the formation changed after Enter was pressed{self.FIGHT_WORDS}")
 
 
+class TestNoDialogEnterAfterAFight(Sim):
+    """Once the entry's fight has shown, neither Battle Prep nor the higher Difficulty dialog gets a press.
+
+    Their negative controls are in `TestDialogs`: the same dialogs before a fight frame get their presses.
+    """
+
+    def fought(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.assertPressed(daily.SIM_ENTER)
+        self.task.clicks.clear()
+
+    def waits_then_stops(self, texts, name, place):
+        """Show the dialog: nothing is pressed and Daily runs until 30 s after the fight frame, then stops with the fight words."""
+        self.frames(texts, count=daily.SIM_IDLE_SECONDS - 1)
+        self.assertEqual(0, self.task.disabled)
+        self.assertEqual([], self.task.clicks)
+        self.frames(texts, count=3)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s after the fight showed. The game is on {place}. "
+                           "Finish or leave the fight first, go back to the Lobby")
+        self.assertNever()
+
+    def test_battle_prep_after_a_fight_frame_gets_neither_its_tick_nor_its_enter(self):
+        for name, texts in (("ticked", PREP_TICKED), ("unticked", PREP)):
+            with self.subTest(name):
+                self.setUp()
+                self.fought()
+                with mock.patch.object(daily, "box_state", return_value=daily.UNTICKED):
+                    self.waits_then_stops(texts, "Battle Prep", "Battle Prep Confirmation")
+
+    def test_the_higher_difficulty_dialog_after_a_fight_frame_gets_no_enter(self):
+        self.fought()
+        self.waits_then_stops(HIGHER, "the higher Difficulty dialog", "the higher Difficulty dialog")
+
+    def test_battle_prep_whose_enter_came_before_the_fight_frame_gets_no_second_enter(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(PREP_TICKED, count=1)
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.assertPressed(daily.SIM_ENTER, daily.PREP_ENTER)
+        self.task.clicks.clear()
+        self.frames(PREP_TICKED, count=6)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+
+    def first_shows_long_after_the_fight_frame(self, texts, name, place):
+        """Show the fight for 40 passes, then the dialog: nothing is pressed and Daily stops at once with the fight words."""
+        self.fought()
+        self.frames(FIGHT, AUTO_ON, count=40)
+        self.task.clicks.clear()
+        self.frames(texts, count=2)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s after the fight showed. The game is on {place}. "
+                           "Finish or leave the fight first")
+
+    def test_battle_prep_first_showing_long_after_the_fight_frame_gets_no_press(self):
+        self.first_shows_long_after_the_fight_frame(PREP_TICKED, "Battle Prep", "Battle Prep Confirmation")
+
+    def test_the_higher_difficulty_dialog_first_showing_long_after_the_fight_frame_gets_no_press(self):
+        self.first_shows_long_after_the_fight_frame(HIGHER, "the higher Difficulty dialog", "the higher Difficulty dialog")
+
+
 class TestConfirm(Sim):
     """One 确认 per result on its own box, a second only after 5 s on a result still read whole."""
 
@@ -882,7 +946,20 @@ class TestSpendCheck(Sim):
         self.task.clicks.clear()
         self.frames(HEADER_ONLY, LIT, count=34)
         self.assertEqual([], self.task.clicks)
-        self.assertStopped("the formation did not read whole for 30s during a Simulation entry")
+        self.assertStopped("the formation did not read whole for 30s during a Simulation entry. The game is on a Simulation formation. "
+                           "Finish or leave the fight first")
+
+    def test_a_formation_read_in_part_after_the_results_confirm_stops_without_the_fight_words(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(FIGHT, AUTO_ON, count=3)
+        self.frames(RESULT, count=2)
+        self.assertPressed(daily.SIM_ENTER, daily.RESULT_CONFIRM)
+        self.task.clicks.clear()
+        self.frames(HEADER_ONLY, LIT, count=34)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("the formation did not read whole for 30s during a Simulation entry. The game is on a Simulation formation. "
+                           "Go back to the Lobby")
 
     def test_negative_control_without_an_entry_a_formation_read_in_part_is_left_by_its_back_arrow(self):
         self.planned()
@@ -1029,7 +1106,7 @@ class TestDialogs(Sim):
         self.assertEqual(0, self.task.disabled)
         self.frames(HIGHER, count=3)
         self.assertPressed(daily.HIGHER_ENTER)
-        self.assertStopped("stayed after its Enter was pressed")
+        self.assertStopped("stayed after its Enter was pressed. The game is on the higher Difficulty dialog. Finish or leave the fight first")
         self.assertNever()
 
     def test_the_higher_difficulty_dialog_after_the_result_stops_without_a_press(self):
@@ -1039,7 +1116,7 @@ class TestDialogs(Sim):
         self.task.clicks.clear()
         self.frames(HIGHER, count=2)
         self.assertEqual([], self.task.clicks)
-        self.assertStopped("after the entry's result")
+        self.assertStopped("after the entry's result. The game is on the higher Difficulty dialog. Go back to the Lobby")
 
     def test_the_higher_difficulty_dialog_needs_its_cancel(self):
         self.entered()
@@ -1063,13 +1140,27 @@ class TestDialogs(Sim):
     def test_battle_prep_at_another_level_stops(self):
         self.entered()
         self.frames(edited(PREP, ("Recommended Lv. 20", "Recommended Lv. 30")), count=1)
-        self.assertStopped("recommends Lv. 30")
+        self.assertStopped("recommends Lv. 30, not the planned Difficulty 3. The game is on Battle Prep Confirmation. Go back to the Lobby")
+
+    def test_battle_prep_at_another_level_after_a_fight_frame_stops_with_the_fight_words(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.frames(edited(PREP, ("Recommended Lv. 20", "Recommended Lv. 30")), count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("recommends Lv. 30, not the planned Difficulty 3. The game is on Battle Prep Confirmation. Finish or leave the fight first")
 
     def test_the_tick_is_pressed_once_even_where_it_never_reads_ticked(self):
         self.entered()
         with mock.patch.object(daily, "box_state", return_value=daily.UNTICKED):
             self.frames(PREP, count=2, seconds=4)
         self.assertPressed(daily.PREP_TICK, daily.PREP_ENTER)
+
+    def test_battle_prep_whose_enter_did_not_move_on_stops_with_the_fight_words(self):
+        self.entered()
+        self.frames(PREP_TICKED, count=4, seconds=4)
+        self.assertPressed(daily.PREP_ENTER, daily.PREP_ENTER)
+        self.assertStopped("Stopped: Battle Prep's Enter was pressed 2 times and the screen did not move on. The game is on Battle Prep Confirmation. "
+                           "Finish or leave the fight first")
 
     def test_one_white_frame_between_lit_ones_gets_no_press(self):
         self.entered()
