@@ -692,6 +692,100 @@ class TestTakenEntry(Sim):
         self.assertStopped("the Simulation took its Aether but the formation still showed 30s later")
 
 
+class TestNoEnterAfterADialog(Sim):
+    """Once a dialog's `Enter` was pressed or the fight showed, the formation's `Enter` is never pressed again for the entry."""
+
+    FIGHT_WORDS = ". The game is on a Simulation formation. Finish or leave the fight first, go back to the Lobby"
+
+    def form_enter(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.assertPressed(daily.SIM_ENTER)
+
+    def waits_then_stops(self, *pressed, after):
+        """Show the formation unchanged: nothing is pressed and Daily runs until 30 s after the last sign, then stops."""
+        self.frames(FORM, LIT, count=daily.SIM_IDLE_SECONDS - 1)
+        self.assertEqual(0, self.task.disabled)
+        self.assertPressed(*pressed)
+        self.frames(FORM, LIT, count=3)
+        self.assertPressed(*pressed)
+        self.assertStopped(f"Stopped: the formation showed unchanged {daily.SIM_IDLE_SECONDS}s after {after}{self.FIGHT_WORDS}")
+        self.assertNever()
+
+    def test_after_battle_preps_enter_an_unchanged_formation_is_never_retried_and_stops_after_30_seconds(self):
+        self.form_enter()
+        self.frames(PREP_TICKED, count=1)
+        self.waits_then_stops(daily.SIM_ENTER, daily.PREP_ENTER, after="Battle Prep's Enter was pressed")
+
+    def test_after_the_higher_difficulty_dialogs_enter_an_unchanged_formation_is_never_retried(self):
+        self.form_enter()
+        self.frames(HIGHER, count=1)
+        self.waits_then_stops(daily.SIM_ENTER, daily.HIGHER_ENTER, after="the higher Difficulty dialog's Enter was pressed")
+
+    def test_after_a_fight_frame_the_formation_as_at_enter_is_never_retried(self):
+        self.form_enter()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.waits_then_stops(daily.SIM_ENTER, after="the fight showed")
+
+    def test_the_wait_counts_from_the_dialogs_enter_not_from_the_formations(self):
+        self.form_enter()
+        self.frames((), count=8)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(PREP_TICKED, count=1)
+        self.waits_then_stops(daily.SIM_ENTER, daily.PREP_ENTER, after="Battle Prep's Enter was pressed")
+
+    def test_the_wait_counts_from_the_latest_dialogs_enter(self):
+        self.form_enter()
+        self.frames(HIGHER, count=1)
+        self.frames(FORM, LIT, count=8)
+        self.frames(PREP_TICKED, count=1)
+        self.waits_then_stops(daily.SIM_ENTER, daily.HIGHER_ENTER, daily.PREP_ENTER, after="Battle Prep's Enter was pressed")
+
+    def test_the_cost_showing_during_the_wait_hands_over_to_the_taken_entry(self):
+        self.form_enter()
+        self.frames(PREP_TICKED, count=1)
+        self.frames(FORM, LIT, count=20)
+        self.frames(TAKEN, LIT, count=15)
+        self.assertEqual(0, self.task.disabled)
+        self.assertIsNotNone(self.sim()["entry"]["taken"])
+        self.assertPressed(daily.SIM_ENTER, daily.PREP_ENTER)
+        self.task.clicks.clear()
+        self.frames(FIGHT, AUTO_ON, count=3)
+        self.frames(RESULT, count=2)
+        self.assertPressed(daily.RESULT_CONFIRM)
+        self.assertEqual(0, self.task.disabled)
+        self.assertIs(True, self.sim()["today"]["entries"][-1]["won"])
+        self.assertNever()
+
+    def test_a_retried_entry_that_then_got_battle_preps_enter_waits_and_stops_with_the_fight_words(self):
+        self.planned()
+        self.frames(FORM, LIT, count=daily.ENTER_RETRY + 4)
+        self.assertPressed(daily.SIM_ENTER, daily.SIM_ENTER)
+        self.frames(PREP_TICKED, count=1)
+        self.waits_then_stops(daily.SIM_ENTER, daily.SIM_ENTER, daily.PREP_ENTER, after="Battle Prep's Enter was pressed")
+
+    def test_the_tick_alone_is_no_dialog_enter_and_the_one_retry_still_goes(self):
+        self.form_enter()
+        with mock.patch.object(daily, "box_state", return_value=daily.UNTICKED):
+            self.frames(PREP, count=1)
+        self.frames(FORM, LIT, count=daily.ENTER_RETRY + 2)
+        self.assertPressed(daily.SIM_ENTER, daily.PREP_TICK, daily.SIM_ENTER)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_a_point_regenerated_before_the_cost_stops_at_once_with_the_fight_words(self):
+        """With or without a dialog's `Enter`: the formation's own `Enter` can start the load when Battle Prep is ticked."""
+        for name, dialog in (("after Battle Prep's Enter", PREP_TICKED), ("with no dialog", None)):
+            with self.subTest(name):
+                self.setUp()
+                self.form_enter()
+                if dialog is not None:
+                    self.frames(dialog, count=1)
+                self.task.clicks.clear()
+                self.frames(edited(FORM, ("145/240+", "146/240+")), LIT, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"Stopped: the formation changed after Enter was pressed{self.FIGHT_WORDS}")
+
+
 class TestConfirm(Sim):
     """One 确认 per result on its own box, a second only after 5 s on a result still read whole."""
 

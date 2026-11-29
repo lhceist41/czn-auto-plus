@@ -4066,6 +4066,7 @@ def handle_daily_sim_prep(task):
     taps = run_state(task)["taps"]
     if not ticked and taps[PREP_TICK] < TAP_LIMITS[PREP_TICK] and box_state(frame_of(task), TARGETS[PREP_TICK]) == UNTICKED:
         return press_sim(task, PREP_TICK)
+    entry["prep"] = now
     return press_sim(task, PREP_ENTER, enter)
 
 
@@ -4314,7 +4315,7 @@ def press_enter(task, form, plan, steady):
     today["entries"].append({"key": plan.key.id if plan.key else None, "stage": plan.stage, "difficulty": plan.difficulty,
                              "efficiency": plan.efficiency, "unknown": plan.unknown, "won": None})
     sim["entry"] = {"plan": plan, "entered": time.monotonic(), "aether": form.aether, "cells": form.cells, "cost": cost, "signature": formation_signature(form),
-                    "retried": False, "taken": None, "higher": None, "fight": None, "white": None, "lit": False, "result": None, "confirmed": None}
+                    "retried": False, "taken": None, "higher": None, "prep": None, "fight": None, "white": None, "lit": False, "result": None, "confirmed": None}
     taps = run_state(task)["taps"]
     for target in (SIM_ENTER, HIGHER_ENTER, PREP_ENTER, EFF_MINUS, EFF_PLUS, RESULT_CONFIRM, DIFF_RIGHT, DIFF_LEFT):
         taps[target] = 0
@@ -4331,11 +4332,21 @@ def entry_taken(entry, form):
         form.aether - (aether - entry["cost"]) in (0, 1))
 
 
+def entry_went_on(entry):
+    """Give the latest sign that an entry went on past its formation, as (time, words), or None."""
+    signs = [(entry[key], words) for key, words in (("higher", "the higher Difficulty dialog's Enter was pressed"),
+                                                     ("prep", "Battle Prep's Enter was pressed"), ("fight", "the fight showed"))
+             if entry[key] is not None]
+    return max(signs) if signs else None
+
+
 def enter_retry(task, entry, form, seconds):
     """While an entry's formation still shows, press `Enter` once more only after it read unchanged for `ENTER_RETRY` seconds.
 
     The formation stays on screen for a moment while the fight loads, its Aether already down by the cost. That reading
     counts as the entry taken: from then on nothing is pressed on the formation, and any other reading stops Daily.
+    Once a dialog's `Enter` was pressed or the fight showed, the game may be taking the entry, so `Enter` is never pressed
+    again: an unchanged formation is waited on for `SIM_IDLE_SECONDS`, then Daily stops.
     """
     now = time.monotonic()
     if entry["result"] is None and entry_taken(entry, form):
@@ -4347,7 +4358,12 @@ def enter_retry(task, entry, form, seconds):
         return sim_stop(task, f"the Simulation took its Aether but the formation still showed {SIM_IDLE_SECONDS}s later", "a Simulation formation",
                         fight=True)
     if entry["result"] is not None or entry["taken"] is not None or formation_signature(form) != entry["signature"]:
-        return sim_stop(task, "the formation changed after Enter was pressed", "a Simulation formation", fight=entry["taken"] is not None)
+        return sim_stop(task, "the formation changed after Enter was pressed", "a Simulation formation", fight=True)
+    went_on = entry_went_on(entry)
+    if went_on is not None:
+        if now - went_on[0] < SIM_IDLE_SECONDS:
+            return True
+        return sim_stop(task, f"the formation showed unchanged {SIM_IDLE_SECONDS}s after {went_on[1]}", "a Simulation formation", fight=True)
     if now - entry["entered"] < ENTER_RETRY or seconds < ENTER_RETRY:
         return True
     if entry["retried"]:
