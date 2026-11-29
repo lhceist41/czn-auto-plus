@@ -10,6 +10,8 @@
   </p>
 
   <p><i>It only simulates mouse and keyboard input. It never reads game memory or touches game files.</i></p>
+
+  <img src="docs/images/clip.webp" width="830" alt="CZN Auto+ playing a Chaos Manifestation run and a Daily policy approval on its own"/>
 </div>
 
 <div align="center">
