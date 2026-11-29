@@ -13,7 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -260,8 +260,10 @@ class TestOrder(Sim):
         self.assertPressed(daily.SIM_ENTRY)
 
 
+# Goal lines age on the real clock (`GOALS_AGE`), so the fixtures are read an hour ago instead of at a fixed date.
+READ_AGO = (datetime.now() - timedelta(hours=1)).isoformat(timespec="seconds")
 # What the invest step writes for Mei Lin: short of Striker Promotion Materials, the stage Simulation farms for it.
-MEI_LIN_SHORT = invest.goal_line("Mei Lin", invest.PROMOTION, 13, 15, 150_000, "Obtain by Merging", STRIKER, "2026-11-26T00:40:00")
+MEI_LIN_SHORT = invest.goal_line("Mei Lin", invest.PROMOTION, 13, 15, 150_000, "Obtain by Merging", STRIKER, READ_AGO)
 # A popup no handler knows, which skips the chore under way after `UNKNOWN_SECONDS`.
 NEW_POPUP = (("Welcome back, Captain", 0.500, 0.300), ("A new season of events has begun", 0.500, 0.450))
 
@@ -335,6 +337,12 @@ class TestWaitsForInvest(Sim):
         os.utime(invest.GOALS_FILE, (old, old))
         self.lobby()
         self.assertPressed(daily.INVEST_ENTRY)
+
+    def test_negative_control_a_line_read_past_the_age_limit_is_not_farmed(self):
+        stale = (datetime.now() - farm_plan.GOALS_AGE - timedelta(minutes=1)).isoformat(timespec="seconds")
+        self.write_goals([("Mei Lin", invest.VISITED)], lines=(dict(MEI_LIN_SHORT, read_at=stale),))
+        self.lobby()
+        self.assertEqual([], self.farmed_stages())
 
     def test_without_a_goal_list_the_simulation_runs_first_on_the_fallback_and_invest_leaves_no_trace(self):
         self.task.config[daily.GOALS_SETTING] = []
@@ -425,14 +433,14 @@ class TestInvestFinishLine(unittest.TestCase):
 
     def test_a_gated_promotion_reads_as_waiting_on_its_mission_whatever_its_counter(self):
         mission = "Clear the Promotion Mission [Veteran Captain]"
-        summary = self.summary(invest.goal_line("Mei Lin", invest.PROMOTION, 33, 32, 150_000, mission, "", "2026-11-26T00:40:00"))
+        summary = self.summary(invest.goal_line("Mei Lin", invest.PROMOTION, 33, 32, 150_000, mission, "", READ_AGO))
         self.assertIn(f"Mei Lin: nothing spent, promotion waits on {mission}", summary)
         self.assertNotIn("short", summary)
         self.assertNotIn("no farming stage", summary)
 
     def test_a_node_waiting_on_a_promotion_is_a_gate_too_and_a_stageless_shortfall_is_still_named(self):
-        summary = self.summary(invest.goal_line("Mei Lin", invest.NODE_01, 0, 1, 0, "Promotion required", "", "2026-11-26T00:40:00"),
-                               invest.goal_line("Selena", invest.LEVEL, 0, 6, 0, "Obtain by Merging", "", "2026-11-26T00:40:00"))
+        summary = self.summary(invest.goal_line("Mei Lin", invest.NODE_01, 0, 1, 0, "Promotion required", "", READ_AGO),
+                               invest.goal_line("Selena", invest.LEVEL, 0, 6, 0, "Obtain by Merging", "", READ_AGO))
         self.assertIn(f"Mei Lin: nothing spent, {invest.NODE_01} waits on Promotion required", summary)
         self.assertIn(f"Selena: nothing spent, short: {invest.LEVEL} 0/6 (Obtain by Merging)", summary)
         self.assertTrue(summary.endswith(f"; no farming stage for Selena {invest.LEVEL} (Obtain by Merging)"), summary)
