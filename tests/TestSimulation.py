@@ -707,7 +707,7 @@ class TestNoEnterAfterADialog(Sim):
         self.frames(FORM, LIT, count=daily.SIM_IDLE_SECONDS - 1)
         self.assertEqual(0, self.task.disabled)
         self.assertPressed(*pressed)
-        self.frames(FORM, LIT, count=3)
+        self.frames(FORM, LIT, count=1)
         self.assertPressed(*pressed)
         self.assertStopped(f"Stopped: the formation showed unchanged {daily.SIM_IDLE_SECONDS}s after {after}{self.FIGHT_WORDS}")
         self.assertNever()
@@ -804,7 +804,7 @@ class TestNoDialogEnterAfterAFight(Sim):
         self.frames(texts, count=daily.SIM_IDLE_SECONDS - 1)
         self.assertEqual(0, self.task.disabled)
         self.assertEqual([], self.task.clicks)
-        self.frames(texts, count=3)
+        self.frames(texts, count=1)
         self.assertEqual([], self.task.clicks)
         self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s after the fight showed. The game is on {place}. "
                            "Finish or leave the fight first, go back to the Lobby")
@@ -838,7 +838,7 @@ class TestNoDialogEnterAfterAFight(Sim):
         self.fought()
         self.frames(FIGHT, AUTO_ON, count=40)
         self.task.clicks.clear()
-        self.frames(texts, count=2)
+        self.frames(texts, count=1)
         self.assertEqual([], self.task.clicks)
         self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s after the fight showed. The game is on {place}. "
                            "Finish or leave the fight first")
