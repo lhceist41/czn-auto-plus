@@ -3993,20 +3993,28 @@ def handle_daily_sim_recharge(task):
                     "a fight" if fight else "a Simulation formation", fight=fight)
 
 
+def note_fight(task, entry, now):
+    """Record the first frame on which the entry's fight reads, and count game Auto's presses afresh from it."""
+    if entry["fight"] is None:
+        entry["fight"] = now
+        run_state(task)["taps"][AUTO] = 0
+
+
 def dialog_after_fight(task, entry, name, place):
     """Take a dialog that shows once the entry's fight has shown: the game may be taking the entry, so its `进入` is never
     pressed. It is waited on for `SIM_IDLE_SECONDS` after the entry's latest sign, then Daily stops."""
     went_on = entry_went_on(entry)
     if time.monotonic() - went_on[0] < SIM_IDLE_SECONDS:
         return True
-    return sim_stop(task, f"{name} showed {SIM_IDLE_SECONDS}s after {went_on[1]}", place, fight=True)
+    return sim_stop(task, f"{name} showed {SIM_IDLE_SECONDS}s or more after {went_on[1]}", place, fight=True)
 
 
 def handle_daily_sim_higher(task):
     """Answer the higher Difficulty dialog by its `进入`, once for an entry whose `Enter` was pressed and that has no result yet.
 
-    Its tick box is never pressed, and neither is its `进入` once the entry's fight has shown. The dialog may still draw
-    for a moment after the press, so it is waited on for `NAV_WAIT` before it counts as stuck.
+    Its tick box is never pressed, and neither is its `进入` once the entry's fight has shown, on an earlier frame or on
+    the dialog's own. The dialog may still draw for a moment after the press, so it is waited on for `NAV_WAIT` before
+    it counts as stuck.
     """
     if not sim_in_play(task):
         return False
@@ -4020,12 +4028,14 @@ def handle_daily_sim_higher(task):
     if entry["result"] is not None or entry["taken"] is not None:
         return sim_stop(task, "the higher Difficulty dialog showed after the entry's " + ("result" if entry["result"] is not None else "Aether was taken"),
                         "the higher Difficulty dialog", fight=entry["result"] is None)
+    if sim_fight(task):
+        note_fight(task, entry, time.monotonic())
+    if entry["fight"] is not None:
+        return dialog_after_fight(task, entry, "the higher Difficulty dialog", "the higher Difficulty dialog")
     if entry["higher"] is not None:
         if time.monotonic() - entry["higher"] < NAV_WAIT:
             return True
         return sim_stop(task, "the higher Difficulty dialog stayed after its Enter was pressed", "the higher Difficulty dialog", fight=True)
-    if entry["fight"] is not None:
-        return dialog_after_fight(task, entry, "the higher Difficulty dialog", "the higher Difficulty dialog")
     entry["higher"] = time.monotonic()
     return press_sim(task, HIGHER_ENTER, enter)
 
@@ -4056,7 +4066,7 @@ def handle_daily_sim_locked(task):
 def handle_daily_sim_prep(task):
     """Tick Battle Prep's Do not show again box once a run, then press its `进入` for the entry under way at the planned level.
 
-    Nothing on it is pressed once the entry's fight has shown.
+    Nothing on it is pressed once the entry's fight has shown, on an earlier frame or on Battle Prep's own.
     """
     if not sim_in_play(task):
         return False
@@ -4070,6 +4080,8 @@ def handle_daily_sim_prep(task):
         return sim_stop(task, "Battle Prep showed outside an entry Daily made", "Battle Prep Confirmation")
     if entry["taken"] is not None:
         return sim_stop(task, "Battle Prep showed after the entry's Aether was taken", "Battle Prep Confirmation", fight=True)
+    if sim_fight(task):
+        note_fight(task, entry, time.monotonic())
     if level != PLAN_LEVEL[entry["plan"].difficulty]:
         return sim_stop(task, f"Battle Prep recommends Lv. {level}, not the planned Difficulty {entry['plan'].difficulty}", "Battle Prep Confirmation",
                         fight=entry["fight"] is not None)
@@ -4106,9 +4118,7 @@ def handle_daily_sim_fight(task):
     if entry is None or entry["entered"] is None:
         return sim_fight_stop(task, "a fight showed outside an entry Daily made")
     now = time.monotonic()
-    if entry["fight"] is None:
-        entry["fight"] = now
-        run_state(task)["taps"][AUTO] = 0
+    note_fight(task, entry, now)
     if now - entry["fight"] >= FIGHT_SECONDS:
         return sim_fight_stop(task, f"a Simulation fight ran for {FIGHT_SECONDS // 60} minutes. Check that game Auto is on")
     state = auto_on(task)
@@ -4375,15 +4385,15 @@ def enter_retry(task, entry, form, seconds):
             task.log_info(f"Simulation: the fight took {entry['cost']} Aether, waiting for it to start")
         if now - entry["taken"] < SIM_IDLE_SECONDS:
             return True
-        return sim_stop(task, f"the Simulation took its Aether but the formation still showed {SIM_IDLE_SECONDS}s later", "a Simulation formation",
-                        fight=True)
+        return sim_stop(task, f"the Simulation took its Aether but the formation still showed {SIM_IDLE_SECONDS}s or more later",
+                        "a Simulation formation", fight=True)
     if entry["result"] is not None or entry["taken"] is not None or formation_signature(form) != entry["signature"]:
         return sim_stop(task, "the formation changed after Enter was pressed", "a Simulation formation", fight=True)
     went_on = entry_went_on(entry)
     if went_on is not None:
         if now - went_on[0] < SIM_IDLE_SECONDS:
             return True
-        return sim_stop(task, f"the formation showed unchanged {SIM_IDLE_SECONDS}s after {went_on[1]}", "a Simulation formation", fight=True)
+        return sim_stop(task, f"the formation showed unchanged {SIM_IDLE_SECONDS}s or more after {went_on[1]}", "a Simulation formation", fight=True)
     if now - entry["entered"] < ENTER_RETRY or seconds < ENTER_RETRY:
         return True
     if entry["retried"]:

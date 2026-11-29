@@ -689,7 +689,7 @@ class TestTakenEntry(Sim):
         self.assertEqual(0, self.task.disabled)
         self.frames(TAKEN, LIT, count=2)
         self.assertEqual([], self.task.clicks)
-        self.assertStopped("the Simulation took its Aether but the formation still showed 30s later")
+        self.assertStopped("the Simulation took its Aether but the formation still showed 30s or more later")
 
 
 class TestNoEnterAfterADialog(Sim):
@@ -709,7 +709,7 @@ class TestNoEnterAfterADialog(Sim):
         self.assertPressed(*pressed)
         self.frames(FORM, LIT, count=1)
         self.assertPressed(*pressed)
-        self.assertStopped(f"Stopped: the formation showed unchanged {daily.SIM_IDLE_SECONDS}s after {after}{self.FIGHT_WORDS}")
+        self.assertStopped(f"Stopped: the formation showed unchanged {daily.SIM_IDLE_SECONDS}s or more after {after}{self.FIGHT_WORDS}")
         self.assertNever()
 
     def test_after_battle_preps_enter_an_unchanged_formation_is_never_retried_and_stops_after_30_seconds(self):
@@ -806,7 +806,7 @@ class TestNoDialogEnterAfterAFight(Sim):
         self.assertEqual([], self.task.clicks)
         self.frames(texts, count=1)
         self.assertEqual([], self.task.clicks)
-        self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s after the fight showed. The game is on {place}. "
+        self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. The game is on {place}. "
                            "Finish or leave the fight first, go back to the Lobby")
         self.assertNever()
 
@@ -821,6 +821,77 @@ class TestNoDialogEnterAfterAFight(Sim):
     def test_the_higher_difficulty_dialog_after_a_fight_frame_gets_no_enter(self):
         self.fought()
         self.waits_then_stops(HIGHER, "the higher Difficulty dialog", "the higher Difficulty dialog")
+
+    def fight_on_the_dialogs_own_frame(self, texts, name, place):
+        """Show the dialog with the fight's marks on the same frame, no fight frame before: the fight is recorded from that
+        frame and nothing is pressed, then Daily waits 30 s from it and stops with the fight words."""
+        self.planned()
+        self.frames(FORM, LIT)
+        self.assertPressed(daily.SIM_ENTER)
+        self.assertIsNone(self.sim()["entry"]["fight"])
+        self.task.clicks.clear()
+        self.state()["taps"][daily.AUTO] = daily.TAP_LIMITS[daily.AUTO]
+        shown = self.clock.now
+        self.frames(texts + FIGHT, AUTO_ON, count=1)
+        self.assertEqual(shown, self.sim()["entry"]["fight"])
+        self.assertEqual(0, self.state()["taps"][daily.AUTO])
+        self.waits_then_stops(texts + FIGHT, name, place)
+
+    def test_battle_prep_with_the_fights_marks_on_its_own_frame_gets_neither_its_tick_nor_its_enter(self):
+        for label, texts in (("ticked", PREP_TICKED), ("unticked", PREP)):
+            with self.subTest(label):
+                self.setUp()
+                with mock.patch.object(daily, "box_state", return_value=daily.UNTICKED):
+                    self.fight_on_the_dialogs_own_frame(texts, "Battle Prep", "Battle Prep Confirmation")
+
+    def test_the_higher_difficulty_dialog_with_the_fights_marks_on_its_own_frame_gets_no_enter(self):
+        self.fight_on_the_dialogs_own_frame(HIGHER, "the higher Difficulty dialog", "the higher Difficulty dialog")
+
+    def test_battle_prep_whose_enter_came_before_the_fights_marks_on_its_own_frame_gets_no_second_enter(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(PREP_TICKED, count=1)
+        self.assertPressed(daily.SIM_ENTER, daily.PREP_ENTER)
+        self.task.clicks.clear()
+        shown = self.clock.now
+        self.frames(PREP_TICKED + FIGHT, AUTO_ON, count=1)
+        self.assertEqual(shown, self.sim()["entry"]["fight"])
+        self.frames(PREP_TICKED + FIGHT, AUTO_ON, count=5)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_the_higher_difficulty_dialog_whose_enter_came_before_the_fights_marks_on_its_own_frame_records_the_fight(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(HIGHER, count=1)
+        self.assertPressed(daily.SIM_ENTER, daily.HIGHER_ENTER)
+        self.task.clicks.clear()
+        shown = self.clock.now
+        self.frames(HIGHER + FIGHT, AUTO_ON, count=1)
+        self.assertEqual(shown, self.sim()["entry"]["fight"])
+        self.assertEqual([], self.task.clicks)
+
+    def test_the_higher_difficulty_dialog_after_its_own_enter_and_the_fight_waits_30_seconds_from_the_fight(self):
+        """Not the 3 s it is given after its `Enter` when no fight has shown: the game may be taking the entry."""
+        for label, fight, texts in (("a fight frame between", FIGHT, HIGHER), ("the fight's marks on its own frame", HIGHER + FIGHT, HIGHER + FIGHT)):
+            with self.subTest(label):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.frames(HIGHER, count=1)
+                self.frames(fight, AUTO_ON, count=1)
+                self.assertPressed(daily.SIM_ENTER, daily.HIGHER_ENTER)
+                self.task.clicks.clear()
+                self.waits_then_stops(texts, "the higher Difficulty dialog", "the higher Difficulty dialog")
+
+    def test_battle_prep_at_another_level_with_the_fights_marks_on_its_own_frame_stops_with_the_fight_words(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(edited(PREP_TICKED, ("Recommended Lv. 20", "Recommended Lv. 30")) + FIGHT, AUTO_ON, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Stopped: Battle Prep recommends Lv. 30, not the planned Difficulty 3. The game is on Battle Prep Confirmation. "
+                           "Finish or leave the fight first")
 
     def test_battle_prep_whose_enter_came_before_the_fight_frame_gets_no_second_enter(self):
         self.planned()
@@ -840,7 +911,7 @@ class TestNoDialogEnterAfterAFight(Sim):
         self.task.clicks.clear()
         self.frames(texts, count=1)
         self.assertEqual([], self.task.clicks)
-        self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s after the fight showed. The game is on {place}. "
+        self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. The game is on {place}. "
                            "Finish or leave the fight first")
 
     def test_battle_prep_first_showing_long_after_the_fight_frame_gets_no_press(self):
@@ -1108,6 +1179,17 @@ class TestDialogs(Sim):
         self.assertPressed(daily.HIGHER_ENTER)
         self.assertStopped("stayed after its Enter was pressed. The game is on the higher Difficulty dialog. Finish or leave the fight first")
         self.assertNever()
+
+    def test_a_dialog_with_only_some_of_the_fights_marks_still_gets_its_enter(self):
+        for label, marks in (("the HP reading alone", FIGHT[:1]), ("the keycaps alone", FIGHT[2:5])):
+            for dialog, target in ((PREP_TICKED, daily.PREP_ENTER), (HIGHER, daily.HIGHER_ENTER)):
+                with self.subTest(label, target=target):
+                    self.setUp()
+                    self.planned()
+                    self.frames(FORM, LIT)
+                    self.frames(dialog + marks, count=1)
+                    self.assertPressed(daily.SIM_ENTER, target)
+                    self.assertIsNone(self.sim()["entry"]["fight"])
 
     def test_the_higher_difficulty_dialog_after_the_result_stops_without_a_press(self):
         """Its negative control is the test above: the same dialog before the result gets its Enter."""
