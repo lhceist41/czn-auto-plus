@@ -1431,6 +1431,32 @@ class TestDialogs(Sim):
                 self.assertFalse(self.sim()["entry"]["lit"])
                 self.assertNever()
 
+    def test_auto_lit_under_the_unlock_banners_caption_stops_later_white_frames_from_pressing(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        for label, screen in (("Battle Prep", PREP_TICKED + FIGHT), ("higher Difficulty", HIGHER + FIGHT), ("fight", FIGHT)):
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(screen + caption, AUTO_ON, count=2)
+                self.assertTrue(self.sim()["entry"]["lit"])
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=8)
+                self.assertEqual([], self.task.clicks)
+                self.assertTrue(self.sim()["entry"]["lit"])
+                self.assertEqual(0, self.task.disabled)
+                self.assertNever()
+
+    def test_negative_control_white_under_the_unlock_banners_caption_still_lets_later_white_frames_press_auto(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.entered()
+        self.frames(PREP_TICKED + FIGHT + caption, AUTO_OFF, count=2)
+        self.assertFalse(self.sim()["entry"]["lit"])
+        self.assertEqual([], self.task.clicks)
+        self.frames(FIGHT, AUTO_OFF, count=8)
+        self.assertPressed(daily.AUTO)
+        self.assertEqual([(0.831, 0.054)], self.task.clicks)
+        self.assertNever()
+
     def test_negative_control_auto_lit_on_plain_fight_frames_stops_later_white_frames_from_pressing(self):
         self.entered()
         self.frames(FIGHT, AUTO_ON, count=2)

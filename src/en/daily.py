@@ -1405,9 +1405,11 @@ def handle_daily_held_time(task):
     """Move the overtime clocks on past a hold through the debug port, and never take the frame.
 
     Ahead of the stuck stop, which takes `remote`'s hold marker off on its first pass after a hold. The marker says only
-    that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it.
+    that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it. Also records
+    a lit Auto on any in-entry frame carrying the fight's marks before an overlay handler claims the frame.
     """
     state = run_state(task)
+    state["auto_read"] = note_sim_auto_lit(task)
     now = time.monotonic()
     last, state["unheld"] = state["unheld"], now
     if last is None or not vars(task).get(HELD):
@@ -4018,6 +4020,21 @@ def note_fight(task, entry, now):
         run_state(task)["taps"][AUTO] = 0
 
 
+def note_sim_auto_lit(task):
+    """Record a gold Auto read on any in-entry frame carrying the fight's marks, before a handler claims the frame.
+
+    Returns:
+        A 1-tuple `(state,)` when `auto_on` was read on this pass, else None.
+    """
+    entry = sim_state(task)["entry"]
+    if entry is None or entry["entered"] is None or entry["result"] is not None or entry["lit"] or not sim_fight(task):
+        return None
+    state = auto_on(task)
+    if state is True:
+        entry["lit"] = True
+    return (state,)
+
+
 def dialog_after_fight(task, entry, name, place, fight=False):
     """Take a dialog that shows once the entry's fight has shown: the game may be taking the entry, so its `进入` is never
     pressed. It is waited on for `SIM_IDLE_SECONDS` after the entry's latest sign, then Daily stops.
@@ -4026,8 +4043,10 @@ def dialog_after_fight(task, entry, name, place, fight=False):
     so later white frames never turn it off.
     """
     entry["white"] = None
-    if fight:
-        entry["lit"] = entry["lit"] or auto_on(task) is True
+    if fight and not entry["lit"]:
+        cached = run_state(task).pop("auto_read", None)
+        state = cached[0] if cached is not None else auto_on(task)
+        entry["lit"] = state is True
     went_on = entry_went_on(entry)
     if time.monotonic() - went_on[0] < SIM_IDLE_SECONDS:
         return True
@@ -4161,7 +4180,8 @@ def handle_daily_sim_fight(task):
     note_fight(task, entry, now)
     if now - entry["fight"] >= FIGHT_SECONDS:
         return sim_fight_stop(task, f"a Simulation fight ran for {FIGHT_SECONDS // 60} minutes. Check that game Auto is on")
-    state = auto_on(task)
+    cached = run_state(task).pop("auto_read", None)
+    state = cached[0] if cached is not None else auto_on(task)
     entry["lit"] = entry["lit"] or state is True
     entry["white"] = (now if entry["white"] is None else entry["white"]) if state is False else None
     pressed = sim["pressed"].get(AUTO)
