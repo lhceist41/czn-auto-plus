@@ -1393,8 +1393,8 @@ class TestHandPrompt(unittest.TestCase):
         top = (FakeBox("请选择1张要移动至抽牌堆顶的卡牌", 0.5, 0.111, width=600), *self.SCREEN[1:])
         task = self.frames("0/1", screens=(top,))
         self.assertEqual([(0.349, round(0.765 + battle.CARD_BODY, 3))], task.taps, "Opening Found, the best of the 1-cost cards")
-        task = self.frames("0/1", screens=((*top, FakeBox("Android", 0.45, 0.765)),))
-        self.assertEqual([(0.45, round(0.765 + battle.CARD_BODY, 3))], task.taps, "Android, the one 2-cost card, though Opening Found rates higher")
+        task = self.frames("0/1", screens=((*top, FakeBox("Relentless Endurance", 0.45, 0.765)),))
+        self.assertEqual([(0.45, round(0.765 + battle.CARD_BODY, 3))], task.taps, "Relentless Endurance, the one 2-cost card, though Opening Found rates higher")
 
     def test_an_upgrade_or_a_kit_buff_is_never_given_up_on_a_tie(self):
         prompt = (FakeBox("请选择1张卡牌", 0.5, 0.111, width=600), FakeBox("04/10", 0.505, 0.971))

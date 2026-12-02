@@ -22,8 +22,7 @@ GEAR, STRONG, FAIR, WEAK, AVOID = range(5)
 SORTIE_TIERS = {
     GEAR: (
         "Armament of War", "Armor of the Protector", "Life's Accessory", "Divine Refinement", "Quicksupply", "It's Fine, No Problem",
-        "Mastery: Distortion", "Mastery: Harmonization", "Collecting Distortions", "Collecting Harmonizations", "Rare Equipment Collector",
-        "Rare Equipment Specialist", "Equipment Coming Soon",
+        "Mastery: Distortion", "Mastery: Harmonization", "Equipment Coming Soon",
     ),
     STRONG: (
         "Strengthen the Offensive", "Overflowing Waves", "Saffron Fate", "Ruddy Fate", "Cerulean Fate", "Deadly Intuition", "Steadfast Protection",
@@ -33,7 +32,7 @@ SORTIE_TIERS = {
     FAIR: (
         "A Promised Fate", "Alien Devourer", "Anarchic Reconstruction", "Bits N' Pieces", "Buoyancy", "Caligo's Blessing", "Call of the Unknown",
         "Chance to Resupply", "Cognitive Reconstruction", "Concentrated Offensive", "Critical Exhaust", "Dellang's Backing", "Destined Harmony",
-        "Destiny of Gold", "Diallos's Blessing", "Diallos's Glory", "Decision Postponed", "Epiphanic Inspiration", "Epiphany Chain",
+        "Destiny of Gold", "Diallos's Blessing", "Diallos's Glory", "Decision Postponed", "Epiphany Chain",
         "Equitable Trade", "Exemplary Duplicate", "Feeling Lighter", "Foundational Design", "Giant's Momentum", "Kyrken's Antinomy",
         "Kyrken's Blessing", "Kyrken's Oracle", "Limitless Proliferation", "Morale Boost", "Nihilum's Blessing", "Nihilum's Gaze",
         "Nihilum's Resonance", "Overflowing Insight", "Overload Insight", "Preparations", "Protection Stance", "Purple Fate", "Sacred Inspiration",
@@ -46,7 +45,7 @@ SORTIE_TIERS = {
         "Uncanny Cycle", "Hasty Cleanup",
     ),
     AVOID: (
-        "Convert Tactics", "Dangerous Steps", "Cursed Relic", "Cursed Inspiration", "The Price for Gold", "Twins of Fate", "Pilgrim's Path",
+        "Convert Tactics", "Dangerous Steps", "Cursed Relic", "The Price for Gold", "Twins of Fate", "Pilgrim's Path",
         "Faithless's Path",
     ),
 }
@@ -64,7 +63,6 @@ CHAOS_TIERS = {
     ),
     WEAK: (
         "Abundance", "Breath", "Closure", "Focus", "Purification", "Silence", "Faithless (Diallos)", "Faithless (Kyrken)", "Faithless (Nihilum)",
-        "Faithless (Sekred)", "Faithless (Vytor)",
     ),
     AVOID: ("Kleptomania", "Tenacity", "Greed", "Reverberation", "Loss"),
 }

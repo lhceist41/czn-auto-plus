@@ -79,7 +79,7 @@ SORTIE_TIER_TABLE = "chaos_assault_list@chaos_assault_list.json"
 #
 # Source: https://game8.co/games/Chaos-Zero-Nightmare/archives/558105, updated by hand as new combatants release
 PLAYABLE_COMBATANTS = [
-    "Adelheid", "Amir", "Anika", "Arabella", "Beryl", "Blazebell", "Cassius", "Chizuru", "Diana", "Fei", "Haru", "Heidemarie",
+    "Adelheid", "Amir", "Anika", "Arabella", "Beryl", "Blazebell", "Cassius", "Chizuru", "Dahlia", "Diana", "Fei", "Haru", "Heidemarie",
     "Hilde", "Hugo", "Kayron", "Khalipe", "Lucas", "Luke", "Magna", "Maribell", "Mei Lin", "Mika", "Narja",
     "Nia", "Nine", "Olga", "Orlea", "Owen", "Rei", "Renoa", "Rin", "Rita", "Rossweisse", "Selena", "Sereniel", "Tenebria",
     "Tiphera", "Tressa", "Veronica", "Yuki",

@@ -391,8 +391,8 @@ msgid "Unable to recover Stress through Heals"
 msgstr "Unable to recover Stress through Heals (+4 Stages)"
 
 #. Risk Modifier stages, written by scripts/build_game_data.py
-msgid "On Ravage, unable to gain AP"
-msgstr "On Ravage, unable to gain AP (+3 Stages)"
+msgid "On Ravage by allies, unable to gain AP"
+msgstr "On Ravage by allies, unable to gain AP (+3 Stages)"
 
 #. Risk Modifier stages, written by scripts/build_game_data.py
 msgid "Increase all prices in the Safe Zones and the Dellang Shop by 30% and additionally increase the price of Flash by 100%"

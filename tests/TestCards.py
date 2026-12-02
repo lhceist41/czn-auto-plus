@@ -191,9 +191,9 @@ class TestOrdering(unittest.TestCase):
                 self.assertEqual(expected, played(chosen))
 
     def test_every_hit_of_a_multi_hit_attack_counts(self):
-        # 40% three times is 120%, which beats 100% once. Read as its first hit alone it lost to it. Fan of Daggers writes
-        # its count before the word, "60% x 3 Damage", and was given up to a discard prompt as a 60% card.
-        for attack in ("Aggressive Assault", "Fan of Daggers"):
+        # 40% three times is 120%, which beats 100% once. Read as its first hit alone it lost to it. Shy Gardener writes
+        # its count before the word, "50% x 4 Damage".
+        for attack in ("Aggressive Assault", "Shy Gardener"):
             with self.subTest(attack=attack):
                 chosen = cards.plan(hand(JUSTICE_ATTACK, attack), cards.Board(action_points=1))
                 self.assertEqual(played(chosen), [attack])
@@ -491,6 +491,8 @@ class TestKits(unittest.TestCase):
             ("Dingo Howling goes before the attacks", ("Knife Toss", "Dingo Howling"), cards.Board(), ["Dingo Howling", "Knife Toss"]),
             # Generic play buys Knife Toss's 100% ahead of Fan's 60% x3, and plays it first.
             ("Fan of Daggers leads the attacks", ("Knife Toss", "Fan of Daggers"), cards.Board(), ["Fan of Daggers", "Knife Toss"]),
+            # Its base text reads one 60% hit, which lost the only point to Knife Toss.
+            ("Fan of Daggers is bought for its three hits", ("Knife Toss", "Fan of Daggers"), cards.Board(action_points=1), ["Fan of Daggers"]),
             # Generic play draws first, before any stack is up for the draw to need.
             ("Quick Fix waits for a stack", ("Quick Fix", "Dingo Howling"), cards.Board(), ["Dingo Howling", "Quick Fix"]),
             ("Quick Fix draws first once a stack is up", ("Dingo Howling", "Quick Fix"), cards.Board(last_turn=("Dingo Howling",)),
