@@ -774,10 +774,12 @@ class TestInstalling(unittest.TestCase):
             self.assertIsNot(getattr(task, battle.TURN), ended)
 
     def test_only_a_screen_with_text_on_it_ends_the_turn_when_the_counter_is_gone(self):
-        for description, screen, shown, ends in (
-                ("an Ego's cut-in, which blanks the screen", [], [], False),
-                ("a hand prompt rising, which hides only the counter", [FakeBox(ATTACK, 0.4, 0.75)], [ATTACK], False),
-                ("a fight won by a card", [FakeBox("Victory", 0.5, 0.3)], [], True),
+        # Live, a hit's WEAK and damage number over a hidden hand were taken as off the battle screen, and the turn ended holding 3 cards.
+        for description, screen, shown, back, ends in (
+                ("an Ego's cut-in, which blanks the screen", [], [], 3, False),
+                ("a hand prompt rising, which hides only the counter", [FakeBox(ATTACK, 0.4, 0.75)], [ATTACK], 3, False),
+                ("a hit's numbers, with the same hand back after", [FakeBox("WEAK", 0.5, 0.3)], [], 2, False),
+                ("a fight won by a card", [FakeBox("Victory", 0.5, 0.3)], [], 3, True),
         ):
             with self.subTest(description), upstream(hand(ATTACK, ATTACK)) as (utils_sortie, task):
                 battle.install()
@@ -788,9 +790,10 @@ class TestInstalling(unittest.TestCase):
                 utils_sortie._read_hand_count, utils_sortie._hand_card_names = lambda task: None, lambda task: list(shown)
                 page(task)
                 utils_sortie._read_hand_count, utils_sortie._hand_card_names, task.all_texts = counter, names, []
-                task.hand_cards = hand(ATTACK, ATTACK, ATTACK)
+                task.hand_cards = hand(*[ATTACK] * back)
                 page(task)
                 self.assertEqual(getattr(task, battle.TURN) is not before, ends)
+                self.assertEqual(ends, before.ended)
 
     def test_a_battle_keeps_every_play_until_the_next_node(self):
         # Two turns back is still this fight, but upstream counts the next node on leaving the route screen, before its fight opens.

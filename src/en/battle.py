@@ -515,6 +515,8 @@ class Turn:
         self.kept = tuple(kept)
         # Whether end turn has been pressed, by the picker or by upstream, and not called back since.
         self.ended = False
+        # Whether `ended` is only a guess from a frame that looked off the battle screen, taken back if the same hand returns.
+        self.off_screen = False
         # Egos fired this turn, whether a press has already failed to take, and whether holding EP has been logged.
         self.ego_fires = 0
         self.ego_missed = False
@@ -1310,6 +1312,7 @@ def end_of_turn(task):
             turn.hand.remove(turn.attempted)
         turn.settle()
     turn.ended = True
+    turn.off_screen = False
 
 
 def noting_end_of_turn(task):
@@ -1620,7 +1623,7 @@ def install():
             # Off the battle screen, which is also how a fight won by a card ends without anyone pressing end turn. An Ego's cut-in
             # blanks the whole screen instead, and a hand prompt rising hides only the counter. Live, the cards each added then grew
             # the hand into a false new turn.
-            turn.ended = True
+            turn.ended = turn.off_screen = True
         elif count == 0 and turn is not None and turn.ended:
             # The hand is discarded at end turn, so the next deal is a new turn even when it is no bigger than what was left.
             turn.hand_count = 0
@@ -1637,6 +1640,10 @@ def install():
             setattr(task, DEAL_WAITS, 0)
         if count:
             turn = turn_of(task, count)
+            if turn.off_screen:
+                # A hit's numbers over a hidden hand look the same for a frame. Live, that guess ended a turn holding 3 cards and points.
+                logger.debug("the hand counter is back with no new deal, so the frame off the battle screen did not end the turn")
+                turn.ended = turn.off_screen = False
             if getattr(task, TEAM_WANTED, False) and not (turn.played or turn.attempted):
                 setattr(task, TEAM_WANTED, False)
                 return True
