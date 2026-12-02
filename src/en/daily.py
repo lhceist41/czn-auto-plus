@@ -1402,7 +1402,8 @@ def handle_daily_unlock_banner(task):
 
 
 def handle_daily_held_time(task):
-    """Move the overtime clocks on past a hold through the debug port, and never take the frame.
+    """Move the overtime clocks on past a hold through the debug port, taking a frame only to stop on a Simulation fight
+    that reads after an entry's result.
 
     Ahead of the stuck stop, which takes `remote`'s hold marker off on its first pass after a hold. The marker says only
     that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it. Also records
@@ -1417,7 +1418,10 @@ def handle_daily_held_time(task):
         for clock in (state["park"], state["invest"], state["sim"], state["late"], state["policies"], state["exploration"]):
             if clock["started"] is not None:
                 clock["started"] += held
-    state["auto_read"] = note_sim_auto_lit(task, now)
+    seen = note_sim_auto_lit(task, now)
+    if seen is True:
+        return True
+    state["auto_read"] = seen
     return False
 
 
@@ -4021,14 +4025,16 @@ def note_fight(task, entry, now):
 
 def note_sim_auto_lit(task, now):
     """Record a fight's first frame and a gold Auto read on any in-entry frame carrying the fight's marks, before a
-    handler claims the frame.
+    handler claims the frame. Stops at once when a fight reads after the entry's result.
 
     Returns:
-        A 1-tuple `(state,)` when `auto_on` was read on this pass, else None.
+        True when Daily stopped, a 1-tuple `(state,)` when `auto_on` was read on this pass, else None.
     """
     entry = sim_state(task)["entry"]
-    if entry is None or entry["entered"] is None or entry["result"] is not None or not sim_fight(task):
+    if entry is None or entry["entered"] is None or not sim_fight(task):
         return None
+    if entry["result"] is not None:
+        return sim_fight_stop(task, "a fight showed after the entry's result")
     note_fight(task, entry, now)
     if entry["lit"]:
         return None

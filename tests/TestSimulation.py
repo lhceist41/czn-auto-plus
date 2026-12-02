@@ -1344,6 +1344,40 @@ class TestDialogs(Sim):
                 save.assert_called_once_with(self.task)
                 self.assertNever()
 
+    def test_a_post_result_fight_under_the_unlock_banners_caption_stops_and_saves_on_frame_one(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        cases = (
+            ("fight with white Auto", FIGHT + caption, AUTO_OFF),
+            ("fight with gold Auto", FIGHT + caption, AUTO_ON),
+            ("Battle Prep with fight marks", PREP_TICKED + FIGHT + caption, AUTO_OFF),
+        )
+        for label, texts, frame in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_ON, count=1)
+                self.frames(RESULT, count=1)
+                self.task.clicks.clear()
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(texts, frame, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Stopped: a fight showed after the entry's result. The game is on a fight. "
+                                   "Finish or leave the fight first, go back to the Lobby")
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
+    def test_negative_control_a_post_result_caption_without_fight_marks_keeps_the_banners_behaviour(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.frames(RESULT, count=1)
+        self.task.clicks.clear()
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(caption, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        save.assert_not_called()
+
     def test_the_higher_difficulty_dialog_needs_its_cancel(self):
         self.entered()
         self.frames(without(HIGHER, "取消"), count=6)
