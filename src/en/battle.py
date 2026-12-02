@@ -542,8 +542,12 @@ def play_key(task, key, name=None):
     answer = key_answer(task)
     if answer != PICKED:
         if answer == NO_POINTS:
+            task.log_info(f"the game says not enough AP for key {key}")
             # Waited out, since the next frame would read a toast still up as a spent turn.
             toast_cleared(task)
+        else:
+            # Live, a locked hand ignored every key for 80 minutes, and the old log read that as being out of AP.
+            task.log_info(f"key {key} got no answer from the game")
         return False
     if boss is not None:
         aim(task, boss)
@@ -1492,7 +1496,7 @@ def install():
                 task.log_info(f"read {len(names)} of {count} cards and none worth playing, trying unread key {blind}")
                 turn.blind.add(blind)
                 if not play_key(task, blind):
-                    task.log_info(f"not enough AP for key {blind}, moving on")
+                    task.log_info(f"key {blind} did not play, moving on")
                 return
             if not points:
                 turn.priced_out = [name for name in names if cards.cost(name) > 0 and name not in turn.refused]
@@ -1513,7 +1517,7 @@ def install():
         tested.played(name)
         if not play_key(task, card["key"], name):
             # Live, each unaffordable key waited out its Enter, a few seconds a card. The toast already says it stays in hand.
-            task.log_info(f"not enough AP for {name}, moving on")
+            task.log_info(f"{name} did not play, moving on")
             turn.refused.add(name)
             turn.attempted = None
         elif kits.ends_turn(name):

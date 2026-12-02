@@ -25,7 +25,7 @@ import utils  # noqa: E402
 import utils_chaos  # noqa: E402
 import utils_sortie  # noqa: E402
 
-from src.en import heal, meditation, notify, obtain, rest, stuck  # noqa: E402
+from src.en import handlers, heal, meditation, notify, obtain, rest, stall, stuck  # noqa: E402
 from tests.fakes import FakeBox  # noqa: E402
 
 # Small enough to keep the detector's resize and diff cheap, large enough to survive dividing by four.
@@ -591,6 +591,90 @@ class TestHealing(unittest.TestCase):
                 self.assertIs(False, handler(task))
                 self.assertIs(True, wrapper(handler)(task))
                 self.assertEqual([expected], tapped)
+
+
+class StalledTask:
+    """A battle whose screen has sat unchanged, recording what the stall recovery does to it."""
+
+    def __init__(self, seconds, button=True):
+        """Freeze the screen for a while, with or without the end-turn button showing.
+
+        Args:
+            seconds: How long ago the picture last changed.
+            button: Whether the end-turn button is found on screen.
+        """
+        setattr(self, stuck.CLOCK, time.time() - seconds)
+        self.button = FakeBox("finishturn", 0.92, 0.88) if button else None
+        self.clicks = []
+        self.disabled = False
+        self.name = "mode"
+
+    def find_feature(self, feature_name, box=None):
+        return [self.button] if self.button and feature_name == stall.ego.FINISH_TURN else []
+
+    def box_of_screen(self, *region):
+        return region
+
+    def click_box(self, box):
+        self.clicks.append(box)
+
+    def disable(self):
+        self.disabled = True
+
+    def log_info(self, message, notify=False):
+        pass
+
+    def notification(self, *args, **kwargs):
+        pass
+
+
+class TestStall(unittest.TestCase):
+    """A locked battle hand ignored E for 80 minutes while its end-turn button still took a click."""
+
+    def setUp(self):
+        self.handler = stall.recovering(lambda task: False)
+
+    def test_a_frozen_battle_clicks_the_end_turn_button_once_per_spell(self):
+        task = StalledTask(stall.END_TURN_AFTER + 5)
+        self.assertTrue(self.handler(task))
+        self.assertFalse(self.handler(task))
+        self.assertEqual([task.button], task.clicks)
+        # The click raised a dialog and the screen moved, so the next frozen spell gets its own click.
+        setattr(task, stuck.CLOCK, time.time() - stall.END_TURN_AFTER - 1)
+        self.handler(task)
+        self.assertEqual(2, len(task.clicks))
+
+    def test_a_short_spell_or_no_button_is_left_to_upstream(self):
+        for seconds, button in ((stall.END_TURN_AFTER - 5, True), (stall.END_TURN_AFTER + 5, False)):
+            with self.subTest(seconds=seconds, button=button):
+                task = StalledTask(seconds, button)
+                self.assertFalse(self.handler(task))
+                self.assertEqual([], task.clicks)
+
+    def test_a_screen_frozen_past_the_limit_stops_the_run(self):
+        task = StalledTask(stall.GIVE_UP_AFTER + 1)
+        self.assertTrue(self.handler(task))
+        self.assertTrue(task.disabled)
+        self.assertEqual([], task.clicks)
+
+    def test_both_wrappers_reach_the_real_handler_lists(self):
+        """Notify wraps the same handler first, and a renamed entry there would leave this one off the lists."""
+        # Other modules stand fakes up in `sys.modules`, where the installs find the lists. Everything is put back after, so no later module
+        # reads a wrapped handler.
+        with (
+            mock.patch.dict(sys.modules, utils=utils, utils_sortie=utils_sortie, utils_chaos=utils_chaos),
+            mock.patch.dict(vars(utils)),
+            mock.patch.object(utils_sortie, "PAGE_HANDLERS", list(utils_sortie.PAGE_HANDLERS)),
+            mock.patch.object(utils_chaos, "PAGE_HANDLERS", list(utils_chaos.PAGE_HANDLERS)),
+        ):
+            notify.install(utils)
+            stall.install(utils)
+            for module in (utils_sortie, utils_chaos):
+                entry = next(handler for handler in module.PAGE_HANDLERS if handler.__name__ == "handle_stuck_log")
+                with self.subTest(module=module.__name__):
+                    self.assertIs(utils.handle_stuck_log, entry)
+                    tags = getattr(entry, handlers.WRAPS, ())
+                    self.assertEqual([notify.STUCK_TAG, stall.TAG], [tag for tag in tags if tag in (notify.STUCK_TAG, stall.TAG)])
 
 
 if __name__ == "__main__":

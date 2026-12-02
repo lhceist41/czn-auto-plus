@@ -263,7 +263,7 @@ class TestEgoPlanner(unittest.TestCase):
         def frame_read(**kwargs):
             raise AssertionError("the Egos were read with a breakdown card still in hand")
 
-        task = types.SimpleNamespace(find_feature=lambda **kwargs: True, box_of_screen=lambda *box: None, frame=None)
+        task = types.SimpleNamespace(find_feature=lambda **kwargs: [True], box_of_screen=lambda *box: None, frame=None)
         utils = types.SimpleNamespace(_hand_cards=lambda task: [{"name": "Fear", "key": "1"}, {"name": ATTACK, "key": "2"}])
         with mock.patch.object(ego, "frame_of", frame_read):
             self.assertFalse(ego.take_turn(task, utils, types.SimpleNamespace(ego_fires=0)))
@@ -271,7 +271,7 @@ class TestEgoPlanner(unittest.TestCase):
     def test_only_a_steady_ego_the_bar_can_pay_for_is_previewed(self):
         # Live, Rita's 5-cost Hour of Glory was previewed on 2 EP, then the Ego in F2 fired. And a combatant's art sweeping over the panel
         # was read as a new portrait, so a known Ego was previewed again and the covered look saved.
-        task = types.SimpleNamespace(find_feature=lambda **kwargs: True, box_of_screen=lambda *box: None, log_info=lambda message: None)
+        task = types.SimpleNamespace(find_feature=lambda **kwargs: [True], box_of_screen=lambda *box: None, log_info=lambda message: None)
         utils = types.SimpleNamespace(_hand_cards=lambda task: [])
         portrait, cover = np.array([1.0, 0.0]), np.array([0.0, 1.0])
         previewed = []
