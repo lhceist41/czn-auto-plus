@@ -401,6 +401,8 @@ class Pressed:
         self.toasts = []
         # What reads of a key's answer give once the toasts run out. A card lifted to the middle unless a test says the key got nothing.
         self.picked = [FakeBox("Attack", 0.505, 0.593)]
+        # What a cropped read of just the hand row gives.
+        self.hand_row = []
 
     def send_key(self, key):
         self.keys.append(key)
@@ -412,6 +414,8 @@ class Pressed:
             return self.toasts.pop(0) if self.toasts else []
         if region == battle.KEY_ANSWER_REGION:
             return self.toasts.pop(0) if self.toasts else self.picked
+        if region == battle.HAND_ROW:
+            return self.hand_row
         return self.prompt_hand if region == battle.PROMPT_HAND else self.progress
 
     def box_of_screen(self, *region):
@@ -450,6 +454,7 @@ def upstream(hand_cards, smart=True, action_points=True, egos=(), weakness=None)
     """
     utils = types.ModuleType("utils")
     utils._get_config_value = lambda task, key, default: task.config.get(key, default)
+    utils._simplify_texts = lambda texts: texts
     utils_sortie = types.ModuleType("utils_sortie")
     utils_sortie._hand_cards = lambda task: task.hand_cards
     # The counter, which a test reading the hand short of it sets on the task.
@@ -616,20 +621,32 @@ class TestInstalling(unittest.TestCase):
 
     def test_the_hand_is_only_read_once_for_one_ocr_pass(self):
         # Upstream reads the hand twice a frame and the picker would make it three. Each read logs a line per
-        # box on screen, so on the busiest screen in the game that is the difference worth removing.
-        with upstream(hand(ATTACK)) as (utils_sortie, task):
+        # box on screen, so on the busiest screen in the game that is the difference worth removing. An empty hand
+        # keeps an empty read from adding a crop of the hand row.
+        with upstream([]) as (utils_sortie, task):
             battle.install()
             utils_sortie._hand_card_names(task)
             utils_sortie._hand_card_names(task)
             self.assertEqual(len(utils_sortie.name_reads), 1)
 
     def test_the_next_ocr_pass_reads_the_hand_again(self):
-        with upstream(hand(ATTACK)) as (utils_sortie, task):
+        with upstream([]) as (utils_sortie, task):
             battle.install()
             utils_sortie._hand_card_names(task)
             task.all_texts = []
             utils_sortie._hand_card_names(task)
             self.assertEqual(len(utils_sortie.name_reads), 2)
+
+    def test_an_empty_read_takes_the_hand_row_read_on_its_own(self):
+        # Live, holo art hid a raised 0-cost Counterblade from the full frame, so the hand read empty and the
+        # bot pressed End Turn on a playable card. A crop of just the row read it at 0.99.
+        counterblade, attack = FakeBox("Counterblade", 0.648, 0.762), FakeBox(ATTACK, 0.4, 0.76)
+        for description, full, expected in (("empty", [], [counterblade]), ("read", [attack], [attack])):
+            with self.subTest(description), upstream(hand(ATTACK)) as (utils_sortie, task):
+                utils_sortie._hand_card_names = lambda task_: list(task_.all_texts)
+                task.counter, task.all_texts, task.hand_row = 1, full, [counterblade]
+                battle.install()
+                self.assertEqual(expected, utils_sortie._hand_card_names(task))
 
     def test_reading_the_hand_does_not_shout_every_box_at_the_log(self):
         # Upstream prints one line per box on screen from inside this read, plus two summaries - a debugging

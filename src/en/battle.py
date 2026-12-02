@@ -1393,6 +1393,14 @@ def install():
         # dropped to debug rather than removed: `python main_debug.py` still shows it when the filter misreads.
         with standing_in(task, log_info=logger.debug):
             names = read_names(task)
+            # Holo art on a free card can hide its name from the full-frame pass, and an empty read ends the turn
+            # with that card still raised. A crop of just the row reads it. Only an empty read is checked, since
+            # a partial one still plays a card and the crop would otherwise run on every frame with a lowered card.
+            if not names and utils_sortie._read_hand_count(task):
+                with standing_in(task, all_texts=utils._simplify_texts(task.ocr(*HAND_ROW))):
+                    names = read_names(task)
+                if names:
+                    logger.debug(f"the hand row alone read {[box.name for box in names]} where the full frame read none")
         setattr(task, HAND_CACHE, (task.all_texts, names))
         return names
 
