@@ -898,7 +898,8 @@ class TestInstalling(unittest.TestCase):
         task = Pressed([])
         for name, digits, expected in (
                 ("rbidenEctasyofVolence", [FakeBox("8", 0.5, 0.5)], 8),
-                ("rbidenEctasyofVolence", [], cards.ASSUMED_COST),
+                # A name the data does not know.
+                ("Unheard Of", [], cards.ASSUMED_COST),
                 # Live, Mutation's free copy read no digit and was taken for 8.
                 ("Forbidden: Ecstasy of Violence", [], 0),
         ):

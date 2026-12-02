@@ -5,6 +5,8 @@ Names are folded before matching, because neither the reader nor the client spel
 
 import re
 from collections import Counter
+from difflib import SequenceMatcher
+from difflib import get_close_matches
 from typing import NamedTuple
 
 from ok import Logger
@@ -52,6 +54,12 @@ SHORTEST_WORTH_GUESSING = 6
 # long name to fit, and live `Harmonization: Criticism of Discord` came back as `HarmonizationcicimofDicord`, five short of 31.
 # Across 5,018 readings in the logs, one in six named no card wrongly.
 LETTERS_PER_DROP = 6
+# A long reading that both misses and swaps letters is matched on how alike it is overall, once nothing stricter answers. Live,
+# "distortionhorifyingmemd" scored 0.90 against Distortion: Horrifying Memory and 0.69 against the next card of its family.
+SHORTEST_CLOSE = 15
+CLOSE_ENOUGH = 0.8
+# How far ahead of the runner-up the closest name must be, so a reading between two names is left alone.
+CLOSE_MARGIN = 0.1
 
 
 class Lookup(NamedTuple):
@@ -108,6 +116,27 @@ class Lookup(NamedTuple):
             return None
         logger.info(f"reading 「{folded}」 as {found[0]}, {how}")
         return found[0]
+
+    def closest(self, folded):
+        """Find the one real name a long reading is most alike, clear of every other.
+
+        The last resort, after `look_up` and any pass that knows the deck, since a reading cut at the front scores closest to a name
+        without its prefix - "n:Spore Harvestel" to Spore Harvester over Bloom: Spore Harvester.
+
+        Args:
+            folded: The reading, already folded.
+
+        Returns:
+            The canonical name, or None when the reading is short, nothing is close enough, or two names are near alike.
+        """
+        if len(folded) < SHORTEST_CLOSE:
+            return None
+        near = get_close_matches(folded, self.exact, n=2, cutoff=CLOSE_ENOUGH - CLOSE_MARGIN)
+        scores = [SequenceMatcher(None, folded, known).ratio() for known in near]
+        if not scores or scores[0] < CLOSE_ENOUGH or len(scores) > 1 and scores[0] - scores[1] < CLOSE_MARGIN:
+            return None
+        logger.info(f"reading 「{folded}」 as {self.exact[near[0]]}, the closest")
+        return self.exact[near[0]]
 
 
 

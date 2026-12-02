@@ -326,7 +326,7 @@ def canonical(name, party=frozenset(), deck=frozenset()):
     # The reader also cuts a name short while the hand animates, so "Knife Tos" arrives for "Knife Toss".
     # Only an unambiguous stub is repaired: two cards start "Attac", and guessing between them would be
     # worse than leaving the reading alone for the label test to deal with.
-    known = stub_card(stub, party, deck) or deck_card(stub, deck)
+    known = stub_card(stub, party, deck) or deck_card(stub, deck) or CARD_INDEX.closest(stub)
     if known:
         return known
     archetype = ARCHETYPE_READ.search(stub)

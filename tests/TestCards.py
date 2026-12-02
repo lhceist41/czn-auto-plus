@@ -407,6 +407,15 @@ class TestReadingNames(unittest.TestCase):
             with self.subTest(description):
                 self.assertEqual(cards.canonical(reading, deck=held), expected)
 
+    def test_a_long_reading_that_drops_and_swaps_letters_goes_to_the_closest_name(self):
+        # Live, "Distortion: Horifying Memd" matched no card, was valued as an unknown card, and was played ahead of Hew.
+        for reading, expected in (("Distortion: Horifying Memd", "Distortion: Horrifying Memory"),
+                                  ("Distortion:Hriyin Memon", "Distortion: Horrifying Memory"),
+                                  # Too little is left to tell Horrifying Memory from Dominion.
+                                  ("Distortion: Horniy", "Distortion: Horniy")):
+            with self.subTest(reading):
+                self.assertEqual(cards.canonical(reading), expected)
+
     def test_a_card_the_deck_creates_settles_a_clipped_reading(self):
         # Live, a crowded hand cut Contaminated Spore short, and "Contaminat" also fits Contamination, which nobody in the deck makes.
         held = cards.holdable(frozenset({"Bloom: Spore Harvester", "Rewind"}))
