@@ -1408,6 +1408,38 @@ class TestDialogs(Sim):
         self.assertStopped("a fight showed outside an entry")
         save.assert_called_once_with(self.task)
 
+    def test_a_dialog_with_the_fights_marks_outside_an_entry_stops_like_a_fight_and_saves_once(self):
+        cases = (
+            ("higher Difficulty", HIGHER),
+            ("higher Difficulty without cancel", without(HIGHER, "取消")),
+            ("Battle Prep", PREP),
+            ("Battle Prep ticked", PREP_TICKED),
+            ("Battle Prep without cancel", without(PREP, "取消")),
+        )
+        for label, dialog in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.planned()
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(dialog + FIGHT, AUTO_ON, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Stopped: a fight showed outside an entry Daily made. The game is on a fight. "
+                                   "Finish or leave the fight first, go back to the Lobby")
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
+    def test_negative_control_dialogs_without_the_fights_marks_outside_an_entry_save_nothing(self):
+        for label, dialog, place in (("higher Difficulty", HIGHER, "the higher Difficulty dialog"),
+                                     ("Battle Prep", PREP_TICKED, "Battle Prep Confirmation")):
+            with self.subTest(label):
+                self.setUp()
+                self.planned()
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(dialog, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"outside an entry Daily made. The game is on {place}. Go back to the Lobby")
+                save.assert_not_called()
+
     def test_the_other_simulation_stops_save_as_before(self):
         """Battle Prep's level stop saves nothing; the unknown frame during an entry is saved once, by its own handler."""
         self.entered()

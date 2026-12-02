@@ -4041,13 +4041,15 @@ def handle_daily_sim_higher(task):
     if enter is None:
         return False
     sim_arrive(task, "higher")
+    fight = sim_fight(task)
     entry = sim_state(task)["entry"]
     if entry is None or entry["entered"] is None:
+        if fight:
+            return sim_fight_stop(task, "a fight showed outside an entry Daily made")
         return sim_stop(task, "the higher Difficulty dialog showed outside an entry Daily made", "the higher Difficulty dialog")
     if entry["result"] is not None or entry["taken"] is not None:
         return sim_stop(task, "the higher Difficulty dialog showed after the entry's " + ("result" if entry["result"] is not None else "Aether was taken"),
                         "the higher Difficulty dialog", fight=entry["result"] is None)
-    fight = sim_fight(task)
     if fight:
         note_fight(task, entry, time.monotonic())
     if entry["fight"] is not None:
@@ -4094,13 +4096,15 @@ def handle_daily_sim_prep(task):
     if prep is None:
         return False
     sim_arrive(task, "prep")
+    fight = sim_fight(task)
     sim = sim_state(task)
     entry, (level, enter, ticked) = sim["entry"], prep
     if entry is None or entry["entered"] is None or entry["result"] is not None:
+        if fight:
+            return sim_fight_stop(task, "a fight showed outside an entry Daily made")
         return sim_stop(task, "Battle Prep showed outside an entry Daily made", "Battle Prep Confirmation")
     if entry["taken"] is not None:
         return sim_stop(task, "Battle Prep showed after the entry's Aether was taken", "Battle Prep Confirmation", fight=True)
-    fight = sim_fight(task)
     if fight:
         note_fight(task, entry, time.monotonic())
     if level is not None and level != PLAN_LEVEL[entry["plan"].difficulty]:
