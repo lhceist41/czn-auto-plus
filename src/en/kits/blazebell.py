@@ -6,8 +6,8 @@ spends leftover points on Blue Flame even at full HP, which resets the stack, an
 
 import re
 
-from src.en.game_battle import CARD_CATEGORY, CARD_COST, CARD_OWNER, COMBATANT_ATTRIBUTE
-from src.en.kits.kit import ATTACK_CATEGORY, PHASE_ATTACK, PHASE_OTHER, PHASE_PRIME, Kit, base_name, owned, text
+from src.en.game_battle import CARD_CATEGORY, CARD_COST, COMBATANT_ATTRIBUTE
+from src.en.kits.kit import ATTACK_CATEGORY, PHASE_ATTACK, PHASE_OTHER, PHASE_PRIME, Kit, attribute, base_name, owned, text
 
 BLUE_FLAME = "Blue Flame"
 EMBERS = "Fluttering Embers"
@@ -32,7 +32,7 @@ def other_attribute(name):
     Returns:
         True for another attribute's card. A card with no owner has no attribute, so it never counts.
     """
-    return COMBATANT_ATTRIBUTE.get(CARD_OWNER.get(base_name(name), "")) not in (None, OWN_ATTRIBUTE)
+    return attribute(name) not in (None, OWN_ATTRIBUTE)
 
 
 class Blazebell(Kit):
