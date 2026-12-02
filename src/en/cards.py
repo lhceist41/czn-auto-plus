@@ -98,6 +98,9 @@ HEAL = re.compile(r"^Heal (\d+)%", re.MULTILINE)
 # A line of damage that lands on every enemy, as in Vulture Ejection's "120% Defense-Based Damage to all enemies". The data's own target
 # misses some, Diagonal Slash among them. "To random enemies" spreads its hits instead, so that stays one target's worth.
 ALL_ENEMIES = re.compile(r"\bto all enemies\b")
+# A card that opens on an Extra Attack, as Promise VOW's "300% Extra Attack" or a Ballista's, is read as that much Damage. Only the opening line
+# counts: further down, one is a condition or a discard trigger, as in a Blast Bouquet Epiphany's Shield Break hit or Cupid Shot's per-Bullet hit.
+EXTRA_ATTACK = re.compile(r"\A(\d+)% Extra Attack")
 # A card that makes the next attack hit harder, or the target take more - "Add 1 Hit(s) to the next Attack Card", "+X% Damage
 # Amount to the next Bullet card", "2 Vulnerable". Played after the attacks, as its category alone left it, it lands on nothing.
 PRIME = re.compile(r"(?:Damage Amount|Hit\(s\)|Proc)[^|\n]*?\bnext\b[^|\n]*?\b(?:Attack|Bullet|Bind) Card"
@@ -455,7 +458,7 @@ def figures(text):
     Returns:
         The `Features` the text states, leaving out its "Retain:" lines.
     """
-    text = RETAIN_LINE.sub("", text)
+    text = EXTRA_ATTACK.sub(r"\1% Damage", RETAIN_LINE.sub("", text))
     return Features(
         damage=damage_in(text),
         shield=sum(int(found) for found in SHIELD.findall(text)),

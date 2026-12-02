@@ -1,8 +1,7 @@
-"""Dahlia: price the Promise cards' Extra Attacks, lay Rendez-vous before the attacks, and count Blooming Charge's stacks.
+"""Dahlia: lay Rendez-vous before the attacks, and count the Blooming Energy stacks a card feeds once Blooming Charge is up.
 
-The generic picker reads only "N% Damage", so Promise VOW and Promise LUV, whose hits are Extra Attacks, rate as unread 100s. It plays Bloom
-Booster among the attacks its Rendez-vous should buff, and Promise LUV before VOW's boost lands or a Bouquet's new LUV can fuse into it. Once
-Blooming Charge is up, each card its trigger counts also stacks the Blooming Energy hit that fires at the end of the turn.
+The generic picker plays Bloom Booster among the attacks its Rendez-vous should buff. It also prices each card by its own text alone, which
+says nothing of the stack it adds, under the deck's version of Blooming Charge, to the Blooming Energy hit that fires at the end of the turn.
 """
 
 import re
@@ -10,18 +9,15 @@ from functools import lru_cache
 
 from src.en.game_battle import CARD_CATEGORY, CARD_OWNER, COMBATANT_ATTRIBUTE
 from src.en.game_text import DESCRIPTIONS
-from src.en.kits.kit import ATTACK_CATEGORY, PHASE_ATTACK, PHASE_PRIME, Kit, base_name, count, owned, text
+from src.en.kits.kit import ATTACK_CATEGORY, PHASE_PRIME, Kit, base_name, count, owned, text
 
 NAME = "Dahlia"
+# Her plain 100% Damage basic, whose rating carries the weakness and Invulnerable a turn gives her damage.
 SHOT = "Blooming Shot"
 CHARGE = "Blooming Charge"
-VOW = "Promise VOW"
-# Made at 3 Anticipation, so the data gives it no owner and `owned` cannot find it through a "Create" line.
-LUV = "Promise LUV"
-OWN = owned(NAME) | {LUV}
+# Promise LUV is made at 3 Anticipation, so the data gives it no owner and `owned` cannot find it through a "Create" line.
+OWN = owned(NAME) | {"Promise LUV"}
 JUSTICE = COMBATANT_ATTRIBUTE[NAME]
-# The hit a Promise card opens with, as in "300% Extra Attack". One Bind stack is assumed, since the stack count is not read.
-EXTRA_ATTACK = re.compile(r"^(\d+)% Extra Attack")
 # The Blooming Energy card a Blooming Charge version makes, as in "create X Blooming Energy: Surge in Draw Pile".
 MAKES = re.compile(r"create X (Blooming Energy(?:: [\w ]+?)?) in Draw Pile")
 # What each Bind stack adds to that card's hit, as in "+60% base Damage Amount for each".
@@ -66,29 +62,15 @@ def stack_percent(charge):
 
 
 class Dahlia(Kit):
-    """Prices VOW and LUV, plays Bloom Booster first and LUV last among the attacks, and keeps both Promise cards from an Invulnerable enemy."""
+    """Plays Bloom Booster ahead of the attacks, and adds what each card feeds Blooming Energy to its value."""
 
     name = NAME
     cards = OWN
-    # Rendez-vous buffs the next Justice attacks. VOW raises LUV's damage until LUV is played, and a new LUV fuses into one still in hand.
-    places = {"Bloom Booster": PHASE_PRIME, VOW: PHASE_ATTACK - 0.25, LUV: PHASE_ATTACK + 0.5}
-
-    def held(self, name, board):
-        """Keep the Promise cards while no damage lands, since both Retain and LUV Exhausts when played.
-
-        Args:
-            name: The card in question.
-            board: The `cards.Board` it would be played into.
-
-        Returns:
-            True for VOW or LUV on a turn an enemy shows Absolute Invincibility.
-        """
-        return board.invulnerable and base_name(name) in (VOW, LUV)
+    # Rendez-vous raises the damage of the next Justice attacks, so it has to land before them.
+    places = {"Bloom Booster": PHASE_PRIME}
 
     def worth(self, name, board, base, rate):
-        """Price a Promise card by its Extra Attack, and add the Blooming Energy stacks a card feeds once Blooming Charge is up.
-
-        Both are priced off Blooming Shot's plain 100% Damage, so they take the weakness and Invulnerable the turn gives Dahlia's damage.
+        """Add the Blooming Energy stacks a card feeds once Blooming Charge is up, priced off Blooming Shot's 100%.
 
         Args:
             name: The card being valued.
@@ -99,14 +81,9 @@ class Dahlia(Kit):
         Returns:
             The value to plan with.
         """
-        card = base_name(name)
-        hit = EXTRA_ATTACK.match(text(name, board)) if card in (VOW, LUV) else None
         charge = text(CHARGE, board) if count(board.battle, {CHARGE}) else ""
-        added = stacks(card, charge) * stack_percent(charge)
-        if not hit and not added:
-            return base
-        percent = rate(SHOT) / 100
-        return (int(hit[1]) * percent if hit else base) + added * percent
+        added = stacks(base_name(name), charge) * stack_percent(charge)
+        return base + added * rate(SHOT) / 100 if added else base
 
 
 KIT = Dahlia()

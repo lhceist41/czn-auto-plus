@@ -38,6 +38,8 @@ RIN_DECK = {"Dark Mist Sword: First Form": next(text for text in EPIPHANIES["Dar
 JUSTICE_EMBERS = next(text for text in EPIPHANIES["Fluttering Embers"] if "Damage Amount" in text)
 # Dahlia's Blooming Charge that makes 2 Surge whenever any ally's Justice card is played.
 JUSTICE_CHARGE = next(text for text in EPIPHANIES["Blooming Charge"] if "Justice Card" in text)
+# A Blast Bouquet whose 400% Extra Attack lands only on a Shield Break, further down its text.
+SHIELD_BREAK_BOUQUET = next(text for text in EPIPHANIES["Blast Bouquet"] if "Extra Attack" in text)
 # Two Action Points for 220% damage, which is better value per point than 100% for one.
 BIG_ATTACK = "Charge Launcher"
 # Spends every Action Point left rather than a fixed number.
@@ -203,6 +205,13 @@ class TestOrdering(unittest.TestCase):
     def test_a_retain_effect_is_not_counted_on_play(self):
         # Diallos's Declaration shields only when it is kept in hand, so playing it is worth its draw alone.
         self.assertEqual(cards.features("Diallos's Declaration"), cards.Features(damage=0, shield=0, draw=1))
+
+    def test_only_an_opening_extra_attack_counts_as_damage(self):
+        # Promise LUV's 210% read as nothing and tied Blooming Shot's 100%. Further down, a Blast Bouquet's 400% waits on a Shield Break.
+        for effect, damage, spread in ((cards.text_of("Promise LUV"), 210, 0), (cards.text_of("Giant Ballista"), 150, 150), (SHIELD_BREAK_BOUQUET, 530, 0)):
+            with self.subTest(effect=effect):
+                found = cards.figures(effect)
+                self.assertEqual((found.damage, found.spread), (damage, spread))
 
 
 class TestSpendsEverything(unittest.TestCase):
@@ -827,20 +836,13 @@ class TestKits(unittest.TestCase):
              ["Fluttering Embers", "Rapid Slash"]),
         ))
 
-    def test_dahlia_prices_her_promises_and_lays_rendezvous_first(self):
-        """Promise VOW and LUV hit as Extra Attacks, Bloom Booster's Rendez-vous buffs the attacks after it, and Blooming Charge stacks."""
+    def test_dahlia_lays_rendezvous_first_and_feeds_blooming_energy(self):
+        """Bloom Booster's Rendez-vous buffs the attacks after it, and once Blooming Charge is up each card it counts stacks Blooming Energy."""
         charged = ("Blooming Charge",)
         self.plays((
-            # Generic play reads no "Damage" on LUV and rates it level with the 100% Shot.
-            ("LUV is bought for its 210% Extra Attack", ("Blooming Shot", "Promise LUV"), cards.Board(action_points=1), ["Promise LUV"]),
             # Generic play plays the 240% Bouquet first, and Rendez-vous lands after it.
             ("Bloom Booster goes before the attacks", ("Blast Bouquet", "Bloom Booster"), cards.Board(action_points=2),
              ["Bloom Booster", "Blast Bouquet"]),
-            ("VOW boosts LUV, and LUV waits for the Bouquet's Anticipation", ("Promise LUV", "Blast Bouquet", "Promise VOW"), cards.Board(),
-             ["Promise VOW", "Blast Bouquet", "Promise LUV"]),
-            # LUV Exhausts when played, and both Retain.
-            ("the Promise cards are kept from an Invulnerable enemy", ("Promise VOW", "Promise LUV", "Petal Guard"), cards.Board(invulnerable=True),
-             ["Petal Guard"]),
             # Generic play takes Sereniel's 100% on the tie, and Blooming Energy loses a stack.
             ("Blooming Charge tips Dahlia's own card", ("Pulse Fire", "Blooming Shot"), cards.Board(action_points=1, battle=charged),
              ["Blooming Shot"]),
