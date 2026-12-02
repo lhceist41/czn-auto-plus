@@ -41,6 +41,9 @@ RAISED_LABELS = ("攻击", "强化", "技能", "咒术", "状态异常", "诅咒
 LABEL_INSET = 0.034
 # The fewest letters an English reading needs before it counts as a type label rather than a stray glyph.
 LABEL_LETTERS = 4
+# How long a blank hand right after a play waits before one more look at the hand row. Live, ~1 in 7 blank reads on the first frame
+# after a play was a card still rising, and a whole frame's wait on the rest would cost more than the game's warning does.
+SECOND_LOOK = 0.25
 # The combatants in the party, parked on the task. Read off the Combatants screen at the start of a run, then topped up from the
 # owners of cards read in hand.
 PARTY = "_en_party"
@@ -216,14 +219,12 @@ _patched = False
 
 
 Blind = collections.namedtuple("Blind", [
-    # The hand size the counter read when the last key was pressed.
-    "count",
     # The last key pressed, or None before the first.
     "key",
     # Keys known to hold a card the game would not take, as a frozenset of key strings.
     "refused",
-    # Whether Enter has followed the last key. Held back a frame, since the game refuses a card at its key.
-    "confirmed",
+    # Whether the game played the last key's card, as `play_key` read its answer.
+    "played",
     # Whether the last key tried the card that slid onto a key that just played at 0 AP. If it is refused, the game is asked again.
     "probe",
 ])
@@ -479,6 +480,8 @@ class Turn:
         # Plays of a card with Retrieve that it came back to hand from, this battle, against its `cards.RETRIEVES` allowance.
         self.retrieved = collections.Counter(retrieved)
         self.attempted = None
+        # Whether the hand row has had its second look since `attempted` was pressed, so a blank hand is looked at once a play.
+        self.looked_again = False
         self.attempted_copies = 0
         # The draw toasts up when that card's key was pressed, so one it brings up can be told from those already there.
         self.draws_at_press = 0
@@ -928,9 +931,7 @@ def note_hand_read(task, utils_sortie):
     count = utils_sortie._read_hand_count(task)
     if not count:
         return count
-    # A card raised by a blind key shows its rules text in the name band, and that key still waits on its Enter.
-    blind = getattr(task, BLIND, None)
-    if utils_sortie._hand_card_names(task) and not (blind and blind.key and not blind.confirmed):
+    if utils_sortie._hand_card_names(task):
         setattr(task, UNREAD_HAND, None)
         setattr(task, BLIND, None)
     elif getattr(task, UNREAD_HAND, None) is None:
@@ -1005,18 +1006,10 @@ def press_unread(task, count):
     callbacks = getattr(task, UNREAD_HAND, None)
     if not count or not callbacks or callbacks >= CALLBACKS:
         return False
-    last = getattr(task, BLIND, None) or Blind(count, None, frozenset(), True, False)
+    last = getattr(task, BLIND, None) or Blind(None, frozenset(), False, False)
     refused = last.refused
     probe = ask_again = False
-    if last.key and not last.confirmed:
-        if not out_of_points(task):
-            confirm(task)
-            setattr(task, BLIND, last._replace(confirmed=True))
-            return True
-        task.log_info(f"not enough AP for key {last.key}, so it is not confirmed")
-        refused |= {last.key}
-        ask_again = last.probe
-    elif last.key and count != last.count:
+    if last.key and last.played:
         # The last key played, and every card right of it slid one key left, so the card now on that key is tried next.
         # Going back through end turn instead cost 6.5s a card, for the game to say the same thing again.
         refused = frozenset(key for key in refused if int(key) < int(last.key))
@@ -1032,12 +1025,12 @@ def press_unread(task, count):
         return False
     if ask_again:
         setattr(task, UNREAD_HAND, 0)
-        setattr(task, BLIND, Blind(count, None, refused, True, False))
+        setattr(task, BLIND, Blind(None, refused, False, False))
         return False
     task.log_info(f"the game says a card can still be played but none of {count} reads, trying key {key}")
-    task.send_key(key)
-    task.sleep(AFTER_KEY)
-    setattr(task, BLIND, Blind(count, key, refused, False, probe))
+    # The game answers the key in the same frame. Live, waiting a frame to confirm each key, then another to see the hand shrink, cost
+    # ~3.5s a key, and a 7-card sweep ran 25s.
+    setattr(task, BLIND, Blind(key, refused, play_key(task, key), probe))
     return True
 
 
@@ -1393,6 +1386,20 @@ def install():
                           f"{[(card['name'], card['key']) for card in hand]}")
         return hand
 
+    def read_row(task):
+        """Read the hand row on its own, for a name the full-frame pass missed.
+
+        Args:
+            task: The running task, inside `standing_in` with upstream's per-box log dropped to debug.
+
+        Returns:
+            The name boxes the row reads, and the type label boxes raised in it.
+        """
+        row = utils._simplify_texts(task.ocr(*HAND_ROW))
+        with standing_in(task, all_texts=row):
+            names = read_names(task)
+        return names, [box for box in row if in_region(box, HAND_ROW, task.width, task.height) and is_label(box.name)]
+
     def _hand_card_names(task):
         """Read the hand's card names once per OCR pass rather than once per caller.
 
@@ -1419,15 +1426,12 @@ def install():
             # a partial one still plays a card and the crop would otherwise run on every frame with a lowered card.
             unnamed = []
             if not names and utils_sortie._read_hand_count(task):
-                row = utils._simplify_texts(task.ocr(*HAND_ROW))
-                with standing_in(task, all_texts=row):
-                    names = read_names(task)
+                names, labels = read_row(task)
                 if names:
                     logger.debug(f"the hand row alone read {[box.name for box in names]} where the full frame read none")
                 else:
                     # Where each raised card's name would start, from the type label under it, for a card whose name never reads.
-                    unnamed = [centre_of(box, task.width, task.height)[0] - LABEL_INSET for box in row
-                               if in_region(box, HAND_ROW, task.width, task.height) and is_label(box.name)]
+                    unnamed = [centre_of(box, task.width, task.height)[0] - LABEL_INSET for box in labels]
         setattr(task, HAND_CACHE, (task.all_texts, names, unnamed))
         return names
 
@@ -1446,6 +1450,20 @@ def install():
         utils_sortie._hand_card_names(task)
         _, _, unnamed = getattr(task, HAND_CACHE)
         return next((key for key in (key_at(left, count) for left in unnamed) if key and key not in tried), None)
+
+    def second_look(task):
+        """Read the hand row once more on a fresh frame, for a card still rising after a play.
+
+        Args:
+            task: The running task, whose hand read came up blank on the first frame after a play.
+
+        Returns:
+            The names, or failing those the type labels, raised in the hand row. Empty when it is still blank.
+        """
+        task.sleep(SECOND_LOOK)
+        with standing_in(task, log_info=logger.debug):
+            names, labels = read_row(task)
+        return [box.name for box in names or labels]
 
     def _try_all_card_keys(task, count):
         """Play the best card in hand, in place of pressing every key in turn.
@@ -1566,6 +1584,7 @@ def install():
         task.log_info(f"playing {name} for {cards.price(card)} AP on key {card['key']}, "
                       f"worth {cards.value(name, state):.0f}")
         turn.attempted = name
+        turn.looked_again = False
         turn.ego_opened = None
         turn.attempted_copies = names.count(name)
         turn.draws_at_press = draws_shown(task)
@@ -1638,6 +1657,13 @@ def install():
                     if not play_key(task, key):
                         task.log_info(f"key {key} did not play, moving on")
                     return True
+                if turn.attempted is not None and not turn.looked_again:
+                    turn.looked_again = True
+                    raised = second_look(task)
+                    if raised:
+                        task.log_info(f"a second look {SECOND_LOOK}s after {turn.attempted} found {raised} rising, so the turn goes on")
+                        return True
+                    logger.debug(f"a second look {SECOND_LOOK}s after {turn.attempted} found the hand still blank")
         with standing_in(utils_sortie, random=EgoChoice(task, utils_sortie.random)), standing_in(task, send_key=noting_end_of_turn(task)):
             return original_page(task)
 

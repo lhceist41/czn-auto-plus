@@ -1107,6 +1107,20 @@ class TestCallingBackTheTurn(unittest.TestCase):
                 self.assertEqual(keys, task.keys)
                 self.assertEqual(asked, len(utils_sortie.asked))
 
+    def test_a_blank_read_after_a_play_looks_again_before_ending_the_turn(self):
+        # Live, the next card was still rising on the first frame after a play, the turn was ended, and the game warned it could still play.
+        rising = FakeBox(ATTACK, 0.4, 0.76)
+        for description, after_wait, asked in (("a card rises", [rising], 0), ("still blank", [], 1)):
+            with self.subTest(description), upstream([]) as (utils_sortie, task):
+                utils_sortie._hand_card_names = lambda task_: list(task_.all_texts)
+                task.counter = 1
+                task.sleep = lambda seconds: setattr(task, "hand_row", after_wait) if seconds == battle.SECOND_LOOK else None
+                battle.install()
+                battle.turn_of(task, 1).attempted = ATTACK
+                handlers_of(utils_sortie)["handle_battle_page"](task)
+                self.assertEqual(asked, len(utils_sortie.asked))
+                self.assertEqual([], task.keys)
+
     def test_an_empty_counter_before_the_deal_does_not_end_the_turn(self):
         # Live, a Story fight opened on 00/10 under the Start Turn banner, and upstream ended its first turn before the cards came.
         for case, ended in (("first turn", None), ("next turn", True), ("cards all played", False)):
@@ -1190,27 +1204,27 @@ class TestCallingBackTheTurn(unittest.TestCase):
             page(task)
             task.all_texts = list(CARDS_LEFT_PROMPT)
             self.assertTrue(cards_left(task))
-            # A key the game turns down at once is not confirmed, which saves the 2s wait on Enter. Key 2 plays with the readout dark,
-            # so only the card that slid onto it is tried before the warning is asked again: live, the keys after it went on into a hand
-            # at 0 AP, 4s each, for 35s.
+            task.all_texts = []
+            # Key 1 is refused and key 2 plays with the readout dark, so only the card that slid onto key 2 is tried before the warning
+            # is asked again: live, the keys after it went on into a hand at 0 AP, 4s each, for 35s.
             toast = [FakeBox("Not enough AP.", 0.5, 0.52)]
-            for counter, texts in ((4, []), (4, toast), (4, []), (3, []), (3, toast), (3, [])):
-                task.counter = counter
-                task.all_texts = list(texts)
+            for counter, answers in ((4, [toast, []]), (4, []), (3, [toast, []]), (3, [])):
+                task.counter, task.toasts = counter, list(answers)
                 page(task)
             self.assertEqual(task.keys, ["1", "2", battle.CONFIRM_KEY, "2"])
             # The next warning picks up where it stopped. Live, a restart from key 1 retried cards the game had already refused.
             task.all_texts = list(CARDS_LEFT_PROMPT)
             self.assertTrue(cards_left(task))
-            for texts in ([], toast):
-                task.all_texts = list(texts)
+            task.all_texts = []
+            for answers in ([toast, []], []):
+                task.toasts = list(answers)
                 page(task)
             self.assertEqual(task.keys, ["1", "2", battle.CONFIRM_KEY, "2", "3"])
             # Every key tried, so the game's next check is the end of the turn.
             task.all_texts = list(CARDS_LEFT_PROMPT)
             self.assertFalse(cards_left(task))
 
-    def test_a_blind_key_that_plays_with_points_left_tries_the_card_that_slid_onto_it(self):
+    def test_a_blind_key_that_plays_tries_the_card_that_slid_onto_it(self):
         # Live, each card played this way went back through end turn and the game's warning, 6.5s a card. At 0 AP that was a run of
         # holographic 0 AP Homing Lasers, one round trip each.
         for points in (True, False):
@@ -1223,26 +1237,10 @@ class TestCallingBackTheTurn(unittest.TestCase):
                 task.all_texts = list(CARDS_LEFT_PROMPT)
                 self.assertTrue(handlers["handle_cards_left"](task))
                 task.all_texts = []
-                for counter in (3, 3, 2, 2, 1):
+                for counter in (3, 2, 1):
                     task.counter = counter
                     page(task)
-                self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY, "1", battle.CONFIRM_KEY, "1"])
-
-    def test_a_blind_key_is_confirmed_over_the_raised_cards_text(self):
-        # Live, the card key 1 raised read as a hand of "Incinerate: Create", its Enter was dropped, and `e` did nothing for 20 frames.
-        with upstream([]) as (utils_sortie, task):
-            task.counter = 3
-            battle.install()
-            handlers = handlers_of(utils_sortie)
-            page = handlers["handle_battle_page"]
-            page(task)
-            task.all_texts = list(CARDS_LEFT_PROMPT)
-            self.assertTrue(handlers["handle_cards_left"](task))
-            task.all_texts = []
-            page(task)
-            utils_sortie._hand_card_names = lambda _: ["Incinerate: Create"]
-            page(task)
-            self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY])
+                self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY] * 3)
 
 
 class TestEgoChoice(unittest.TestCase):
