@@ -3827,27 +3827,39 @@ def sim_locked_popup(task):
 
 
 def sim_higher_dialog(task):
-    """Read the higher Difficulty dialog: its title, its line, `取消` and `进入` in their places. Returns the `进入` box, or None."""
-    if box_in(task, HIGHER_TITLE_REGION, equals("simulation")) is None or box_in(task, HIGHER_LINE_REGION, HIGHER_LINE.search) is None:
+    """Read the higher Difficulty dialog: its title, its line, `取消` and `进入` in their places, or its title and `进入`
+    when the fight's marks read too. Returns the `进入` box, or None."""
+    if box_in(task, HIGHER_TITLE_REGION, equals("simulation")) is None:
         return None
-    if box_in(task, HIGHER_CANCEL_REGION, equals("取消")) is None:
+    enter = box_in(task, HIGHER_ENTER_REGION, equals("进入"))
+    if enter is None:
         return None
-    return box_in(task, HIGHER_ENTER_REGION, equals("进入"))
+    if sim_fight(task):
+        return enter
+    if box_in(task, HIGHER_LINE_REGION, HIGHER_LINE.search) is None or box_in(task, HIGHER_CANCEL_REGION, equals("取消")) is None:
+        return None
+    return enter
 
 
 def sim_prep(task):
-    """Read Battle Prep: title, `Recommended Lv. N`, the tick line, `取消` and `进入`.
+    """Read Battle Prep: title, `Recommended Lv. N`, the tick line, `取消` and `进入`, or title and `进入` when the
+    fight's marks read too.
 
     Returns:
-        `(level, enter box, ticked)`, or None.
+        `(level or None, enter box, ticked)`, or None.
     """
-    if box_in(task, PREP_TITLE_REGION, equals("battleprepconfirmation")) is None or box_in(task, PREP_TICK_LINE_REGION, equals("donotshowagaintoday")) is None:
+    if box_in(task, PREP_TITLE_REGION, equals("battleprepconfirmation")) is None:
+        return None
+    enter = box_in(task, PREP_ENTER_REGION, equals("进入"))
+    if enter is None:
         return None
     level = number_in(task, PREP_LEVEL_REGION, PREP_LEVEL)
-    enter = box_in(task, PREP_ENTER_REGION, equals("进入"))
-    if level is None or enter is None or box_in(task, PREP_CANCEL_REGION, equals("取消")) is None:
+    ticked = box_in(task, PREP_TICKED_REGION, equals("√")) is not None
+    if sim_fight(task):
+        return int(level.group(1)) if level is not None else None, enter, ticked
+    if box_in(task, PREP_TICK_LINE_REGION, equals("donotshowagaintoday")) is None or level is None or box_in(task, PREP_CANCEL_REGION, equals("取消")) is None:
         return None
-    return int(level.group(1)), enter, box_in(task, PREP_TICKED_REGION, equals("√")) is not None
+    return int(level.group(1)), enter, ticked
 
 
 def sim_fight(task):
@@ -4091,7 +4103,7 @@ def handle_daily_sim_prep(task):
     fight = sim_fight(task)
     if fight:
         note_fight(task, entry, time.monotonic())
-    if level != PLAN_LEVEL[entry["plan"].difficulty]:
+    if level is not None and level != PLAN_LEVEL[entry["plan"].difficulty]:
         return sim_stop(task, f"Battle Prep recommends Lv. {level}, not the planned Difficulty {entry['plan'].difficulty}", "Battle Prep Confirmation",
                         fight=entry["fight"] is not None)
     if entry["fight"] is not None:

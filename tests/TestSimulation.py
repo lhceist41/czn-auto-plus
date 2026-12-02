@@ -920,6 +920,34 @@ class TestNoDialogEnterAfterAFight(Sim):
     def test_the_higher_difficulty_dialog_first_showing_long_after_the_fight_frame_gets_no_press(self):
         self.first_shows_long_after_the_fight_frame(HIGHER, "the higher Difficulty dialog", "the higher Difficulty dialog")
 
+    def test_a_dialog_missing_cancel_with_the_fights_marks_presses_neither_auto_nor_enter(self):
+        cases = (
+            ("Battle Prep", without(PREP, "取消")),
+            ("Battle Prep ticked", without(PREP_TICKED, "取消")),
+            ("higher Difficulty", without(HIGHER, "取消")),
+            ("Battle Prep title and enter only", (("Battle Prep Confirmation", 0.501, 0.169), ("进入", 0.666, 0.831))),
+            ("higher Difficulty title and enter only", (("Simulation", 0.501, 0.388), ("进入", 0.664, 0.745))),
+        )
+        for label, dialog in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.task.clicks.clear()
+                self.frames(dialog + FIGHT, AUTO_OFF, count=10)
+                self.assertEqual([], self.task.clicks)
+                self.assertIsNotNone(self.sim()["entry"]["fight"])
+                self.assertIsNone(self.sim()["entry"]["white"])
+                self.assertEqual(0, self.task.disabled)
+                self.assertNever()
+
+    def test_battle_prep_without_the_fights_marks_still_needs_its_cancel(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(without(PREP_TICKED, "取消"), count=6)
+        self.assertEqual([], self.task.clicks)
+
 
 class TestConfirm(Sim):
     """One 确认 per result on its own box, a second only after 5 s on a result still read whole."""
