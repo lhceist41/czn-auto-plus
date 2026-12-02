@@ -35,8 +35,7 @@
 1. **Download the installer** from [Releases](https://github.com/steve1316/ok-czn-english/releases) and run it. The app
    updates itself on launch.
 2. **Run it as Administrator.** The game runs elevated, so without this Windows silently drops every click the app sends.
-3. **In the game's settings**, turn on shortcut key display. For Chaos Manifestation, also turn on the game's own
-   auto-battle and auto-story.
+3. **In the game's settings**, for Chaos Manifestation, turn on the game's own auto-battle and auto-story.
 4. **Pick a mode** on the **Tasks** page and press **Run task**.
 
 ## The Tasks page
