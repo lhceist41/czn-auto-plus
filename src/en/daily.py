@@ -4134,7 +4134,7 @@ def handle_daily_sim_prep(task):
     if entry["result"] is not None:
         if fight:
             return sim_fight_stop(task, "a fight showed after the entry's result")
-        return sim_stop(task, "Battle Prep showed outside an entry Daily made", "Battle Prep Confirmation")
+        return sim_stop(task, "Battle Prep showed after the entry's result", "Battle Prep Confirmation")
     if entry["taken"] is not None:
         return sim_stop(task, "Battle Prep showed after the entry's Aether was taken", "Battle Prep Confirmation", fight=True)
     if fight:

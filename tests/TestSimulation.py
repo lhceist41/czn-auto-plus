@@ -1256,7 +1256,7 @@ class TestDialogs(Sim):
             ("higher Difficulty", HIGHER,
              "Stopped: the higher Difficulty dialog showed after the entry's result. The game is on the higher Difficulty dialog. Go back to the Lobby"),
             ("Battle Prep", PREP_TICKED,
-             "Stopped: Battle Prep showed outside an entry Daily made. The game is on Battle Prep Confirmation. Go back to the Lobby"),
+             "Stopped: Battle Prep showed after the entry's result. The game is on Battle Prep Confirmation. Go back to the Lobby"),
         )
         for label, dialog, expected in cases:
             with self.subTest(label):
