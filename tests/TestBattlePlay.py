@@ -663,13 +663,14 @@ class TestInstalling(unittest.TestCase):
             utils_sortie._hand_card_names(task)
             self.assertEqual([], task.logged)
 
-    def test_an_empty_readout_ends_the_turn_without_trying_a_card(self):
-        # Nothing in hand is free, and the readout says there is nothing left to spend, so trying each card
-        # in turn only to be refused would cost several seconds a turn for an answer already on screen.
-        with upstream(hand(ATTACK, BIG_ATTACK), action_points=False) as (utils_sortie, task):
+    def test_a_raised_card_the_game_refuses_at_0_ap_is_tried_once(self):
+        # A card read by name sits raised, so it is tried with the readout dark. Once the game says it costs too much, the turn ends.
+        with upstream(hand(BIG_ATTACK), action_points=False) as (utils_sortie, task):
+            task.toasts = [[FakeBox("Not enough AP.", 0.5, 0.52)]]
             battle.install()
-            utils_sortie._try_all_card_keys(task, 2)
-            self.assertEqual(task.keys, [battle.END_TURN_KEY])
+            utils_sortie._try_all_card_keys(task, 1)
+            utils_sortie._try_all_card_keys(task, 1)
+            self.assertEqual(task.keys, ["1", battle.END_TURN_KEY])
 
     def test_a_lit_readout_still_plays_a_card(self):
         with upstream(hand(ATTACK, BIG_ATTACK), action_points=True) as (utils_sortie, task):
@@ -1093,6 +1094,18 @@ class TestCallingBackTheTurn(unittest.TestCase):
                 page(task)
             self.assertEqual(len(utils_sortie.asked), 1)
 
+    def test_a_raised_type_label_with_no_name_plays_its_key_instead_of_ending_the_turn(self):
+        # Live, a raised The Other Side of Nightmares never read, even in a crop of the hand row, where only its 技能 label did. The turn
+        # was ended on it, the game warned, and keys were swept from 1. The label sits under the third card of six.
+        for description, row, keys, asked in (("label", [FakeBox("技能", 0.4414, 0.7713)], ["3", battle.CONFIRM_KEY], 0),
+                                              ("stray glyph", [FakeBox("Sk", 0.4414, 0.7713)], [], 1)):
+            with self.subTest(description), upstream([]) as (utils_sortie, task):
+                task.counter, task.hand_row = 6, row
+                battle.install()
+                handlers_of(utils_sortie)["handle_battle_page"](task)
+                self.assertEqual(keys, task.keys)
+                self.assertEqual(asked, len(utils_sortie.asked))
+
     def test_an_empty_counter_before_the_deal_does_not_end_the_turn(self):
         # Live, a Story fight opened on 00/10 under the Start Turn banner, and upstream ended its first turn before the cards came.
         for case, ended in (("first turn", None), ("next turn", True), ("cards all played", False)):
@@ -1114,20 +1127,13 @@ class TestCallingBackTheTurn(unittest.TestCase):
                     handlers_of(utils_sortie)["handle_battle_page"](task)
                 self.assertEqual(len(utils_sortie.asked), asked)
 
-    def test_a_card_passed_over_for_cost_is_tried_once_the_game_says_it_plays(self):
-        # Live, Rossweisse's Sword Resonance showed 0 AP against the data's 1, and was held at 0 AP for good.
+    def test_a_raised_card_passed_over_for_cost_is_tried_at_0_ap_without_ending_the_turn(self):
+        # Live, Rossweisse's Sword Resonance showed 0 AP against the data's 1, and two Distortion: The Other Side of Nightmares read
+        # without their prefix were priced at 1. Each 0 AP turn was ended on a raised card, for the game to warn it could still be played.
         with upstream(hand("Sword Resonance"), action_points=False) as (utils_sortie, task):
             battle.install()
-            handlers = handlers_of(utils_sortie)
             utils_sortie._try_all_card_keys(task, 1)
-            task.all_texts = list(CARDS_LEFT_PROMPT)
-            self.assertTrue(handlers["handle_cards_left"](task))
-            task.all_texts = []
-            utils_sortie._try_all_card_keys(task, 1)
-            self.assertEqual(task.keys, [battle.END_TURN_KEY, "1", battle.CONFIRM_KEY])
-            # Asked once a turn, so a card the game will not take after all cannot hold the turn open.
-            task.all_texts = list(CARDS_LEFT_PROMPT)
-            self.assertFalse(handlers["handle_cards_left"](task))
+            self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY])
 
     def test_unread_keys_are_tried_at_0_ap_once_the_game_says_a_card_plays(self):
         # Live, a crowded hand read only a held Growth Acceleration of 7 cards, and the turn was ended twice over a 0 AP card unread.
@@ -1159,6 +1165,9 @@ class TestCallingBackTheTurn(unittest.TestCase):
             task.all_texts, task.keys = [], []
             utils_sortie._try_all_card_keys(task, 1)
             self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY])
+            # Asked once a turn, so a card the game will not take after all cannot hold the turn open.
+            task.all_texts = list(CARDS_LEFT_PROMPT)
+            self.assertFalse(handlers["handle_cards_left"](task))
 
     def test_a_hand_still_unread_after_a_callback_has_its_keys_tried(self):
         # Live, a 0 AP card never read over its holographic art, so each callback came back to the same empty hand.

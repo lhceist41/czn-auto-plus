@@ -34,6 +34,13 @@ TURN = "_en_turn"
 # `all_texts` list every frame, so identity tells frames apart, and a matching list can only ever produce a
 # matching hand. Upstream reads the hand twice a frame already; this makes all of those one reading.
 HAND_CACHE = "_en_hand_for"
+# Upstream's type labels, which `ocr.po` rewrites the English ones under each card into. One raised with no name beside it marks a card
+# OCR could not name: live, a crop of the hand row read only the 技能 under a raised Other Side of Nightmares.
+RAISED_LABELS = ("攻击", "强化", "技能", "咒术", "状态异常", "诅咒")
+# How far right of a card name's left edge its type label's centre sits. Median over 3,292 raised pairs in a live log, 5-95% at 0.023-0.038.
+LABEL_INSET = 0.034
+# The fewest letters an English reading needs before it counts as a type label rather than a stray glyph.
+LABEL_LETTERS = 4
 # The combatants in the party, parked on the task. Read off the Combatants screen at the start of a run, then topped up from the
 # owners of cards read in hand.
 PARTY = "_en_party"
@@ -651,6 +658,20 @@ def unread_key(hand, count, tried):
     """
     read = {card.get("key") for card in hand}
     return next((str(key) for key in range(1, min(count, MAX_KEY) + 1) if str(key) not in read | tried), None)
+
+
+def is_label(reading):
+    """Say whether a reading off the hand is the type label printed under a card, in either language.
+
+    Args:
+        reading: The text of one OCR box inside the hand row.
+
+    Returns:
+        True when it is a label rather than a name, a key or stray glyphs.
+    """
+    folded = fold(reading)
+    # The fork's matcher takes the first letter or two of a label as one, and a stray glyph must not pass for a raised card.
+    return any(label in reading for label in RAISED_LABELS) or (len(folded) >= LABEL_LETTERS and cards.looks_like_label(folded))
 
 
 def start_attack(task, utils_sortie):
@@ -1385,7 +1406,7 @@ def install():
         Returns:
             The name boxes, from this frame's reading or the one already taken from the same OCR pass.
         """
-        read_for, names = getattr(task, HAND_CACHE, (None, None))
+        read_for, names, _ = getattr(task, HAND_CACHE, (None, None, None))
         if read_for is task.all_texts:
             return names
         # Upstream prints one line per box on screen here, plus two summaries - about 26,700 lines of a
@@ -1396,13 +1417,35 @@ def install():
             # Holo art on a free card can hide its name from the full-frame pass, and an empty read ends the turn
             # with that card still raised. A crop of just the row reads it. Only an empty read is checked, since
             # a partial one still plays a card and the crop would otherwise run on every frame with a lowered card.
+            unnamed = []
             if not names and utils_sortie._read_hand_count(task):
-                with standing_in(task, all_texts=utils._simplify_texts(task.ocr(*HAND_ROW))):
+                row = utils._simplify_texts(task.ocr(*HAND_ROW))
+                with standing_in(task, all_texts=row):
                     names = read_names(task)
                 if names:
                     logger.debug(f"the hand row alone read {[box.name for box in names]} where the full frame read none")
-        setattr(task, HAND_CACHE, (task.all_texts, names))
+                else:
+                    # Where each raised card's name would start, from the type label under it, for a card whose name never reads.
+                    unnamed = [centre_of(box, task.width, task.height)[0] - LABEL_INSET for box in row
+                               if in_region(box, HAND_ROW, task.width, task.height) and is_label(box.name)]
+        setattr(task, HAND_CACHE, (task.all_texts, names, unnamed))
         return names
+
+    def raised_unread_key(task, count, tried):
+        """Find the key of a raised card OCR could not name, from the type label printed under it.
+
+        Args:
+            task: The running task, whose hand read this frame came up blank.
+            count: The hand size the hand counter reads.
+            tried: Keys already pressed blind this turn.
+
+        Returns:
+            The key as a string, or None when no label shows a raised card on an untried key.
+        """
+        # Read for what it caches alongside the names: a hit on this frame's reading, never a second OCR pass.
+        utils_sortie._hand_card_names(task)
+        _, _, unnamed = getattr(task, HAND_CACHE)
+        return next((key for key in (key_at(left, count) for left in unnamed) if key and key not in tried), None)
 
     def _try_all_card_keys(task, count):
         """Play the best card in hand, in place of pressing every key in turn.
@@ -1486,8 +1529,10 @@ def install():
         card = choose(hand, state, turn.refused)
         if card is None and unread and points < cards.BASE_ACTION_POINTS:
             card = choose(hand, state._replace(action_points=cards.BASE_ACTION_POINTS), turn.refused)
-        if card is None and turn.objected:
-            # The game said a card is still playable, so the best of those passed over for cost is tried as if affordable.
+        if card is None and (turn.objected or not lit):
+            # The game said a card is still playable, or the readout is dark while a card read by name sits raised, which only a playable
+            # card does. Either way the best of those passed over for cost is tried as if affordable, since the data's cost can be wrong
+            # for this copy, as for a Distortion card read without its prefix.
             card = choose([held for held in hand if cards.price(held) > 0], state._replace(action_points=cards.BASE_ACTION_POINTS),
                           turn.refused)
         turn.priced_out = []
@@ -1579,10 +1624,18 @@ def install():
                 return True
             # Upstream ends the turn on a blank read, and the game did not warn. Live, Flower of Devoured Fate's discard closed with
             # Last-Ditch Assault and its 5 bullets still lowered, and the turn ended on 2 points.
-            if not turn.ended and not utils_sortie._hand_card_names(task) and unsettled(turn, [], count):
-                task.log_info(f"the hand reads blank under a counter of {count}, so it gets a frame to settle")
-                task.sleep(KIT_PAUSE)
-                return True
+            if not turn.ended and not utils_sortie._hand_card_names(task):
+                if unsettled(turn, [], count):
+                    task.log_info(f"the hand reads blank under a counter of {count}, so it gets a frame to settle")
+                    task.sleep(KIT_PAUSE)
+                    return True
+                key = raised_unread_key(task, count, turn.blind)
+                if key:
+                    task.log_info(f"the hand reads blank but a card's type label is raised on key {key}, so it is played rather than ending the turn")
+                    turn.blind.add(key)
+                    if not play_key(task, key):
+                        task.log_info(f"key {key} did not play, moving on")
+                    return True
         with standing_in(utils_sortie, random=EgoChoice(task, utils_sortie.random)), standing_in(task, send_key=noting_end_of_turn(task)):
             return original_page(task)
 
