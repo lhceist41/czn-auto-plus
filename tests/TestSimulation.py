@@ -1394,6 +1394,21 @@ class TestDialogs(Sim):
                 self.assertEqual(0, self.task.disabled)
                 self.assertNever()
 
+    def test_gold_pixels_on_a_plain_dialog_without_the_fights_marks_do_not_latch_auto_lit(self):
+        for label, dialog in (("Battle Prep", PREP_TICKED), ("Battle Prep unticked", PREP), ("higher Difficulty", HIGHER)):
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.frames(dialog, AUTO_ON, count=2)
+                self.assertFalse(self.sim()["entry"]["lit"])
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD + 2)
+                self.assertPressed(daily.AUTO)
+                self.assertEqual([(0.831, 0.054)], self.task.clicks)
+                self.assertFalse(self.sim()["entry"]["lit"])
+                self.assertNever()
+
     def test_negative_control_auto_lit_on_plain_fight_frames_stops_later_white_frames_from_pressing(self):
         self.entered()
         self.frames(FIGHT, AUTO_ON, count=2)
