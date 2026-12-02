@@ -1406,19 +1406,18 @@ def handle_daily_held_time(task):
 
     Ahead of the stuck stop, which takes `remote`'s hold marker off on its first pass after a hold. The marker says only
     that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it. Also records
-    a lit Auto on any in-entry frame carrying the fight's marks before an overlay handler claims the frame.
+    a fight's first frame and a lit Auto on any in-entry frame carrying the fight's marks before an overlay handler claims it.
     """
     state = run_state(task)
-    state["auto_read"] = note_sim_auto_lit(task)
     now = time.monotonic()
     last, state["unheld"] = state["unheld"], now
-    if last is None or not vars(task).get(HELD):
-        return False
-    held = now - last
-    state["started"] += held
-    for clock in (state["park"], state["invest"], state["sim"], state["late"], state["policies"], state["exploration"]):
-        if clock["started"] is not None:
-            clock["started"] += held
+    if last is not None and vars(task).get(HELD):
+        held = now - last
+        state["started"] += held
+        for clock in (state["park"], state["invest"], state["sim"], state["late"], state["policies"], state["exploration"]):
+            if clock["started"] is not None:
+                clock["started"] += held
+    state["auto_read"] = note_sim_auto_lit(task, now)
     return False
 
 
@@ -4020,14 +4019,18 @@ def note_fight(task, entry, now):
         run_state(task)["taps"][AUTO] = 0
 
 
-def note_sim_auto_lit(task):
-    """Record a gold Auto read on any in-entry frame carrying the fight's marks, before a handler claims the frame.
+def note_sim_auto_lit(task, now):
+    """Record a fight's first frame and a gold Auto read on any in-entry frame carrying the fight's marks, before a
+    handler claims the frame.
 
     Returns:
         A 1-tuple `(state,)` when `auto_on` was read on this pass, else None.
     """
     entry = sim_state(task)["entry"]
-    if entry is None or entry["entered"] is None or entry["result"] is not None or entry["lit"] or not sim_fight(task):
+    if entry is None or entry["entered"] is None or entry["result"] is not None or not sim_fight(task):
+        return None
+    note_fight(task, entry, now)
+    if entry["lit"]:
         return None
     state = auto_on(task)
     if state is True:

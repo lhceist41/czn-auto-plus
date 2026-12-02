@@ -948,6 +948,58 @@ class TestNoDialogEnterAfterAFight(Sim):
         self.frames(without(PREP_TICKED, "取消"), count=6)
         self.assertEqual([], self.task.clicks)
 
+    def test_a_fight_first_seen_under_the_unlock_banners_caption_stops_later_dialogs_from_pressing_enter(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        dialogs = (
+            ("Battle Prep", PREP_TICKED, "Battle Prep", "Battle Prep Confirmation"),
+            ("Battle Prep unticked", PREP, "Battle Prep", "Battle Prep Confirmation"),
+            ("higher Difficulty", HIGHER, "the higher Difficulty dialog", "the higher Difficulty dialog"),
+        )
+        for auto_label, auto_frame in (("gold", AUTO_ON), ("white", AUTO_OFF)):
+            for label, dialog, name, place in dialogs:
+                with self.subTest(auto=auto_label, dialog=label):
+                    self.setUp()
+                    self.planned()
+                    self.frames(FORM, LIT)
+                    self.task.clicks.clear()
+                    shown = self.clock.now
+                    self.frames(FIGHT + caption, auto_frame, count=1)
+                    self.assertEqual(shown, self.sim()["entry"]["fight"])
+                    self.assertEqual([], self.task.clicks)
+                    with mock.patch.object(daily, "box_state", return_value=daily.UNTICKED):
+                        self.frames(dialog, count=5)
+                        self.assertEqual([], self.task.clicks)
+                        self.assertEqual(0, self.task.disabled)
+                        self.frames(dialog, count=daily.SIM_IDLE_SECONDS - 6)
+                        self.assertEqual(0, self.task.disabled)
+                        self.frames(dialog, count=1)
+                    self.assertEqual([], self.task.clicks)
+                    self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                                       f"The game is on {place}. Finish or leave the fight first, go back to the Lobby")
+                    self.assertNever()
+
+    def test_negative_control_a_plain_fight_frame_first_keeps_the_same_after_fight_dialog_behaviour(self):
+        dialogs = (
+            ("Battle Prep", PREP_TICKED, "Battle Prep", "Battle Prep Confirmation"),
+            ("higher Difficulty", HIGHER, "the higher Difficulty dialog", "the higher Difficulty dialog"),
+        )
+        for label, dialog, name, place in dialogs:
+            with self.subTest(label):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.task.clicks.clear()
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.frames(dialog, count=5)
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual(0, self.task.disabled)
+                self.frames(dialog, count=daily.SIM_IDLE_SECONDS - 6)
+                self.assertEqual(0, self.task.disabled)
+                self.frames(dialog, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                                   f"The game is on {place}. Finish or leave the fight first, go back to the Lobby")
+
 
 class TestConfirm(Sim):
     """One 确认 per result on its own box, a second only after 5 s on a result still read whole."""
