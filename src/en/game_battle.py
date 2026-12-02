@@ -3481,6 +3481,23 @@ CARD_LEAD = frozenset({
     'Warming Up',
 })
 
+# The Pulverize cards, each of which makes Dahlia's Pursuit Blooming Charge create two Pursuit rather than one.
+CARD_PULVERIZE = frozenset({
+    'Anchor Shot',
+    'Blast Bouquet',
+    'Bloom: Beam Shooter',
+    'Bloom: Marauder’s Charge',
+    'Harmonization: Tackle',
+    'Maribell Shelter MK.II',
+    'Promise LUV',
+    'Promise VOW',
+    'Resolute Blitz',
+    'Shelter Strike',
+    'Tackle\u200b',
+    'Unknown: Heavenly Judgment',
+    'Warrior of the Bitter Cold',
+})
+
 # The combatant a card belongs to, recovered from the cards each of them starts and sparks. A card's attribute is its owner's, so this is how a card comes to have one.
 CARD_OWNER = {
     'Absolute Protection': 'Khalipe',
