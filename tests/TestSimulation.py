@@ -1270,6 +1270,28 @@ class TestDialogs(Sim):
                 self.assertStopped(expected)
                 save.assert_not_called()
 
+    def test_a_fight_or_dialog_missing_enter_after_the_result_stops_and_saves_once(self):
+        cases = (
+            ("plain white fight", FIGHT, AUTO_OFF),
+            ("Battle Prep missing enter with fight marks", without(PREP_TICKED, "进入") + FIGHT, AUTO_OFF),
+            ("higher Difficulty missing enter with fight marks", without(HIGHER, "进入") + FIGHT, AUTO_OFF),
+            ("plain gold fight", FIGHT, AUTO_ON),
+        )
+        for label, texts, frame in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.frames(RESULT, count=1)
+                self.task.clicks.clear()
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(texts, frame, count=12)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Stopped: a fight showed after the entry's result. The game is on a fight. "
+                                   "Finish or leave the fight first, go back to the Lobby")
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
     def test_the_higher_difficulty_dialog_needs_its_cancel(self):
         self.entered()
         self.frames(without(HIGHER, "取消"), count=6)

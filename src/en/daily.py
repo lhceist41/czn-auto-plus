@@ -4149,6 +4149,8 @@ def handle_daily_sim_fight(task):
     entry = sim["entry"]
     if entry is None or entry["entered"] is None:
         return sim_fight_stop(task, "a fight showed outside an entry Daily made")
+    if entry["result"] is not None:
+        return sim_fight_stop(task, "a fight showed after the entry's result")
     now = time.monotonic()
     note_fight(task, entry, now)
     if now - entry["fight"] >= FIGHT_SECONDS:
