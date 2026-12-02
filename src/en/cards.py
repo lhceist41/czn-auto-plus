@@ -631,12 +631,13 @@ def worth_clearing(name):
 
     Returns:
         True for any Curse with a fixed cost, since a Curse left in hand only clogs it. A Status Ailment counts when it only hurts
-        while it sits in hand, when its text does nothing on play, or when it Exhausts once played and does no harm doing it.
+        while it sits in hand, when its text does nothing on play, or when it Exhausts or draws once played and does no harm doing it.
     """
     kind, text = category(name), description(name)
     if kind not in DEALT_TO_YOU or cost(name) == X_COST:
         return False
-    return kind == "CURSE" or bool(HELD_HARM.search(text)) or not INERT_EFFECT.search(text) or canonical(name) in CARD_EXHAUSTS and harmless_to_play(name)
+    pays = canonical(name) in CARD_EXHAUSTS or bool(DRAW.search(text))
+    return kind == "CURSE" or bool(HELD_HARM.search(text)) or not INERT_EFFECT.search(text) or pays and harmless_to_play(name)
 
 
 def hurts_held(name):

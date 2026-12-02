@@ -1536,21 +1536,23 @@ def install():
             card = choose([held for held in hand if cards.price(held) > 0], state._replace(action_points=cards.BASE_ACTION_POINTS),
                           turn.refused)
         turn.priced_out = []
+        if card is None and not names:
+            # Upstream ends an empty hand itself, so there is nothing here to do and nothing to say.
+            return
+        turn.attempted = None
+        # A card OCR missed is still in hand. Live, an unread Cobalt Light was left behind with points to spend,
+        # so each missing key is tried once before giving up on the turn. At 0 AP only once the game says a card still plays,
+        # since live a crowded hand read 1 of 7 and the 0 AP card among the other 6 was never tried.
+        blind = unread_key(hand, count, turn.blind) if points or turn.objected else None
+        # It also goes ahead of a dealt card only being cleared. Live, a Distortion took the point an unread Hew needed.
+        if blind and (card is None or not cards.worth_playing(card["name"])):
+            passed = "none worth playing" if card is None else f"only {card['name']} to clear"
+            task.log_info(f"read {len(names)} of {count} cards and {passed}, trying unread key {blind}")
+            turn.blind.add(blind)
+            if not play_key(task, blind):
+                task.log_info(f"key {blind} did not play, moving on")
+            return
         if card is None:
-            if not names:
-                # Upstream ends an empty hand itself, so there is nothing here to do and nothing to say.
-                return
-            turn.attempted = None
-            # A card OCR missed is still in hand. Live, an unread Cobalt Light was left behind with points to spend,
-            # so each missing key is tried once before giving up on the turn. At 0 AP only once the game says a card still plays,
-            # since live a crowded hand read 1 of 7 and the 0 AP card among the other 6 was never tried.
-            blind = unread_key(hand, count, turn.blind) if points or turn.objected else None
-            if blind:
-                task.log_info(f"read {len(names)} of {count} cards and none worth playing, trying unread key {blind}")
-                turn.blind.add(blind)
-                if not play_key(task, blind):
-                    task.log_info(f"key {blind} did not play, moving on")
-                return
             if not points:
                 turn.priced_out = [name for name in names if cards.cost(name) > 0 and name not in turn.refused]
             spent = "" if points else ", no Action Points left"

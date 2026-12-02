@@ -1153,6 +1153,16 @@ class TestCallingBackTheTurn(unittest.TestCase):
             self.assertNotIn(battle.END_TURN_KEY, task.keys)
             self.assertTrue(task.keys and task.keys[0].isdigit())
 
+    def test_an_unread_key_goes_before_a_dealt_card_being_cleared(self):
+        # Live, Hew went unread at 3 AP and a Distortion: Horrifying Memory was cleared first, leaving too little to play Hew.
+        with upstream(hand("Distortion: Horrifying Memory", at=[0.5]), action_points=3) as (utils_sortie, task):
+            task.counter = 2
+            battle.install()
+            # The first frame settles a short deal.
+            utils_sortie._try_all_card_keys(task, 2)
+            utils_sortie._try_all_card_keys(task, 2)
+            self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY])
+
     def test_cards_the_game_refused_are_tried_again_once_it_says_they_play(self):
         # Live, a final boss turn refused every card with all three points to spend, then warned that they could still be played.
         with upstream(hand("Rapid Fire")) as (utils_sortie, task):
