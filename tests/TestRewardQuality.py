@@ -216,6 +216,19 @@ class TestRewardQuality(unittest.TestCase):
                 self.assertTrue(handler(task))
         self.assertEqual([offer], seen)
 
+    def test_card_reward_waits_for_every_card_to_land(self):
+        # Live, an event's Card Reward read one of three cards while the rest dealt in, did not want it, and skipped the reward. Both modes
+        # register this one handler, which `TestUpstreamManifest` pins.
+        offer = [{"name": "Somnolent Fruit"}, {"name": "Prepare to Subdue"}, {"name": "Gear Bag"}]
+        seen = []
+        handler = rewards.after_the_deal(lambda task: seen.append(utils.recognize_cards(task, page="")) or True, utils)
+        task = types.SimpleNamespace(sleep=lambda seconds: None)
+        landed = iter([1, 3, 3])
+        with standing_in(utils, _get_region_text=lambda task, region: rewards.REWARD_TITLE, recognize_cards=lambda task, page: offer[:next(landed)]):
+            for _ in range(3):
+                self.assertTrue(handler(task))
+        self.assertEqual([offer], seen)
+
     def test_a_misread_reward_is_still_picked(self):
         # Live, Black Dance was read as `Back Dance`, so upstream found no listed name in it and skipped the reward.
         offer = [{"name": "Dark Mist Secret Art: Back Dance", "x": 0.7375, "y": 0.3472}]

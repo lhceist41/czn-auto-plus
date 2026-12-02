@@ -45,9 +45,13 @@ OBTAIN_TIP = r"请选择.*获得的卡牌"
 OBTAIN_TIP_AT = (0.883, 0.131)
 # The page name upstream's own read passes, so the read made here logs the same way.
 OBTAIN_PAGE = "获得卡牌页面"
-# Where the last Obtain Card read is kept: its card count, when it was made, and when the screen was first read.
-DEALT = "_en_obtain_dealt"
-# Longest gap in seconds between two reads of one Obtain Card screen. An older read belongs to an earlier screen.
+# Upstream's own check for the Card Reward screen Chaos and Sortie share: the title it looks for, the region it reads, and its page name.
+REWARD_TITLE = "卡牌奖励"
+REWARD_TITLE_REGION = (0.345, 0.012, 0.642, 0.141)
+REWARD_PAGE = "卡牌奖励页面"
+# Where the last reward screen read is kept: its card count, when it was made, and when the screen was first read.
+DEALT = "_en_dealt"
+# Longest gap in seconds between two reads of one reward screen. An older read belongs to an earlier screen.
 DEAL_GAP = 5
 # Longest in seconds a card count that keeps changing is waited on before upstream picks anyway.
 DEAL_LIMIT = 8
@@ -266,12 +270,12 @@ def filling_in(original, task_module, free=False):
 
 
 def still_dealing(task, count):
-    """Say whether Obtain Card's cards may still be dealing in, so the pick waits a frame.
+    """Say whether a reward screen's cards may still be dealing in, so the pick waits a frame.
 
     The cards land one at a time, so a read is trusted once the next frame finds the same number of cards.
 
     Args:
-        task: The running Sortie task, which keeps the last read.
+        task: The running task, which keeps the last read.
         count: How many cards were read this frame.
 
     Returns:
@@ -285,11 +289,36 @@ def still_dealing(task, count):
     return count != last and now - since < DEAL_LIMIT
 
 
+def once_dealt(task, handler, module, page, screen):
+    """Run a reward screen's pick once its cards have stopped dealing in, or wait a frame.
+
+    Upstream picks from the first frame it can read one card, and skips the reward when that card is not wanted.
+
+    Args:
+        task: The running task.
+        handler: The upstream pick to run.
+        module: The module whose `recognize_cards` the handler resolves through.
+        page: Upstream's page name for the read, so it logs the same way.
+        screen: The screen's English name, for the log.
+
+    Returns:
+        True while it waits, otherwise what the handler returns.
+    """
+    found = module.recognize_cards(task, page=page)
+    if found and still_dealing(task, len(found)):
+        logger.debug(f"{screen} read {len(found)} card(s), so it waits a frame for the rest to land")
+        task.sleep(DEAL_WAIT)
+        return True
+    # Upstream picks from this same read, so the cards are not read twice.
+    with standing_in(module, recognize_cards=lambda *args, **kwargs: found):
+        return handler(task)
+
+
 def after_the_team(handler, utils_sortie):
     """Hold Sortie's Obtain Card pick until the team is read and every card has landed.
 
     A run started on this screen taps for the team as the game window comes to the front, which loses the tap, and upstream picked in the
-    wait before the retry. Upstream also picks from the first frame it can read one card, and skips the reward when that card is not wanted.
+    wait before the retry.
 
     Args:
         handler: Upstream's `handle_get_card`.
@@ -307,17 +336,29 @@ def after_the_team(handler, utils_sortie):
             logger.debug("Obtain Card waits for the team and the deck to be read")
             task.sleep(1)
             return True
-        found = utils_sortie.recognize_cards(task, page=OBTAIN_PAGE)
-        if found and still_dealing(task, len(found)):
-            logger.debug(f"Obtain Card read {len(found)} card(s), so it waits a frame for the rest to land")
-            task.sleep(DEAL_WAIT)
-            return True
-        # Upstream picks from this same read, so the cards are not read twice.
-        with standing_in(utils_sortie, recognize_cards=lambda *args, **kwargs: found):
-            return handler(task)
+        return once_dealt(task, handler, utils_sortie, OBTAIN_PAGE, "Obtain Card")
 
     handle_get_card.__name__ = handler.__name__
     return handle_get_card
+
+
+def after_the_deal(handler, utils):
+    """Hold the Card Reward pick, in Chaos and Sortie alike, until every card has landed.
+
+    Args:
+        handler: Upstream's `handle_card_reward`, which both modes register.
+        utils: The shared module, whose `_get_region_text` reads the screen title and whose `recognize_cards` reads the cards.
+
+    Returns:
+        The wrapped handler, under the original's name.
+    """
+    def handle_card_reward(task):
+        if REWARD_TITLE not in utils._get_region_text(task, REWARD_TITLE_REGION):
+            return handler(task)
+        return once_dealt(task, handler, utils, REWARD_PAGE, "Card Reward")
+
+    handle_card_reward.__name__ = handler.__name__
+    return handle_card_reward
 
 
 def spelled_out(recognise):
@@ -392,6 +433,8 @@ def apply():
         for name in FILLED_IN:
             handler = getattr(utils, name, None)
             if handler is not None:
+                # Inside the generated lists, so the deal wait's read is spelled the client's way too.
+                handler = after_the_deal(handler, utils) if name == "handle_card_reward" else handler
                 replace(name, with_generated_lists(handler, [utils]))
 
         if utils_sortie is not None and hasattr(utils_sortie, "handle_get_card"):
