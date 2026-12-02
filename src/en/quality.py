@@ -369,7 +369,7 @@ def suits(equipment_name, combatant):
     return tallied(EQUIPMENT_INDEX.look_up(equipment_name), wants(combatant))
 
 
-def worth_taking(names, classes=(), cards=True, suited_to=None):
+def worth_taking(names, classes=(), cards=True, suited_to=None, favoured=None):
     """Pick out the names worth spending on, best first.
 
     Args:
@@ -378,6 +378,7 @@ def worth_taking(names, classes=(), cards=True, suited_to=None):
         cards: True to grade against cards, False for equipment.
         suited_to: The combatant who would wear the equipment, used to order pieces of equal rarity. None
             leaves the order exactly as it was.
+        favoured: Takes a canonical name and says whether it wins a tie on rarity, such as a team member's own card. None favours nothing.
 
     Returns:
         The canonical names worth taking, Unique before Legend, each appearing once.
@@ -399,7 +400,7 @@ def worth_taking(names, classes=(), cards=True, suited_to=None):
     # into a worse piece than it would have bought anyway. The combatant is the same for every name here, so
     # their weights are read once rather than per name, and `found` already holds the client's own spelling.
     weights = {} if cards else wants(suited_to)
-    return sorted(found, key=lambda name: (WORTH_TAKING.index(found[name]), -tallied(name, weights), name))
+    return sorted(found, key=lambda name: (WORTH_TAKING.index(found[name]), not (favoured and favoured(name)), -tallied(name, weights), name))
 
 
 def slot_of(name):

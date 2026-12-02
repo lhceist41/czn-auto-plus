@@ -216,9 +216,10 @@ def generated_list(task, key, farmed="", free=False, monsters=True):
     names = on_screen(task)
     classes = team_of(task)
     if card_list:
-        taken = quality.worth_taking(names, classes)
+        party = getattr(task, PARTY, frozenset())
+        # Between two cards of one grade, a team member's own card goes first and only then does the name decide.
+        taken = quality.worth_taking(names, classes, favoured=lambda card: cards.owner(card) in party)
         if free:
-            party = getattr(task, PARTY, frozenset())
             # Cards that help just by being held, such as Unknown: Mutant Sample, are worth having at any grade.
             held = picked(names, lambda card: cards.helps_held(card) and quality.usable_by(card, classes))
             taken += [card for card in held + picked(names, lambda card: cards.owner(card) in party) if card not in taken]

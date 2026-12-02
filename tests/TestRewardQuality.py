@@ -179,6 +179,13 @@ class TestRewardQuality(unittest.TestCase):
         self.addCleanup(cards.use_deck, {})
         self.assertEqual(["Unknown: Mutant Sample", "Gale Strike"], rewards.generated_list(FakeTask(offer, set()), rewards.SORTIE_CARD_KEY, free=True))
 
+    def test_a_team_members_own_card_wins_a_tie_on_rarity(self):
+        # Live, Bloom: Doctrine of Binding was taken over Nine's own Counterblade, both Legends, because it sorts first by name.
+        task = FakeTask(["Counterblade", "Plasma Missile", "Bloom: Doctrine of Binding"], {"hunter", "vanguard"})
+        setattr(task, PARTY, frozenset({"Nine", "Sereniel"}))
+        expected = ["Counterblade", "Bloom: Doctrine of Binding", "Plasma Missile"]
+        self.assertEqual(expected, rewards.generated_list(task, rewards.SORTIE_CARD_KEY, free=True))
+
     def test_obtain_card_waits_for_the_first_team_read(self):
         # Live, a run started on Obtain Card lost its first team tap and picked before the retry, knowing neither the team nor the deck.
         boxes = {rewards.OBTAIN_TITLE_AT: rewards.OBTAIN_TITLE, rewards.OBTAIN_TIP_AT: "请选择1张要获得的卡牌"}
