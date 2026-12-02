@@ -1228,6 +1228,48 @@ class TestDialogs(Sim):
         self.assertEqual([], self.task.clicks)
         self.assertStopped("after the entry's result. The game is on the higher Difficulty dialog. Go back to the Lobby")
 
+    def test_dialogs_with_the_fights_marks_after_the_result_stop_with_the_fight_words_and_save_once(self):
+        cases = (
+            ("higher Difficulty", HIGHER),
+            ("higher Difficulty without cancel", without(HIGHER, "取消")),
+            ("Battle Prep", PREP),
+            ("Battle Prep ticked", PREP_TICKED),
+            ("Battle Prep without cancel", without(PREP, "取消")),
+        )
+        for label, dialog in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(RESULT, count=1)
+                self.task.clicks.clear()
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(dialog + FIGHT, AUTO_ON, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Stopped: a fight showed after the entry's result. The game is on a fight. "
+                                   "Finish or leave the fight first, go back to the Lobby")
+                self.assertNotIn("outside an entry", self.task.notifications[0])
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
+    def test_dialogs_without_the_fights_marks_after_the_result_keep_their_stops_and_save_nothing(self):
+        cases = (
+            ("higher Difficulty", HIGHER,
+             "Stopped: the higher Difficulty dialog showed after the entry's result. The game is on the higher Difficulty dialog. Go back to the Lobby"),
+            ("Battle Prep", PREP_TICKED,
+             "Stopped: Battle Prep showed outside an entry Daily made. The game is on Battle Prep Confirmation. Go back to the Lobby"),
+        )
+        for label, dialog, expected in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(RESULT, count=1)
+                self.task.clicks.clear()
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(dialog, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(expected)
+                save.assert_not_called()
+
     def test_the_higher_difficulty_dialog_needs_its_cancel(self):
         self.entered()
         self.frames(without(HIGHER, "取消"), count=6)
