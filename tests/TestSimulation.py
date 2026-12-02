@@ -1312,6 +1312,45 @@ class TestDialogs(Sim):
         self.assertEqual([], self.task.clicks)
         self.assertEqual(0, self.task.disabled)
 
+    def test_auto_lit_on_a_dialog_with_the_fights_marks_stops_later_white_frames_from_pressing(self):
+        for label, dialog in (("Battle Prep", PREP_TICKED), ("Battle Prep unticked", PREP), ("higher Difficulty", HIGHER)):
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(dialog + FIGHT, AUTO_ON, count=2)
+                self.frames(FIGHT, AUTO_OFF, count=8)
+                self.assertEqual([], self.task.clicks)
+                self.assertTrue(self.sim()["entry"]["lit"])
+                self.assertEqual(0, self.task.disabled)
+                self.assertNever()
+
+    def test_negative_control_auto_lit_on_plain_fight_frames_stops_later_white_frames_from_pressing(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=2)
+        self.frames(FIGHT, AUTO_OFF, count=8)
+        self.assertEqual([], self.task.clicks)
+        self.assertTrue(self.sim()["entry"]["lit"])
+        self.assertEqual(0, self.task.disabled)
+
+    def test_a_dialog_resets_the_white_auto_hold_so_the_fight_must_hold_white_unbroken_after_it(self):
+        """A dialog interrupts the fight view like a banner does, so resetting white requires a full unbroken hold after it leaves."""
+        cases = (("Battle Prep", PREP_TICKED, None), ("Battle Prep with fight marks", PREP_TICKED + FIGHT, AUTO_OFF),
+                 ("higher Difficulty", HIGHER, None), ("higher Difficulty with fight marks", HIGHER + FIGHT, AUTO_OFF))
+        for label, dialog, dialog_frame in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_OFF, count=4)
+                self.frames(dialog, dialog_frame, count=5)
+                self.assertIsNone(self.sim()["entry"]["white"])
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD - 1)
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.assertPressed(daily.AUTO)
+                self.assertNever()
+
     def test_the_icon_reads_gold_as_lit_white_as_off_and_a_banner_as_unknown(self):
         for name, frame, lit in (("lit", AUTO_ON, True), ("lit over blue", AUTO_ON_BLUE, True), ("lit over sky", AUTO_ON_SKY, True),
                                  ("white", AUTO_OFF, False), ("white over blue", AUTO_OFF_BLUE, False), ("white over dark", AUTO_OFF_DARK, False),

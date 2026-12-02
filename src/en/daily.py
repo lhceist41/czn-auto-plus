@@ -4000,9 +4000,16 @@ def note_fight(task, entry, now):
         run_state(task)["taps"][AUTO] = 0
 
 
-def dialog_after_fight(task, entry, name, place):
+def dialog_after_fight(task, entry, name, place, fight=False):
     """Take a dialog that shows once the entry's fight has shown: the game may be taking the entry, so its `进入` is never
-    pressed. It is waited on for `SIM_IDLE_SECONDS` after the entry's latest sign, then Daily stops."""
+    pressed. It is waited on for `SIM_IDLE_SECONDS` after the entry's latest sign, then Daily stops.
+
+    A dialog breaks any unbroken white Auto hold, and a dialog frame carrying the fight's marks still records a lit Auto
+    so later white frames never turn it off.
+    """
+    entry["white"] = None
+    if fight:
+        entry["lit"] = entry["lit"] or auto_on(task) is True
     went_on = entry_went_on(entry)
     if time.monotonic() - went_on[0] < SIM_IDLE_SECONDS:
         return True
@@ -4028,10 +4035,11 @@ def handle_daily_sim_higher(task):
     if entry["result"] is not None or entry["taken"] is not None:
         return sim_stop(task, "the higher Difficulty dialog showed after the entry's " + ("result" if entry["result"] is not None else "Aether was taken"),
                         "the higher Difficulty dialog", fight=entry["result"] is None)
-    if sim_fight(task):
+    fight = sim_fight(task)
+    if fight:
         note_fight(task, entry, time.monotonic())
     if entry["fight"] is not None:
-        return dialog_after_fight(task, entry, "the higher Difficulty dialog", "the higher Difficulty dialog")
+        return dialog_after_fight(task, entry, "the higher Difficulty dialog", "the higher Difficulty dialog", fight=fight)
     if entry["higher"] is not None:
         if time.monotonic() - entry["higher"] < NAV_WAIT:
             return True
@@ -4080,13 +4088,14 @@ def handle_daily_sim_prep(task):
         return sim_stop(task, "Battle Prep showed outside an entry Daily made", "Battle Prep Confirmation")
     if entry["taken"] is not None:
         return sim_stop(task, "Battle Prep showed after the entry's Aether was taken", "Battle Prep Confirmation", fight=True)
-    if sim_fight(task):
+    fight = sim_fight(task)
+    if fight:
         note_fight(task, entry, time.monotonic())
     if level != PLAN_LEVEL[entry["plan"].difficulty]:
         return sim_stop(task, f"Battle Prep recommends Lv. {level}, not the planned Difficulty {entry['plan'].difficulty}", "Battle Prep Confirmation",
                         fight=entry["fight"] is not None)
     if entry["fight"] is not None:
-        return dialog_after_fight(task, entry, "Battle Prep", "Battle Prep Confirmation")
+        return dialog_after_fight(task, entry, "Battle Prep", "Battle Prep Confirmation", fight=fight)
     now = time.monotonic()
     last = sim["pressed"].get("prep")
     if last is not None and now - last < NAV_WAIT:
