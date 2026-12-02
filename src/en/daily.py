@@ -1150,13 +1150,19 @@ def stop(task, message):
     return runs.stop(task, f"{message} Before this, Daily {skipped[2:]}." if skipped else message)
 
 
-def recognised(task):
-    """Note that Daily knows this screen, which restarts the unknown-screen clock.
+def recognised(task, keep_white=False):
+    """Note that Daily knows this screen, which restarts the unknown-screen clock and breaks a fight's white Auto hold.
 
     Args:
         task: The Daily task.
+        keep_white: True only for the fight handler, which manages `entry["white"]` itself.
     """
-    run_state(task)["unknown_since"] = None
+    state = run_state(task)
+    state["unknown_since"] = None
+    if not keep_white:
+        entry = state["sim"]["entry"]
+        if entry is not None:
+            entry["white"] = None
 
 
 def refused(text):
@@ -3910,7 +3916,7 @@ def sim_arrive(task, kind, signature=None):
     Returns:
         How long, in seconds, this exact reading has shown.
     """
-    recognised(task)
+    recognised(task, keep_white=kind == "fight")
     taps = run_state(task)["taps"]
     for target in SIM_ARRIVALS.get(kind, ()):
         taps[target] = 0
@@ -4513,6 +4519,7 @@ def handle_daily_sim_in_entry(task):
     if not entry_under_way(task):
         return False
     state = run_state(task)
+    state["sim"]["entry"]["white"] = None
     now = time.monotonic()
     if state["unknown_since"] is None:
         state["unknown_since"] = now

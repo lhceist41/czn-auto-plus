@@ -1458,6 +1458,28 @@ class TestDialogs(Sim):
                 self.assertPressed(daily.AUTO)
                 self.assertNever()
 
+    def test_an_in_entry_frame_outside_the_fight_handler_resets_the_white_auto_hold(self):
+        cases = (
+            ("Battle Prep title and enter only", (("Battle Prep Confirmation", 0.501, 0.169), ("进入", 0.666, 0.831)), None),
+            ("Battle Prep missing cancel with one fight mark missed", without(PREP_TICKED, "取消") + without(FIGHT, "Q"), AUTO_OFF),
+            ("fading unlock banner caption", (("Tap the screen.", 0.50, 0.937),), None),
+            ("partial formation header", HEADER_ONLY, LIT),
+        )
+        for label, texts, frame in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.frames(texts, frame, count=4)
+                self.assertIsNone(self.sim()["entry"]["white"])
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD - 1)
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.assertPressed(daily.AUTO)
+                self.assertNever()
+
     def test_the_icon_reads_gold_as_lit_white_as_off_and_a_banner_as_unknown(self):
         for name, frame, lit in (("lit", AUTO_ON, True), ("lit over blue", AUTO_ON_BLUE, True), ("lit over sky", AUTO_ON_SKY, True),
                                  ("white", AUTO_OFF, False), ("white over blue", AUTO_OFF_BLUE, False), ("white over dark", AUTO_OFF_DARK, False),
