@@ -1162,6 +1162,27 @@ class TestSpendCheck(Sim):
         self.assertIsNone(self.sim()["check"])
         self.assertEqual(0, self.task.disabled)
 
+    def test_recording_a_result_clears_last_counters_before_the_spend_check(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.clicks.clear()
+        self.sim()["last_counters"] = (125, 240, 99)
+        before_steady = []
+        orig_steady = daily.steady_counters
+
+        def capture(task, read):
+            before_steady.append(daily.sim_state(task)["last_counters"])
+            return orig_steady(task, read)
+
+        with mock.patch.object(daily, "steady_counters", side_effect=capture):
+            self.frames(RESULT, count=1)
+        self.assertEqual([None], before_steady)
+        self.assertIsNotNone(self.sim()["check"])
+        self.assertPressed(daily.RESULT_CONFIRM)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNever()
+
     def test_more_aether_gone_or_a_cells_change_stops(self):
         for aether, cells in ((104, "99"), (125, "98")):
             with self.subTest(aether=aether, cells=cells):
@@ -1890,10 +1911,15 @@ class TestDialogs(Sim):
         with mock.patch.object(daily, "save_unknown_frame") as save:
             self.frames(prep_fight, AUTO_OFF, count=20)
             self.frames(FIGHT, AUTO_OFF, count=1)
-            self.frames(prep_fight, AUTO_OFF, count=20)
+            self.frames(prep_fight, AUTO_OFF, count=daily.SIM_IDLE_SECONDS)
+            self.assertEqual(0, self.task.disabled)
+            self.assertEqual([], self.task.clicks)
+            save.assert_not_called()
+            self.frames(prep_fight, AUTO_OFF, count=1)
         self.assertEqual([], self.task.clicks)
-        self.assertEqual(0, self.task.disabled)
-        save.assert_not_called()
+        self.assertStopped(f"Stopped: Battle Prep showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                           "The game is on Battle Prep Confirmation. Finish or leave the fight first, go back to the Lobby")
+        save.assert_called_once_with(self.task)
         self.assertNever()
 
     def test_a_plain_fight_frame_with_the_setting_off_still_resets_the_title_only_dialog_timer(self):
@@ -2404,14 +2430,15 @@ class TestClocks(Sim):
                 self.task.clicks.clear()
                 self.frames(FIGHT, AUTO_ON, count=1)
                 with mock.patch.object(daily, "save_unknown_frame") as save:
-                    self.frames(screen, count=1)
+                    self.frames(screen, count=10)
+                    self.assertEqual(0, self.task.disabled)
                     self.tick(40)
                     setattr(self.task, daily.HELD, True)
                     self.frames(screen, count=1)
                     vars(self.task).pop(daily.HELD, None)
                     self.frames(screen, count=2)
                     self.assertEqual(0, self.task.disabled)
-                    self.frames(screen, count=daily.UNKNOWN_SECONDS - 3)
+                    self.frames(screen, count=daily.UNKNOWN_SECONDS - 12)
                     self.assertEqual(0, self.task.disabled)
                     save.assert_not_called()
                     self.frames(screen, count=1)
