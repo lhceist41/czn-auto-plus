@@ -1404,7 +1404,8 @@ def handle_daily_unlock_banner(task):
 
 def handle_daily_held_time(task):
     """Move the overtime clocks on past a hold through the debug port, taking a frame only to stop on a Simulation fight
-    that reads after an entry's result.
+    that reads outside an entry while Simulation is in play, after an entry's result, or past `FIGHT_SECONDS` unless a
+    result reads.
 
     Ahead of the stuck stop, which takes `remote`'s hold marker off on its first pass after a hold. The marker says only
     that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it. Also records
@@ -5594,7 +5595,8 @@ def save_unknown_frame(task, chore=None):
 
 
 # The run loop takes the first handler returning True. `remote` puts its handler first and `stuck_stop` its stop ahead
-# of the Rescue stop, so the held-time check, which takes a frame only when it stops on a Simulation fight, sees a hold before the stop forgets it.
+# of the Rescue stop, so the held-time check, which takes a frame only when it stops on a Simulation fight, sees a hold
+# before the stop forgets it.
 # Overlays come before what they cover, the banner's weak check after every text check, and the Lobby
 # last of the known screens, so a popup is never taken for a clean Lobby. The park's dialogs and stories come before the
 # panels under them, its panels before the park view drawn beside them, and Dream Park's and The Path of a Captain's
