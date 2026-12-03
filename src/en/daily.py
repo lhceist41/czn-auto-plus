@@ -1418,6 +1418,11 @@ def handle_daily_held_time(task):
         for clock in (state["park"], state["invest"], state["sim"], state["late"], state["policies"], state["exploration"]):
             if clock["started"] is not None:
                 clock["started"] += held
+        entry = state["sim"]["entry"]
+        if entry is not None:
+            entry["white"] = None
+            if entry["fight"] is not None:
+                entry["fight"] += held
     seen = note_sim_auto_lit(task, now)
     if seen is True:
         return True
