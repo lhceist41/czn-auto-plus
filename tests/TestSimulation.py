@@ -1744,6 +1744,38 @@ class TestDialogs(Sim):
                 self.assertTrue(daily.sim_dialog_title(self.task))
                 self.assertNever()
 
+    def test_a_title_only_dialog_after_a_fight_stops_at_thirty_seconds_with_no_auto_press(self):
+        cases = (
+            ("Battle Prep without enter", without(PREP_TICKED, "进入"), "Battle Prep", "Battle Prep Confirmation"),
+            ("higher Difficulty title and cancel", (("Simulation", 0.501, 0.388), ("取消", 0.347, 0.745)),
+             "the higher Difficulty dialog", "the higher Difficulty dialog"),
+        )
+        for label, dialog, name, place in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(dialog + FIGHT, AUTO_OFF, count=daily.SIM_IDLE_SECONDS)
+                    self.assertEqual(0, self.task.disabled)
+                    self.assertEqual([], self.task.clicks)
+                    save.assert_not_called()
+                    self.frames(dialog + FIGHT, AUTO_OFF, count=5)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                                   f"The game is on {place}. Finish or leave the fight first, go back to the Lobby")
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
+    def test_negative_control_a_plain_fight_for_thirty_five_seconds_does_not_stop(self):
+        self.entered()
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(FIGHT, AUTO_ON, count=35)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        save.assert_not_called()
+        self.assertNever()
+
     def test_negative_control_white_under_the_unlock_banners_caption_still_lets_later_white_frames_press_auto(self):
         caption = (("Tap the screen.", 0.50, 0.937),)
         self.entered()

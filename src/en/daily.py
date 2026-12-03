@@ -1429,6 +1429,8 @@ def handle_daily_held_time(task):
             entry["white"] = None
             if entry["fight"] is not None:
                 entry["fight"] += held
+            if entry.get("title_since") is not None:
+                entry["title_since"] += held
     seen = note_sim_auto_lit(task, now)
     if seen is True:
         return True
@@ -4193,15 +4195,17 @@ def sim_fight_stop(task, what):
 
 
 def sim_dialog_title(task):
-    """Say whether Battle Prep's or Content locked's title, or the higher Difficulty dialog's title with `取消` or `进入`,
-    reads in its place."""
+    """Give `(name, place)` when Battle Prep's or Content locked's title, or the higher Difficulty dialog's title with
+    `取消` or `进入`, reads in its place, else None."""
     if box_in(task, PREP_TITLE_REGION, equals("battleprepconfirmation")) is not None:
-        return True
+        return "Battle Prep", "Battle Prep Confirmation"
     if box_in(task, LOCKED_TITLE_REGION, equals("contentlocked")) is not None:
-        return True
-    return box_in(task, HIGHER_TITLE_REGION, equals("simulation")) is not None and (
-        box_in(task, HIGHER_CANCEL_REGION, equals("取消")) is not None
-        or box_in(task, HIGHER_ENTER_REGION, equals("进入")) is not None)
+        return "Content locked", "the Content locked popup"
+    if box_in(task, HIGHER_TITLE_REGION, equals("simulation")) is not None and (
+            box_in(task, HIGHER_CANCEL_REGION, equals("取消")) is not None
+            or box_in(task, HIGHER_ENTER_REGION, equals("进入")) is not None):
+        return "the higher Difficulty dialog", "the higher Difficulty dialog"
+    return None
 
 
 def handle_daily_sim_fight(task):
@@ -4223,9 +4227,17 @@ def handle_daily_sim_fight(task):
     cached = run_state(task).pop("auto_read", None)
     state = cached[0] if cached is not None else auto_on(task)
     entry["lit"] = entry["lit"] or state is True
-    if sim_dialog_title(task):
+    dialog = sim_dialog_title(task)
+    if dialog is not None:
         entry["white"] = None
-        return True
+        if entry["title_since"] is None:
+            entry["title_since"] = now
+        if now - entry["title_since"] < SIM_IDLE_SECONDS:
+            return True
+        name, place = dialog
+        save_unknown_frame(task)
+        return sim_stop(task, f"{name} showed {SIM_IDLE_SECONDS}s or more after {entry_went_on(entry)[1]}", place, fight=True)
+    entry["title_since"] = None
     entry["white"] = (now if entry["white"] is None else entry["white"]) if state is False else None
     pressed = sim["pressed"].get(AUTO)
     if (entry["lit"] or entry["white"] is None or now - entry["white"] < AUTO_HOLD or now - entry["fight"] < AUTO_DELAY
@@ -4459,7 +4471,8 @@ def press_enter(task, form, plan, steady):
     today["entries"].append({"key": plan.key.id if plan.key else None, "stage": plan.stage, "difficulty": plan.difficulty,
                              "efficiency": plan.efficiency, "unknown": plan.unknown, "won": None})
     sim["entry"] = {"plan": plan, "entered": time.monotonic(), "aether": form.aether, "cells": form.cells, "cost": cost, "signature": formation_signature(form),
-                    "retried": False, "taken": None, "higher": None, "prep": None, "fight": None, "white": None, "lit": False, "result": None, "confirmed": None}
+                    "retried": False, "taken": None, "higher": None, "prep": None, "fight": None, "white": None, "title_since": None,
+                    "lit": False, "result": None, "confirmed": None}
     taps = run_state(task)["taps"]
     for target in (SIM_ENTER, HIGHER_ENTER, PREP_ENTER, EFF_MINUS, EFF_PLUS, RESULT_CONFIRM, DIFF_RIGHT, DIFF_LEFT):
         taps[target] = 0
