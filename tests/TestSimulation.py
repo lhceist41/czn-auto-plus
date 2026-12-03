@@ -1758,6 +1758,36 @@ class TestDialogs(Sim):
         self.assertStopped("a fight showed outside an entry")
         save.assert_called_once_with(self.task)
 
+    def test_a_fight_under_an_overlay_outside_an_entry_stops_and_saves_once(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        full_banner = (("Level Up!", 0.50, 0.523), ("Captain Level 25 reached", 0.50, 0.565), ("Tap the screen.", 0.50, 0.937))
+        for label, overlay in (("fading caption", caption), ("full unlock banner", full_banner)):
+            with self.subTest(label):
+                self.setUp()
+                self.planned()
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(FIGHT + overlay, AUTO_ON, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Stopped: a fight showed outside an entry Daily made. The game is on a fight. "
+                                   "Finish or leave the fight first, go back to the Lobby")
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
+    def test_negative_control_a_fight_under_an_overlay_with_simulation_not_in_play_does_not_stop(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        for label in ("setting off", "earlier step pending"):
+            with self.subTest(label):
+                self.setUp()
+                if label == "setting off":
+                    self.task.config[daily.SIM_SETTING] = False
+                else:
+                    self.state()["steps"]["mail"] = daily.PENDING
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(FIGHT + caption, AUTO_ON, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual(0, self.task.disabled)
+                save.assert_not_called()
+
     def test_a_dialog_with_the_fights_marks_outside_an_entry_stops_like_a_fight_and_saves_once(self):
         cases = (
             ("higher Difficulty", HIGHER),
