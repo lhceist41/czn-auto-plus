@@ -4187,9 +4187,15 @@ def sim_fight_stop(task, what):
 
 
 def sim_dialog_title(task):
-    """Say whether Battle Prep's or the higher Difficulty dialog's title reads in its place."""
-    return (box_in(task, PREP_TITLE_REGION, equals("battleprepconfirmation")) is not None
-            or box_in(task, HIGHER_TITLE_REGION, equals("simulation")) is not None)
+    """Say whether Battle Prep's or Content locked's title, or the higher Difficulty dialog's title with `取消` or `进入`,
+    reads in its place."""
+    if box_in(task, PREP_TITLE_REGION, equals("battleprepconfirmation")) is not None:
+        return True
+    if box_in(task, LOCKED_TITLE_REGION, equals("contentlocked")) is not None:
+        return True
+    return box_in(task, HIGHER_TITLE_REGION, equals("simulation")) is not None and (
+        box_in(task, HIGHER_CANCEL_REGION, equals("取消")) is not None
+        or box_in(task, HIGHER_ENTER_REGION, equals("进入")) is not None)
 
 
 def handle_daily_sim_fight(task):

@@ -1655,6 +1655,49 @@ class TestDialogs(Sim):
         self.assertPressed(daily.AUTO)
         self.assertEqual([(0.831, 0.054)], self.task.clicks)
 
+    def test_a_fight_with_a_bare_simulation_title_still_gets_one_auto_press(self):
+        self.entered()
+        screen = FIGHT + (("Simulation", 0.501, 0.388),)
+        self.frames(screen, AUTO_OFF, count=daily.AUTO_HOLD)
+        self.assertEqual([], self.task.clicks)
+        self.frames(screen, AUTO_OFF, count=1)
+        self.assertPressed(daily.AUTO)
+        self.assertEqual([(0.831, 0.054)], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        self.assertFalse(daily.sim_dialog_title(self.task))
+        self.assertNever()
+
+    def test_a_fight_with_a_higher_difficulty_title_and_cancel_or_enter_gets_no_press(self):
+        cases = (
+            ("title and cancel", (("Simulation", 0.501, 0.388), ("取消", 0.347, 0.745))),
+            ("title and enter", (("Simulation", 0.501, 0.388), ("进入", 0.664, 0.745))),
+        )
+        for label, marks in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT + marks, AUTO_OFF, count=daily.AUTO_HOLD + 2)
+                self.assertEqual([], self.task.clicks)
+                self.assertIsNone(self.sim()["entry"]["white"])
+                self.assertEqual(0, self.task.disabled)
+                self.assertTrue(daily.sim_dialog_title(self.task))
+                self.assertNever()
+
+    def test_a_fight_with_content_locked_title_and_no_caption_resets_white_and_gets_no_press(self):
+        title = (("Content locked", 0.502, 0.446),)
+        for label, first in (("from entry start", None), ("after white fight frames", FIGHT)):
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                if first is not None:
+                    self.frames(first, AUTO_OFF, count=2)
+                self.frames(FIGHT + title, AUTO_OFF, count=daily.AUTO_HOLD + 2)
+                self.assertEqual([], self.task.clicks)
+                self.assertIsNone(self.sim()["entry"]["white"])
+                self.assertEqual(0, self.task.disabled)
+                self.assertTrue(daily.sim_dialog_title(self.task))
+                self.assertNever()
+
     def test_negative_control_white_under_the_unlock_banners_caption_still_lets_later_white_frames_press_auto(self):
         caption = (("Tap the screen.", 0.50, 0.937),)
         self.entered()
