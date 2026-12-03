@@ -4294,6 +4294,15 @@ def check_due(task, read, steady):
     return None
 
 
+def note_sim_result(task, entry, won, now):
+    """Record a Simulation entry's outcome and arm its after-fight Aether and Aether Cells check."""
+    sim = sim_state(task)
+    entry["result"] = now
+    record_outcome(task, entry["plan"], won)
+    sim["check"] = {"aether": entry["aether"], "cost": entry["cost"], "cells": entry["cells"], "at": entry["entered"], "since": now}
+    sim["last_counters"] = None
+
+
 def handle_daily_sim_result(task):
     """Note a Simulation result's outcome, check its Stage against the plan, and press its `确认` once.
 
@@ -4310,8 +4319,7 @@ def handle_daily_sim_result(task):
             return False
         won, stage, _ = result
         if not won or stage == entry["plan"].difficulty:
-            entry["result"] = time.monotonic()
-            record_outcome(task, entry["plan"], won)
+            note_sim_result(task, entry, won, time.monotonic())
         return False
     result = sim_result(task)
     if result is None:
@@ -4326,10 +4334,7 @@ def handle_daily_sim_result(task):
     if entry["result"] is None:
         if won and stage != plan.difficulty:
             return sim_stop(task, f"the Simulation result shows Stage {stage}, not the Difficulty {plan.difficulty} Daily chose", "a Simulation result")
-        entry["result"] = now
-        record_outcome(task, plan, won)
-        sim["check"] = {"aether": entry["aether"], "cost": entry["cost"], "cells": entry["cells"], "at": entry["entered"], "since": now}
-        sim["last_counters"] = None
+        note_sim_result(task, entry, won, now)
     read = counters(task, FORMATION_AETHER_REGION, FORMATION_CELLS_REGION)
     if check_due(task, read, steady_counters(task, read)) is True:
         return True

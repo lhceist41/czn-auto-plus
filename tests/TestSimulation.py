@@ -1085,6 +1085,39 @@ class TestConfirm(Sim):
         self.assertEqual(0, self.task.disabled)
         self.assertNever()
 
+    def test_a_result_recorded_with_the_setting_off_still_runs_the_spend_check_if_switched_back_on(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.config[daily.SIM_SETTING] = False
+        overspent = edited(RESULT, ("125/240+", "105/240+"))
+        with mock.patch.object(daily, "record_outcome", wraps=daily.record_outcome) as recorded:
+            self.frames(overspent, count=2)
+            self.assertEqual([], self.task.clicks)
+            self.assertEqual(0, self.task.disabled)
+            self.task.config[daily.SIM_SETTING] = True
+            self.frames(overspent, count=2)
+        recorded.assert_called_once()
+        self.assertLessEqual(len(self.task.clicks), 1)
+        if self.task.clicks:
+            self.assertPressed(daily.RESULT_CONFIRM)
+        self.assertStopped("Aether or Aether Cells changed by more than the Simulation's cost")
+        self.assertNever()
+
+    def test_negative_control_a_result_recorded_with_the_setting_off_and_exact_cost_passes_when_switched_back_on(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.config[daily.SIM_SETTING] = False
+        with mock.patch.object(daily, "record_outcome", wraps=daily.record_outcome) as recorded:
+            self.frames(RESULT, count=2)
+            self.assertEqual([], self.task.clicks)
+            self.task.config[daily.SIM_SETTING] = True
+            self.frames(RESULT, count=2)
+        recorded.assert_called_once()
+        self.assertEqual(0, self.task.disabled)
+        self.assertIsNone(self.sim()["check"])
+        self.assertPressed(daily.RESULT_CONFIRM)
+        self.assertNever()
+
 
 class TestSpendCheck(Sim):
     """After a fight the counters must show the cost gone and nothing else."""
