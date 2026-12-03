@@ -2441,6 +2441,34 @@ class TestUnlockBanner(Sim):
         self.frames(FORM + self.BANNER, LIT, count=1)
         self.assertPressed(daily.UNLOCK_CLOSE)
 
+    def test_over_a_result_during_an_entry_with_the_setting_off_retry_or_next_difficulty_still_stops(self):
+        screens = {
+            "result without its 确认": without(RESULT_NEXT, "确认"),
+            "Next Difficulty under the caption": (("Next Difficulty", 0.50, 0.930),),
+            "Retry alone": (("Retry", 0.615, 0.919),),
+        }
+        for name, screen in screens.items():
+            with self.subTest(screen=name):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.frames(FIGHT, AUTO_ON, count=1)
+                self.task.clicks.clear()
+                self.task.config[daily.SIM_SETTING] = False
+                self.frames(screen + self.BANNER, count=2)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("an unlock banner showed with")
+                self.assertNever()
+
+    def test_negative_control_setting_off_with_no_entry_still_closes_the_banner_over_lobby_or_formation(self):
+        for label, screen, frame in (("Lobby", LOBBY, None), ("formation", FORM, LIT)):
+            with self.subTest(label):
+                self.setUp()
+                self.task.config[daily.SIM_SETTING] = False
+                self.frames(screen + self.BANNER, frame, count=1)
+                self.assertPressed(daily.UNLOCK_CLOSE)
+                self.assertEqual(0, self.task.disabled)
+
     AD = (("Crystal Bonuses", 0.132, 0.885),)
 
     def test_over_a_simulation_screen_or_during_an_entry_a_refused_word_anywhere_stops(self):

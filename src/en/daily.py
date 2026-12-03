@@ -1391,7 +1391,7 @@ def handle_daily_unlock_banner(task):
     # a Simulation screen, where a banner follows a result, does any word no press may touch. The Lobby is left out: its
     # rotating ad reads `Crystal Bonuses`. What lies under the caption is `press`'s own check.
     under = [banner.control] + boxes_at(task, centre_of(banner.control, task.width, task.height))
-    in_step = sim_in_play(task) and not on_lobby(task)
+    in_step = (sim_in_play(task) or entry_under_way(task)) and not on_lobby(task)
     strict = in_step and (entry_under_way(task) or on_sim_screen(task))
     for box in task.all_texts:
         # A result's button counts even under the caption, since `press` does not know it.
