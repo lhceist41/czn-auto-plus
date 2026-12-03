@@ -1344,6 +1344,28 @@ class TestDialogs(Sim):
                 save.assert_called_once_with(self.task)
                 self.assertNever()
 
+    def test_the_first_post_result_fight_frame_stops_and_saves_immediately(self):
+        cases = (
+            ("plain white fight", FIGHT, AUTO_OFF),
+            ("Battle Prep missing enter with fight marks", without(PREP_TICKED, "进入") + FIGHT, AUTO_OFF),
+            ("higher Difficulty missing enter with fight marks", without(HIGHER, "进入") + FIGHT, AUTO_OFF),
+            ("plain gold fight", FIGHT, AUTO_ON),
+        )
+        for label, texts, frame in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.frames(RESULT, count=1)
+                self.task.clicks.clear()
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(texts, frame, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Stopped: a fight showed after the entry's result. The game is on a fight. "
+                                   "Finish or leave the fight first, go back to the Lobby")
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
     def test_a_post_result_fight_under_the_unlock_banners_caption_stops_and_saves_on_frame_one(self):
         caption = (("Tap the screen.", 0.50, 0.937),)
         cases = (
@@ -1532,6 +1554,36 @@ class TestDialogs(Sim):
                 self.assertEqual(0, self.task.disabled)
                 self.assertNever()
 
+    def test_one_gold_auto_frame_under_the_unlock_banners_caption_latches_lit(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        for label, screen in (("Battle Prep", PREP_TICKED + FIGHT), ("higher Difficulty", HIGHER + FIGHT), ("fight", FIGHT)):
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(screen + caption, AUTO_ON, count=1)
+                self.assertTrue(self.sim()["entry"]["lit"])
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=8)
+                self.assertEqual([], self.task.clicks)
+                self.assertTrue(self.sim()["entry"]["lit"])
+                self.assertEqual(0, self.task.disabled)
+                self.assertNever()
+
+    def test_dialog_after_fight_with_white_auto_keeps_lit_latched(self):
+        for label, dialog in (("Battle Prep", PREP_TICKED), ("higher Difficulty", HIGHER)):
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_ON, count=1)
+                self.frames(dialog + FIGHT, AUTO_OFF, count=2)
+                self.assertTrue(self.sim()["entry"]["lit"])
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=8)
+                self.assertEqual([], self.task.clicks)
+                self.assertTrue(self.sim()["entry"]["lit"])
+                self.assertEqual(0, self.task.disabled)
+                self.assertNever()
+
     def test_negative_control_white_under_the_unlock_banners_caption_still_lets_later_white_frames_press_auto(self):
         caption = (("Tap the screen.", 0.50, 0.937),)
         self.entered()
@@ -1583,6 +1635,26 @@ class TestDialogs(Sim):
                 self.entered()
                 self.frames(FIGHT, AUTO_OFF, count=1)
                 self.frames(texts, frame, count=4)
+                self.assertIsNone(self.sim()["entry"]["white"])
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD - 1)
+                self.assertEqual([], self.task.clicks)
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                self.assertPressed(daily.AUTO)
+                self.assertNever()
+
+    def test_one_partly_read_in_entry_frame_resets_the_white_auto_hold(self):
+        cases = (
+            ("Battle Prep title and enter only", (("Battle Prep Confirmation", 0.501, 0.169), ("进入", 0.666, 0.831)), None),
+            ("Battle Prep missing cancel with one fight mark missed", without(PREP_TICKED, "取消") + without(FIGHT, "Q"), AUTO_OFF),
+        )
+        for label, texts, frame in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_OFF, count=4)
+                self.frames(texts, frame, count=1)
                 self.assertIsNone(self.sim()["entry"]["white"])
                 self.frames(FIGHT, AUTO_OFF, count=1)
                 self.assertEqual([], self.task.clicks)

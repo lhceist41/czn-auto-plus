@@ -982,7 +982,8 @@ def run_state(task):
         not done yet, each skip as `(step name, frame path or None)`, the way back to the Lobby after a skip, or None, the
         line of the unlock banner whose caption was last pressed, when a frame last passed the bot unheld, the
         Simulation step's own state, when the title screen's caption was last tapped, and when the late claims started.
-        Then the policy approvals' and the Exploration claim's own state, and since when the prompt to resume a run shows.
+        Then the policy approvals' and the Exploration claim's own state, since when the prompt to resume a run shows,
+        and the fight's Auto read cached for the current pass, or None.
     """
     state = vars(task).get(RUN)
     if state is None:
@@ -991,7 +992,7 @@ def run_state(task):
                  "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
                  "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None, "unheld": None,
                  "sim": new_sim(), "title_tapped": None, "late": {"started": None}, "policies": new_policies(),
-                 "exploration": new_exploration(), "resume_seen": None}
+                 "exploration": new_exploration(), "resume_seen": None, "auto_read": None}
         setattr(task, RUN, state)
     return state
 
