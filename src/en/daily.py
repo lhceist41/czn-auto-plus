@@ -4048,7 +4048,8 @@ def note_sim_auto_lit(task, now):
     if entry["result"] is not None:
         return sim_fight_stop(task, "a fight showed after the entry's result")
     note_fight(task, entry, now)
-    if now - entry["fight"] >= FIGHT_SECONDS and sim_result(task) is None:
+    if now - entry["fight"] >= FIGHT_SECONDS and not (
+            sim_result(task) is not None and sim_in_play(task) and not unlock_banner.fading_in(task)):
         return sim_fight_stop(task, f"a Simulation fight ran for {FIGHT_SECONDS // 60} minutes. Check that game Auto is on")
     if entry["lit"]:
         return None

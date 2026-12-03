@@ -1903,6 +1903,32 @@ class TestDialogs(Sim):
         save.assert_called_once_with(self.task)
         self.assertNever()
 
+    def test_a_result_with_the_fights_marks_under_the_caption_stops_at_five_minutes(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.entered()
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(FIGHT, AUTO_ON, count=1, seconds=daily.FIGHT_SECONDS - 10)
+            self.frames(RESULT + FIGHT + caption, AUTO_ON, count=10)
+            self.assertEqual(0, self.task.disabled)
+            save.assert_not_called()
+            self.frames(RESULT + FIGHT + caption, AUTO_ON, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("a Simulation fight ran for 5 minutes. Check that game Auto is on. The game is on a fight. "
+                           "Finish or leave the fight first")
+        save.assert_called_once_with(self.task)
+        self.assertNever()
+
+    def test_negative_control_a_result_with_the_fights_marks_under_the_caption_just_under_five_minutes_does_not_stop(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.entered()
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(FIGHT, AUTO_ON, count=1, seconds=daily.FIGHT_SECONDS - 0.5)
+            self.frames(RESULT + FIGHT + caption, AUTO_ON, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        save.assert_not_called()
+        self.assertNever()
+
     def test_the_overtime_stop_writes_the_frame_to_the_unknown_folder(self):
         self.entered()
         self.frames(FIGHT, AUTO_ON, count=2, seconds=daily.FIGHT_SECONDS)
