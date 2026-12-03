@@ -1118,6 +1118,36 @@ class TestConfirm(Sim):
         self.assertPressed(daily.RESULT_CONFIRM)
         self.assertNever()
 
+    def test_a_wrong_stage_win_with_the_setting_off_stops_at_once_without_recording(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.config[daily.SIM_SETTING] = False
+        with mock.patch.object(daily, "record_outcome", wraps=daily.record_outcome) as recorded:
+            self.frames(edited(RESULT, ("Stage 3", "Stage 2")), count=1)
+        recorded.assert_not_called()
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("the Simulation result shows Stage 2, not the Difficulty 3 Daily chose")
+        self.assertNever()
+
+    def test_negative_control_a_loss_at_another_stage_with_the_setting_off_records_once_and_stops_after_thirty_seconds(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.config[daily.SIM_SETTING] = False
+        other_loss = edited(LOSS, ("Stage 3", "Stage 2"))
+        with (mock.patch.object(daily, "record_outcome", wraps=daily.record_outcome) as recorded,
+              mock.patch.object(daily, "save_unknown_frame") as save):
+            self.frames(other_loss, count=1)
+            recorded.assert_called_once()
+            self.assertIs(False, self.sim()["today"]["entries"][-1]["won"])
+            self.assertEqual(0, self.task.disabled)
+            self.frames(other_loss, count=daily.UNKNOWN_SECONDS)
+        recorded.assert_called_once()
+        self.assertIn("lost", farm_plan.load_record()["results"][f"{STRIKER}|3"])
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
+        save.assert_called_once_with(self.task)
+        self.assertNever()
+
 
 class TestSpendCheck(Sim):
     """After a fight the counters must show the cost gone and nothing else."""

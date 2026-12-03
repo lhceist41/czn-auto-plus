@@ -4318,8 +4318,10 @@ def handle_daily_sim_result(task):
         if result is None:
             return False
         won, stage, _ = result
-        if not won or stage == entry["plan"].difficulty:
-            note_sim_result(task, entry, won, time.monotonic())
+        plan = entry["plan"]
+        if won and stage != plan.difficulty:
+            return sim_stop(task, f"the Simulation result shows Stage {stage}, not the Difficulty {plan.difficulty} Daily chose", "a Simulation result")
+        note_sim_result(task, entry, won, time.monotonic())
         return False
     result = sim_result(task)
     if result is None:
