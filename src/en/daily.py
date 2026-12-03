@@ -855,8 +855,9 @@ AUTO_WHITE_HIGH = np.array((180, 40, 255))
 AUTO_GOLD_ON = 0.02
 AUTO_GOLD_OFF = 0.005
 AUTO_WHITE_OFF = 0.14
-# A result: `Reward` (0.607, 0.627), `Stage N` (0.914, 0.275), `Retry` (0.615, 0.919) and `确认` (0.917, 0.917). A loss
-# is assumed to read like the Promotion Mission's.
+# A result: `Reward` (0.607, 0.627), `Stage N` (0.914, 0.275), `Retry` (0.615, 0.919) and `确认` (0.917, 0.917). After a
+# win below the highest unlocked Difficulty, `Next Difficulty` (0.484, 0.919) also shows, `Retry` moves to its right,
+# and the unlock banner's caption lies inside `Next Difficulty`. A loss is assumed to read like the Promotion Mission's.
 RESULT_REWARD_REGION = (0.57, 0.60, 0.65, 0.65)
 RESULT_STAGE_REGION = (0.88, 0.25, 0.95, 0.30)
 RESULT_STAGE = re.compile(r"(?i)stage(\d+)")
@@ -1408,8 +1409,8 @@ def handle_daily_unlock_banner(task):
 
 def handle_daily_held_time(task):
     """Move the overtime clocks on past a hold through the debug port, taking a frame only to stop on a Simulation fight
-    that reads outside an entry while Simulation is in play, after an entry's result, or past `FIGHT_SECONDS` (skipped
-    only when a result reads while Simulation is in play and no unlock banner caption is fading in).
+    that reads outside an entry while Simulation is in play, after an entry's result, or at or past `FIGHT_SECONDS`
+    (skipped only when a result reads while Simulation is in play and no unlock banner caption reads).
 
     Ahead of the stuck stop, which takes `remote`'s hold marker off on its first pass after a hold. The marker says only
     that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it. Also records
@@ -4044,8 +4045,8 @@ def note_fight(task, entry, now):
 def note_sim_auto_lit(task, now):
     """Record a fight's first frame and a gold Auto read on any in-entry frame carrying the fight's marks, before a
     handler claims the frame. Stops at once on a fight outside an entry while Simulation is in play, after an entry's
-    result, or past `FIGHT_SECONDS` (skipped only when a result reads while Simulation is in play and no unlock banner
-    caption is fading in).
+    result, or at or past `FIGHT_SECONDS` (skipped only when a result reads while Simulation is in play and no unlock
+    banner caption reads).
 
     Returns:
         True when Daily stopped, a 1-tuple `(state,)` when `auto_on` was read on this pass, else None.
@@ -4324,7 +4325,8 @@ def handle_daily_sim_result(task):
 
     A second press goes only after `RESULT_RETRY` seconds on a result still read whole on two settled passes, since the
     formation's `Enter` lies under the same point once the formation draws. If the Simulation setting was switched off
-    mid-entry, a readable result still records its outcome without pressing anything or claiming the frame.
+    mid-entry, a readable result still records its outcome without pressing anything or claiming the frame, while a win
+    at another Stage than the plan stops at once with nothing pressed.
     """
     if not sim_in_play(task):
         entry = sim_state(task)["entry"]
