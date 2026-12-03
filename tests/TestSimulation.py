@@ -1188,6 +1188,59 @@ class TestSpendCheck(Sim):
         self.frames(without(RESULT, "99"), count=32)
         self.assertStopped("did not read after a Simulation fight")
 
+    def test_a_spend_check_armed_with_the_setting_off_starts_its_deadline_when_back_in_play(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.clicks.clear()
+        self.task.config[daily.SIM_SETTING] = False
+        self.frames(RESULT, count=1)
+        check = self.sim()["check"]
+        self.assertIsNotNone(check)
+        self.assertEqual((145, 20, 99, None), (check["aether"], check["cost"], check["cells"], check["since"]))
+        self.frames(RESULT, count=1)
+        self.tick(daily.SIM_IDLE_SECONDS)
+        self.task.config[daily.SIM_SETTING] = True
+        unsteady = without(RESULT, "99")
+        self.frames(unsteady, count=1)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(unsteady, count=daily.SIM_IDLE_SECONDS - 1)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(unsteady, count=1)
+        self.assertStopped("the Aether and Aether Cells counts did not read after a Simulation fight")
+        self.assertNever()
+
+    def test_negative_control_setting_on_throughout_unsteady_counters_stop_after_thirty_seconds(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.clicks.clear()
+        unsteady = without(RESULT, "99")
+        self.frames(unsteady, count=daily.SIM_IDLE_SECONDS)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(unsteady, count=1)
+        self.assertStopped("the Aether and Aether Cells counts did not read after a Simulation fight")
+        self.assertNever()
+
+    def test_a_debug_hold_does_not_count_toward_the_spend_check_deadline(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.clicks.clear()
+        unsteady = without(RESULT, "99")
+        self.frames(unsteady, count=11)
+        self.assertEqual(0, self.task.disabled)
+        self.tick(40)
+        setattr(self.task, daily.HELD, True)
+        self.frames(unsteady, count=1)
+        vars(self.task).pop(daily.HELD, None)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(unsteady, count=daily.SIM_IDLE_SECONDS - 11)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(unsteady, count=1)
+        self.assertStopped("the Aether and Aether Cells counts did not read after a Simulation fight")
+        self.assertNever()
+
     def test_a_formation_with_its_cells_unread_and_the_check_waiting_gets_no_back_arrow(self):
         self.planned()
         self.frames(FORM, LIT)
