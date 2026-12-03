@@ -4217,7 +4217,12 @@ def sim_dialog_title(task):
 def handle_daily_sim_fight(task):
     """Watch a Simulation fight and stop one that runs too long. Game Auto is pressed only after its icon has read white for
     `AUTO_HOLD` seconds, and never once it has read lit in the fight: a press then would turn it off."""
-    if not sim_in_play(task) or not sim_fight(task):
+    if not sim_in_play(task):
+        entry = sim_state(task)["entry"]
+        if entry is not None and entry["entered"] is not None and sim_fight(task) and sim_dialog_title(task) is None:
+            entry["title_since"] = None
+        return False
+    if not sim_fight(task):
         return False
     sim_arrive(task, "fight")
     sim = sim_state(task)

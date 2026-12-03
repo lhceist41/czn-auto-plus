@@ -1896,6 +1896,30 @@ class TestDialogs(Sim):
         save.assert_not_called()
         self.assertNever()
 
+    def test_a_plain_fight_frame_with_the_setting_off_still_resets_the_title_only_dialog_timer(self):
+        prep_fight = without(PREP_TICKED, "进入") + FIGHT
+        for label, setting_off in (("setting off on the plain frame", True), ("setting on throughout", False)):
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(FIGHT, AUTO_OFF, count=1)
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(prep_fight, AUTO_OFF, count=20)
+                    if setting_off:
+                        self.task.config[daily.SIM_SETTING] = False
+                    self.frames(FIGHT, AUTO_OFF, count=1)
+                    self.task.config[daily.SIM_SETTING] = True
+                    self.frames(prep_fight, AUTO_OFF, count=daily.SIM_IDLE_SECONDS)
+                    self.assertEqual(0, self.task.disabled)
+                    self.assertEqual([], self.task.clicks)
+                    save.assert_not_called()
+                    self.frames(prep_fight, AUTO_OFF, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"Stopped: Battle Prep showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                                   "The game is on Battle Prep Confirmation. Finish or leave the fight first, go back to the Lobby")
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
     def test_negative_control_a_plain_fight_for_thirty_five_seconds_does_not_stop(self):
         self.entered()
         with mock.patch.object(daily, "save_unknown_frame") as save:
