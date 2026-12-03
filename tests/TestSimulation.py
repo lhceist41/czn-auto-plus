@@ -130,7 +130,7 @@ AUTO_BANNER = composed(("sim_auto_banner", AUTO_CROP))
 # formation or result and on the stage list. The list's counter lies where a fight shows Auto, so it is left out on fights.
 RECHARGE_CONFIRM = (0.508, 0.767, 0.811, 0.845)
 RETRY = (0.573, 0.881, 0.765, 0.953)
-NEXT_DIFFICULTY = (0.390, 0.881, 0.570, 0.953)
+NEXT_DIFFICULTY = (0.360, 0.881, 0.570, 0.953)
 FORMATION_AETHER = (0.860, 0.015, 1.0, 0.075)
 LIST_AETHER = (0.740, 0.015, 0.870, 0.075)
 # Smaller buttons, by their centre.
