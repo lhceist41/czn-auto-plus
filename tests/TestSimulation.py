@@ -2304,6 +2304,71 @@ class TestClocks(Sim):
         self.frames(FIGHT, AUTO_ON, count=1)
         self.assertStopped("ran for 5 minutes")
 
+    def test_unknown_screen_after_a_hold_counts_only_unheld_time(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        for label, screen in (("caption", caption), ("blank", ())):
+            with self.subTest(label):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.task.clicks.clear()
+                self.frames(FIGHT, AUTO_ON, count=1)
+                with mock.patch.object(daily, "save_unknown_frame") as save:
+                    self.frames(screen, count=1)
+                    self.tick(40)
+                    setattr(self.task, daily.HELD, True)
+                    self.frames(screen, count=1)
+                    vars(self.task).pop(daily.HELD, None)
+                    self.frames(screen, count=2)
+                    self.assertEqual(0, self.task.disabled)
+                    self.frames(screen, count=daily.UNKNOWN_SECONDS - 3)
+                    self.assertEqual(0, self.task.disabled)
+                    save.assert_not_called()
+                    self.frames(screen, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
+                save.assert_called_once_with(self.task)
+                self.assertNever()
+
+    def test_negative_control_a_caption_with_no_hold_still_stops_at_thirty_seconds(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(caption, count=daily.UNKNOWN_SECONDS)
+            self.assertEqual(0, self.task.disabled)
+            save.assert_not_called()
+            self.frames(caption, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
+        save.assert_called_once_with(self.task)
+        self.assertNever()
+
+    def test_title_only_dialog_after_a_hold_counts_only_unheld_time(self):
+        prep_fight = without(PREP_TICKED, "进入") + FIGHT
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(prep_fight, AUTO_OFF, count=11)
+            self.assertEqual(0, self.task.disabled)
+            self.tick(40)
+            setattr(self.task, daily.HELD, True)
+            self.frames(prep_fight, AUTO_OFF, count=1)
+            vars(self.task).pop(daily.HELD, None)
+            self.assertEqual(0, self.task.disabled)
+            self.frames(prep_fight, AUTO_OFF, count=daily.SIM_IDLE_SECONDS - 11)
+            self.assertEqual(0, self.task.disabled)
+            save.assert_not_called()
+            self.frames(prep_fight, AUTO_OFF, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Battle Prep showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed")
+        save.assert_called_once_with(self.task)
+        self.assertNever()
+
     def test_an_entry_under_way_rules_out_a_skip(self):
         self.planned()
         self.frames(FORM, LIT)

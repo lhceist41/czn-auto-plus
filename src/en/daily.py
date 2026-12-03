@@ -1421,6 +1421,8 @@ def handle_daily_held_time(task):
     if last is not None and vars(task).get(HELD):
         held = now - last
         state["started"] += held
+        if state["unknown_since"] is not None:
+            state["unknown_since"] += held
         for clock in (state["park"], state["invest"], state["sim"], state["late"], state["policies"], state["exploration"]):
             if clock["started"] is not None:
                 clock["started"] += held
