@@ -4179,6 +4179,12 @@ def sim_fight_stop(task, what):
     return sim_stop(task, what, "a fight", fight=True)
 
 
+def sim_dialog_title(task):
+    """Say whether Battle Prep's or the higher Difficulty dialog's title reads in its place."""
+    return (box_in(task, PREP_TITLE_REGION, equals("battleprepconfirmation")) is not None
+            or box_in(task, HIGHER_TITLE_REGION, equals("simulation")) is not None)
+
+
 def handle_daily_sim_fight(task):
     """Watch a Simulation fight and stop one that runs too long. Game Auto is pressed only after its icon has read white for
     `AUTO_HOLD` seconds, and never once it has read lit in the fight: a press then would turn it off."""
@@ -4198,6 +4204,9 @@ def handle_daily_sim_fight(task):
     cached = run_state(task).pop("auto_read", None)
     state = cached[0] if cached is not None else auto_on(task)
     entry["lit"] = entry["lit"] or state is True
+    if sim_dialog_title(task):
+        entry["white"] = None
+        return True
     entry["white"] = (now if entry["white"] is None else entry["white"]) if state is False else None
     pressed = sim["pressed"].get(AUTO)
     if (entry["lit"] or entry["white"] is None or now - entry["white"] < AUTO_HOLD or now - entry["fight"] < AUTO_DELAY

@@ -1584,6 +1584,47 @@ class TestDialogs(Sim):
                 self.assertEqual(0, self.task.disabled)
                 self.assertNever()
 
+    def test_a_dialog_missing_enter_with_the_fights_marks_gets_no_auto_press(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        prep = without(PREP_TICKED, "进入") + FIGHT
+        higher = without(HIGHER, "进入") + FIGHT
+        cases = (
+            ("Battle Prep after fight under caption", FIGHT + caption, prep),
+            ("Battle Prep after plain fight", FIGHT, prep),
+            ("higher Difficulty after plain fight", FIGHT, higher),
+            ("higher Difficulty after fight under caption", FIGHT + caption, higher),
+            ("Battle Prep from entry start", None, prep),
+            ("higher Difficulty from entry start", None, higher),
+        )
+        for label, first, dialog_fight in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                if first is not None:
+                    self.frames(first, AUTO_OFF, count=1)
+                self.frames(dialog_fight, AUTO_OFF, count=daily.AUTO_HOLD + 2)
+                self.assertEqual([], self.task.clicks)
+                self.assertIsNone(self.sim()["entry"]["white"])
+                self.assertEqual(0, self.task.disabled)
+                self.assertNever()
+
+    def test_a_dialog_missing_enter_with_gold_auto_still_latches_lit(self):
+        for label, dialog in (("Battle Prep", without(PREP_TICKED, "进入")), ("higher Difficulty", without(HIGHER, "进入"))):
+            with self.subTest(label):
+                self.setUp()
+                self.entered()
+                self.frames(dialog + FIGHT, AUTO_ON, count=1)
+                self.assertTrue(self.sim()["entry"]["lit"])
+                self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD + 2)
+                self.assertEqual([], self.task.clicks)
+                self.assertNever()
+
+    def test_negative_control_plain_white_fight_for_auto_hold_still_presses_once(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD + 1)
+        self.assertPressed(daily.AUTO)
+        self.assertEqual([(0.831, 0.054)], self.task.clicks)
+
     def test_negative_control_white_under_the_unlock_banners_caption_still_lets_later_white_frames_press_auto(self):
         caption = (("Tap the screen.", 0.50, 0.937),)
         self.entered()
