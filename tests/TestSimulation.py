@@ -1823,12 +1823,25 @@ class TestDialogs(Sim):
                     self.assertEqual(0, self.task.disabled)
                     self.assertEqual([], self.task.clicks)
                     save.assert_not_called()
-                    self.frames(dialog + FIGHT, AUTO_OFF, count=5)
+                    self.frames(dialog + FIGHT, AUTO_OFF, count=1)
                 self.assertEqual([], self.task.clicks)
                 self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
                                    f"The game is on {place}. Finish or leave the fight first, go back to the Lobby")
                 save.assert_called_once_with(self.task)
                 self.assertNever()
+
+    def test_a_plain_fight_frame_resets_the_title_only_dialog_timer(self):
+        prep_fight = without(PREP_TICKED, "进入") + FIGHT
+        self.entered()
+        self.frames(FIGHT, AUTO_OFF, count=1)
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(prep_fight, AUTO_OFF, count=20)
+            self.frames(FIGHT, AUTO_OFF, count=1)
+            self.frames(prep_fight, AUTO_OFF, count=20)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        save.assert_not_called()
+        self.assertNever()
 
     def test_negative_control_a_plain_fight_for_thirty_five_seconds_does_not_stop(self):
         self.entered()
