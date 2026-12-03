@@ -1055,6 +1055,36 @@ class TestConfirm(Sim):
         self.assertEqual([], self.task.clicks)
         self.assertStopped("shows Stage 2")
 
+    def test_a_result_with_the_setting_switched_off_mid_entry_records_once_presses_nothing_and_stops(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.config[daily.SIM_SETTING] = False
+        with (mock.patch.object(daily, "record_outcome", wraps=daily.record_outcome) as recorded,
+              mock.patch.object(daily, "save_unknown_frame") as save):
+            self.frames(RESULT, count=1)
+            recorded.assert_called_once()
+            self.assertIs(True, self.sim()["today"]["entries"][-1]["won"])
+            self.assertEqual(0, self.task.disabled)
+            self.frames(RESULT, count=daily.UNKNOWN_SECONDS)
+        recorded.assert_called_once()
+        self.assertIn("won", farm_plan.load_record()["results"][f"{STRIKER}|3"])
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
+        save.assert_called_once_with(self.task)
+        self.assertNever()
+
+    def test_negative_control_a_result_with_the_setting_on_records_and_presses_confirm(self):
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        with mock.patch.object(daily, "record_outcome", wraps=daily.record_outcome) as recorded:
+            self.frames(RESULT, count=2)
+        recorded.assert_called_once()
+        self.assertIs(True, self.sim()["today"]["entries"][-1]["won"])
+        self.assertIn("won", farm_plan.load_record()["results"][f"{STRIKER}|3"])
+        self.assertPressed(daily.RESULT_CONFIRM)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNever()
+
 
 class TestSpendCheck(Sim):
     """After a fight the counters must show the cost gone and nothing else."""

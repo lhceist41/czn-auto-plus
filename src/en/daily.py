@@ -4286,9 +4286,20 @@ def handle_daily_sim_result(task):
     """Note a Simulation result's outcome, check its Stage against the plan, and press its `确认` once.
 
     A second press goes only after `RESULT_RETRY` seconds on a result still read whole on two settled passes, since the
-    formation's `Enter` lies under the same point once the formation draws.
+    formation's `Enter` lies under the same point once the formation draws. If the Simulation setting was switched off
+    mid-entry, a readable result still records its outcome without pressing anything or claiming the frame.
     """
     if not sim_in_play(task):
+        entry = sim_state(task)["entry"]
+        if entry is None or entry["entered"] is None or entry["result"] is not None:
+            return False
+        result = sim_result(task)
+        if result is None:
+            return False
+        won, stage, _ = result
+        if not won or stage == entry["plan"].difficulty:
+            entry["result"] = time.monotonic()
+            record_outcome(task, entry["plan"], won)
         return False
     result = sim_result(task)
     if result is None:
