@@ -1365,12 +1365,16 @@ def handle_daily_unlock_banner(task):
 
     The banner leaves the Lobby's Story readable, and its button layout Combatants too, so the Lobby's Menu would
     otherwise be pressed into it. A caption read without its title and line is a banner still fading in: the frame is
-    taken with nothing pressed. The same line still showing after `TAP_LIMITS[UNLOCK_CLOSE]` presses stops Daily.
+    taken with nothing pressed, and during a Simulation entry it uses the in-entry unknown-screen timeout instead of
+    restarting the clock. The same line still showing after `TAP_LIMITS[UNLOCK_CLOSE]` presses stops Daily.
     """
     banner = unlock_banner.read(task)
     if banner is None:
         if not unlock_banner.fading_in(task):
             return False
+        entry = run_state(task)["sim"]["entry"]
+        if entry is not None and entry["entered"] is not None:
+            return handle_daily_sim_in_entry(task)
         recognised(task)
         return True
     recognised(task)

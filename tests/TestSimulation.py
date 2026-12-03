@@ -1435,12 +1435,15 @@ class TestDialogs(Sim):
         self.frames(FIGHT, AUTO_ON, count=1)
         self.frames(RESULT, count=1)
         self.task.clicks.clear()
-        self.state()["unknown_since"] = self.clock.now - 10
-        with mock.patch.object(daily, "save_unknown_frame") as save:
+        before = self.clock.now - 10
+        self.state()["unknown_since"] = before
+        with (mock.patch.object(daily, "save_unknown_frame") as save,
+              mock.patch.object(daily.unlock_banner, "fading_in", wraps=daily.unlock_banner.fading_in) as fading):
             self.frames(caption, count=1)
         self.assertEqual([], self.task.clicks)
         self.assertEqual(0, self.task.disabled)
-        self.assertIsNone(self.state()["unknown_since"])
+        self.assertEqual(before, self.state()["unknown_since"])
+        fading.assert_called_once_with(self.task)
         save.assert_not_called()
 
     def test_the_higher_difficulty_dialog_needs_its_cancel(self):
@@ -1809,7 +1812,8 @@ class TestDialogs(Sim):
         caption = (("Tap the screen.", 0.50, 0.937),)
         self.entered()
         with mock.patch.object(daily, "save_unknown_frame") as save:
-            self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=daily.FIGHT_SECONDS - 1)
+            self.frames(FIGHT, AUTO_ON, count=1, seconds=daily.FIGHT_SECONDS - 10)
+            self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=9)
             self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=1)
             self.assertEqual(0, self.task.disabled)
             save.assert_not_called()
@@ -1824,7 +1828,9 @@ class TestDialogs(Sim):
         caption = (("Tap the screen.", 0.50, 0.937),)
         self.entered()
         with mock.patch.object(daily, "save_unknown_frame") as save:
-            self.frames(FIGHT + caption, AUTO_ON, count=2, seconds=daily.FIGHT_SECONDS - 1)
+            self.frames(FIGHT, AUTO_ON, count=1, seconds=daily.FIGHT_SECONDS - 10)
+            self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=9)
+            self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=1)
         self.assertEqual([], self.task.clicks)
         self.assertEqual(0, self.task.disabled)
         save.assert_not_called()
@@ -1832,10 +1838,10 @@ class TestDialogs(Sim):
     def test_a_fight_under_the_caption_with_the_setting_switched_off_mid_entry_still_stops_at_five_minutes(self):
         caption = (("Tap the screen.", 0.50, 0.937),)
         self.entered()
-        self.frames(FIGHT, AUTO_ON, count=1)
+        self.frames(FIGHT, AUTO_ON, count=1, seconds=daily.FIGHT_SECONDS - 10)
         self.task.config[daily.SIM_SETTING] = False
         with mock.patch.object(daily, "save_unknown_frame") as save:
-            self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=daily.FIGHT_SECONDS - 2)
+            self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=9)
             self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=1)
             self.assertEqual(0, self.task.disabled)
             save.assert_not_called()
@@ -2253,6 +2259,47 @@ class TestUnlockBanner(Sim):
                 self.task.show(LOBBY + self.BANNER + self.AD)
                 run_pass(self.task)
                 self.assertPressed(daily.UNLOCK_CLOSE)
+
+    def test_a_caption_only_frame_during_an_entry_stops_after_thirty_seconds_and_saves_once(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(RESULT + caption, count=daily.UNKNOWN_SECONDS)
+            self.assertEqual(0, self.task.disabled)
+            self.assertEqual([], self.task.clicks)
+            save.assert_not_called()
+            self.frames(RESULT + caption, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
+        save.assert_called_once_with(self.task)
+        self.assertNever()
+
+    def test_negative_control_a_short_caption_during_an_entry_then_the_full_banner_closes_and_goes_on(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(caption, count=3)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(self.BANNER, count=1)
+        self.assertPressed(daily.UNLOCK_CLOSE)
+        self.assertEqual(0, self.task.disabled)
+        self.assertIsNone(self.state()["unknown_since"])
+        self.frames(FIGHT, AUTO_ON, count=2)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNever()
+
+    def test_negative_control_outside_an_entry_a_caption_held_for_sixty_seconds_keeps_waiting(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(caption, count=60)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        self.assertIsNone(self.state()["unknown_since"])
+        save.assert_not_called()
 
 
 class TestNeverPressed(Sim):
