@@ -4031,7 +4031,7 @@ def note_fight(task, entry, now):
 
 def note_sim_auto_lit(task, now):
     """Record a fight's first frame and a gold Auto read on any in-entry frame carrying the fight's marks, before a
-    handler claims the frame. Stops at once when a fight reads after the entry's result.
+    handler claims the frame. Stops at once when a fight reads after the entry's result or runs past `FIGHT_SECONDS`.
 
     Returns:
         True when Daily stopped, a 1-tuple `(state,)` when `auto_on` was read on this pass, else None.
@@ -4042,6 +4042,8 @@ def note_sim_auto_lit(task, now):
     if entry["result"] is not None:
         return sim_fight_stop(task, "a fight showed after the entry's result")
     note_fight(task, entry, now)
+    if now - entry["fight"] >= FIGHT_SECONDS:
+        return sim_fight_stop(task, f"a Simulation fight ran for {FIGHT_SECONDS // 60} minutes. Check that game Auto is on")
     if entry["lit"]:
         return None
     state = auto_on(task)
