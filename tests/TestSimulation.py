@@ -261,6 +261,19 @@ class TestOrder(Sim):
         run_pass(self.task)
         self.assertPressed(daily.SIM_ENTRY)
 
+    def test_daily_mode_run_stops_at_the_first_handler_that_claims_the_frame(self):
+        mode = daily.DailyMode.__new__(daily.DailyMode)
+        mode.ocr = mock.Mock(return_value=[])
+        first = mock.Mock(return_value=False)
+        second = mock.Mock(return_value=True)
+        third = mock.Mock(return_value=False)
+        with mock.patch.object(daily, "PAGE_HANDLERS", [first, second, third]):
+            mode.run()
+        mode.ocr.assert_called_once_with()
+        first.assert_called_once_with(mode)
+        second.assert_called_once_with(mode)
+        third.assert_not_called()
+
 
 # Goal lines age on the real clock (`GOALS_AGE`), so the fixtures are read an hour ago instead of at a fixed date.
 READ_AGO = (datetime.now() - timedelta(hours=1)).isoformat(timespec="seconds")
@@ -1815,6 +1828,23 @@ class TestDialogs(Sim):
         self.assertEqual([], self.task.clicks)
         self.assertEqual(0, self.task.disabled)
         save.assert_not_called()
+
+    def test_a_fight_under_the_caption_with_the_setting_switched_off_mid_entry_still_stops_at_five_minutes(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.task.config[daily.SIM_SETTING] = False
+        with mock.patch.object(daily, "save_unknown_frame") as save:
+            self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=daily.FIGHT_SECONDS - 2)
+            self.frames(FIGHT + caption, AUTO_ON, count=1, seconds=1)
+            self.assertEqual(0, self.task.disabled)
+            save.assert_not_called()
+            self.frames(FIGHT + caption, AUTO_ON, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("a Simulation fight ran for 5 minutes. Check that game Auto is on. The game is on a fight. "
+                           "Finish or leave the fight first")
+        save.assert_called_once_with(self.task)
+        self.assertNever()
 
     def test_a_result_with_the_fights_marks_at_five_minutes_records_the_win_and_does_not_stop(self):
         self.entered()
