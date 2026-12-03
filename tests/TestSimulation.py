@@ -1358,8 +1358,15 @@ class TestDialogs(Sim):
                 self.frames(FIGHT, AUTO_OFF, count=1)
                 self.frames(RESULT, count=1)
                 self.task.clicks.clear()
+                saved_when_stopped = []
+                notification = self.task.notification
                 with mock.patch.object(daily, "save_unknown_frame") as save:
+                    def announcing(message, **kwargs):
+                        saved_when_stopped.append(save.call_count)
+                        notification(message, **kwargs)
+                    self.task.notification = announcing
                     self.frames(texts, frame, count=1)
+                self.assertEqual([1], saved_when_stopped)
                 self.assertEqual([], self.task.clicks)
                 self.assertStopped("Stopped: a fight showed after the entry's result. The game is on a fight. "
                                    "Finish or leave the fight first, go back to the Lobby")
@@ -1388,16 +1395,39 @@ class TestDialogs(Sim):
                 save.assert_called_once_with(self.task)
                 self.assertNever()
 
+    def test_an_early_stop_in_held_time_claims_the_frame_so_later_handlers_do_not_run(self):
+        caption = (("Tap the screen.", 0.50, 0.937),)
+        self.entered()
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.frames(RESULT, count=1)
+        self.task.clicks.clear()
+        later = mock.Mock(return_value=False)
+        self.task.show(FIGHT + caption, AUTO_OFF)
+        with (mock.patch.object(daily, "save_unknown_frame") as save,
+              mock.patch.object(daily.unlock_banner, "read", wraps=daily.unlock_banner.read) as banner_read,
+              mock.patch.object(daily.unlock_banner, "fading_in", wraps=daily.unlock_banner.fading_in) as banner_fading):
+            claimed = any(handler(self.task) for handler in (daily.handle_daily_held_time, later, *OWN[1:]))
+        self.assertTrue(claimed)
+        later.assert_not_called()
+        banner_read.assert_not_called()
+        banner_fading.assert_not_called()
+        save.assert_called_once_with(self.task)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Stopped: a fight showed after the entry's result. The game is on a fight. "
+                           "Finish or leave the fight first, go back to the Lobby")
+
     def test_negative_control_a_post_result_caption_without_fight_marks_keeps_the_banners_behaviour(self):
         caption = (("Tap the screen.", 0.50, 0.937),)
         self.entered()
         self.frames(FIGHT, AUTO_ON, count=1)
         self.frames(RESULT, count=1)
         self.task.clicks.clear()
+        self.state()["unknown_since"] = self.clock.now - 10
         with mock.patch.object(daily, "save_unknown_frame") as save:
             self.frames(caption, count=1)
         self.assertEqual([], self.task.clicks)
         self.assertEqual(0, self.task.disabled)
+        self.assertIsNone(self.state()["unknown_since"])
         save.assert_not_called()
 
     def test_the_higher_difficulty_dialog_needs_its_cancel(self):

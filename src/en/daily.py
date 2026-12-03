@@ -5588,7 +5588,7 @@ def save_unknown_frame(task, chore=None):
 
 
 # The run loop takes the first handler returning True. `remote` puts its handler first and `stuck_stop` its stop ahead
-# of the Rescue stop, so the held-time check, which never takes a frame, sees a hold before the stop forgets it.
+# of the Rescue stop, so the held-time check, which takes a frame only when it stops on a Simulation fight, sees a hold before the stop forgets it.
 # Overlays come before what they cover, the banner's weak check after every text check, and the Lobby
 # last of the known screens, so a popup is never taken for a clean Lobby. The park's dialogs and stories come before the
 # panels under them, its panels before the park view drawn beside them, and Dream Park's and The Path of a Captain's
