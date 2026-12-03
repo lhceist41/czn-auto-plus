@@ -1408,8 +1408,8 @@ def handle_daily_unlock_banner(task):
 
 def handle_daily_held_time(task):
     """Move the overtime clocks on past a hold through the debug port, taking a frame only to stop on a Simulation fight
-    that reads outside an entry while Simulation is in play, after an entry's result, or past `FIGHT_SECONDS` unless a
-    result reads.
+    that reads outside an entry while Simulation is in play, after an entry's result, or past `FIGHT_SECONDS` (skipped
+    only when a result reads while Simulation is in play and no unlock banner caption is fading in).
 
     Ahead of the stuck stop, which takes `remote`'s hold marker off on its first pass after a hold. The marker says only
     that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it. Also records
@@ -1431,7 +1431,7 @@ def handle_daily_held_time(task):
             entry["white"] = None
             if entry["fight"] is not None:
                 entry["fight"] += held
-            if entry.get("title_since") is not None:
+            if entry["title_since"] is not None:
                 entry["title_since"] += held
     seen = note_sim_auto_lit(task, now)
     if seen is True:
@@ -4041,7 +4041,8 @@ def note_fight(task, entry, now):
 def note_sim_auto_lit(task, now):
     """Record a fight's first frame and a gold Auto read on any in-entry frame carrying the fight's marks, before a
     handler claims the frame. Stops at once on a fight outside an entry while Simulation is in play, after an entry's
-    result, or past `FIGHT_SECONDS` unless a result reads.
+    result, or past `FIGHT_SECONDS` (skipped only when a result reads while Simulation is in play and no unlock banner
+    caption is fading in).
 
     Returns:
         True when Daily stopped, a 1-tuple `(state,)` when `auto_on` was read on this pass, else None.
