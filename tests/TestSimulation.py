@@ -1210,6 +1210,18 @@ class TestNoDialogEnterAfterAFight(Sim):
                            "The game is on Battle Prep Confirmation. Finish or leave the fight first, go back to the Lobby")
         self.assertNever()
 
+    def test_partial_keycaps_for_31_seconds_gets_the_unknown_screen_stop_not_the_key_hints_stop(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
+            self.frames(FIGHT_PARTIAL, AUTO_OFF, count=daily.UNKNOWN_SECONDS + 1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Stopped: Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
+        self.assertNotIn("no key hints", self.task.notifications[0])
+        save.assert_called_once()
+        self.assertNever()
+
 
 class TestConfirm(Sim):
     """One 确认 per result on its own box, a second only after 5 s on a result still read whole."""
@@ -2841,6 +2853,60 @@ class TestUnlockBanner(Sim):
                     self.assertStopped("an unlock banner showed with")
                     self.assertNever()
 
+    def test_retry_only_under_a_banner_stops_naming_retry_with_no_entry_and_with_step_done(self):
+        retry_only = without(RESULT, "确认", "F1", "进入", "20", "Stage 3")
+        for case in ("setting off, no entry", "setting on, step done"):
+            with self.subTest(case=case):
+                self.setUp()
+                if case == "setting off, no entry":
+                    self.task.config[daily.SIM_SETTING] = False
+                else:
+                    self.task.config[daily.GOALS_SETTING] = ["Mei Lin"]
+                    self.sim()["ended"] = "the Aether for today is spent"
+                    self.frames(LOBBY, count=1)
+                    self.assertEqual(daily.DONE, self.state()["steps"][daily.SIM])
+                    self.assertEqual(0, self.task.disabled)
+                    self.task.clicks.clear()
+                self.frames(retry_only + self.BANNER, count=2)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Stopped: an unlock banner showed with 'Retry' on the screen, and Daily pressed nothing.")
+                self.assertNever()
+
+    def test_story_loss_reads_under_a_banner_require_both_loss_lines_when_stage_and_buttons_are_absent(self):
+        """No public capture of a Simulation loss exists, so this uses the Story loss reads (`Battle failed`, `Sync failed`,
+        `No loot acquired.`, `Retry`, `确认`) as a stand-in."""
+        loss_lines = (
+            ("Battle failed", 0.299, 0.717),
+            ("Sync failed", 0.298, 0.761),
+            ("No loot acquired.", 0.771, 0.816),
+        )
+        for label, screen, expected in (
+            ("both loss lines with Stage", loss_lines + (("Stage 3", 0.914, 0.275),), "'Stage 3'"),
+            ("both loss lines without Stage", loss_lines, "'Battle failed'"),
+            ("Story loss with buttons", loss_lines + (("Retry", 0.719, 0.92), ("确认", 0.928, 0.918)), "'Retry'"),
+        ):
+            with self.subTest(stop_case=label):
+                self.setUp()
+                self.frames(screen + self.BANNER, count=2)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"Stopped: an unlock banner showed with {expected} on the screen, and Daily pressed nothing.")
+                self.assertNever()
+        for missing in ("No loot acquired.", "Battle failed"):
+            with self.subTest(one_line_missing=missing):
+                self.setUp()
+                one_line = tuple(box for box in loss_lines if box[0] != missing)
+                self.frames(one_line + self.BANNER, count=1)
+                self.assertPressed(daily.UNLOCK_CLOSE)
+                self.assertEqual(0, self.task.disabled)
+                self.assertNever()
+
+    def test_a_lobby_frame_reading_retry_still_closes_the_banner_with_no_result_button_tap(self):
+        self.task.config[daily.SIM_SETTING] = False
+        self.frames(LOBBY + (("Retry", 0.615, 0.919),) + self.BANNER, count=1)
+        self.assertPressed(daily.UNLOCK_CLOSE)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNever()
+
     def test_negative_control_setting_off_and_no_entry_still_closes_banners_over_non_result_screens(self):
         cases = (
             ("Lobby with ad", LOBBY + self.AD, None),
@@ -2969,6 +3035,10 @@ class TestNeverPressed(Sim):
                "formation E6 with Confirm under the minus": FORM_E6 + (("确认",) + daily.TARGETS[daily.EFF_MINUS],),
                "banner over a formation": FORM + BANNER, "banner over a result": RESULT + BANNER,
                "banner over a result without its 确认": without(RESULT_NEXT, "确认") + BANNER, "list with a tab unread": without(LIST_GROWTH, "Potential"),
+               "unhinted fight": UNHINTED_FIGHT, "fight end unhinted": FIGHT_END_UNHINTED, "partial keycaps fight": FIGHT_PARTIAL,
+               "unhinted fight with higher Difficulty": UNHINTED_FIGHT + HIGHER, "unhinted fight with Battle Prep": UNHINTED_FIGHT + PREP,
+               "unhinted fight with Battle Prep ticked": UNHINTED_FIGHT + PREP_TICKED, "unhinted fight with banner": UNHINTED_FIGHT + BANNER,
+               "banner over a buttonless loss without Stage": without(LOSS, "确认", "Retry", "F1", "进入", "20", "Stage 3") + BANNER,
                "blank": ()}
     FRAMES = {"none": None, "lit": LIT, "grey": GREY, "under the dialog": UNDER_DIALOG, "Auto off": AUTO_OFF, "Auto on": AUTO_ON}
 

@@ -1262,6 +1262,24 @@ class TestAttendance(Daily):
         self.assertNothingForbidden()
         self.assertEqual(0, self.task.disabled)
 
+    def test_both_check_in_popups_with_a_retried_attendance_claim_still_claim_and_close_the_rescue_popup(self):
+        self.run_screens(
+            [ATTENDANCE] * (daily.CLAIM_WAIT + 1)
+            + [ATTENDANCE_ITEMS]
+            + [ATTENDANCE_STAMPED] * (daily.CLAIM_WAIT - 1)
+            + [RESCUE_PROTOCOL, RESCUE_PROTOCOL_ITEMS]
+            + [RESCUE_PROTOCOL_CLAIMED] * (daily.CLAIM_WAIT + 2)
+        )
+        rounded = [(round(x, 3), round(y, 3)) for x, y in self.task.clicks]
+        self.assertIn((0.459, 0.527), rounded)
+        self.assertEqual(
+            [(0.459, 0.830), (0.459, 0.830), (0.501, 0.935), (0.933, 0.127),
+             (0.459, 0.527), (0.501, 0.935), (0.933, 0.127), (0.933, 0.127)],
+            rounded,
+        )
+        self.assertNothingForbidden()
+        self.assertEqual(0, self.task.disabled)
+
     def test_negative_control_emergency_rescue_protocol_needs_both_title_and_tag(self):
         for label, missing in (("missing tag", "18d 16h"), ("missing title", "Emergency Rescue Protocol")):
             with self.subTest(label):
