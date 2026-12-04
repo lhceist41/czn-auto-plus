@@ -105,6 +105,15 @@ ATTENDANCE_STAMPED = (
     ("07", 0.778, 0.326), ("天", 0.568, 0.450), ("04", 0.428, 0.612), ("05", 0.542, 0.612), ("06", 0.653, 0.611),
     ("Awaiting Attendance", 0.571, 0.831), ("Awaiting Attendance", 0.683, 0.831), ("Awaiting Attendance", 0.817, 0.828),
 )
+# The Emergency Rescue Protocol check-in popup on day 1, with a countdown in place of Permanent.
+RESCUE_PROTOCOL = (
+    ("Emergency Rescue Protocol", 0.686, 0.171), ("18d 16h", 0.844, 0.228), ("02", 0.541, 0.305), ("03", 0.653, 0.307), ("07", 0.779, 0.326),
+    ("Claim Reward", 0.459, 0.527), ("Awaiting Attendance", 0.570, 0.525), ("Awaiting Attendance", 0.683, 0.526), ("04", 0.426, 0.609),
+    ("05", 0.543, 0.611), ("06", 0.653, 0.611), ("Awaiting Attendance", 0.458, 0.831), ("Awaiting Attendance", 0.571, 0.831),
+    ("Awaiting Attendance", 0.683, 0.831), ("Awaiting Attendance", 0.816, 0.829),
+)
+RESCUE_PROTOCOL_ITEMS = (("Items Obtained", 0.502, 0.377), ("点击屏幕关闭窗口", 0.501, 0.935), ("进入", 0.500, 0.978))
+RESCUE_PROTOCOL_CLAIMED = tuple(box for box in RESCUE_PROTOCOL if box[0] != "Claim Reward")
 # 264, the Lobby a few idle seconds later, its UI faded out: OCR reads nothing.
 FADED = ()
 # A live start's faded Lobby: only the character's speech bubble reads.
@@ -1210,6 +1219,43 @@ class TestAttendance(Daily):
                            daily.ITEMS_CLOSE, daily.ATTENDANCE_CLOSE, daily.MENU, *NOTHING_TO_CLAIM_PRESSES, *NO_PARK_ROUTE_PRESSES)
         self.assertNothingForbidden()
         self.assertStopped("Daily finished: mail claimed; Dream Park is not running")
+
+    def test_emergency_rescue_protocol_is_claimed_items_obtained_closed_then_closed_on_x(self):
+        self.run_screens([RESCUE_PROTOCOL, RESCUE_PROTOCOL_ITEMS] + [RESCUE_PROTOCOL_CLAIMED] * (daily.CLAIM_WAIT - 1))
+        self.assertEqual([(0.459, 0.527), (0.501, 0.935), (0.933, 0.127)],
+                         [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
+        self.assertNothingForbidden()
+        self.assertEqual(0, self.task.disabled)
+
+    def test_emergency_rescue_protocol_accepts_countdown_variants_and_permanent(self):
+        for tag in ("9h 05m", "45m", "Permanent"):
+            with self.subTest(tag=tag):
+                self.setUp()
+                screen = tuple((tag, x, y) if name == "18d 16h" else (name, x, y) for name, x, y in RESCUE_PROTOCOL)
+                self.assertTrue(run_pass(self.task.show(screen)))
+                self.assertEqual([(0.459, 0.527)], [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
+                self.assertEqual(0, self.task.disabled)
+
+    def test_both_check_in_popups_at_one_login_each_get_claimed_and_closed(self):
+        self.run_screens(
+            [ATTENDANCE, ATTENDANCE_ITEMS] + [ATTENDANCE_STAMPED] * (daily.CLAIM_WAIT - 1)
+            + [RESCUE_PROTOCOL, RESCUE_PROTOCOL_ITEMS] + [RESCUE_PROTOCOL_CLAIMED] * (daily.CLAIM_WAIT - 1)
+        )
+        self.assertEqual(
+            [(0.459, 0.830), (0.501, 0.935), (0.933, 0.127), (0.459, 0.527), (0.501, 0.935), (0.933, 0.127)],
+            [(round(x, 3), round(y, 3)) for x, y in self.task.clicks],
+        )
+        self.assertNothingForbidden()
+        self.assertEqual(0, self.task.disabled)
+
+    def test_negative_control_emergency_rescue_protocol_needs_both_title_and_tag(self):
+        for label, missing in (("missing tag", "18d 16h"), ("missing title", "Emergency Rescue Protocol")):
+            with self.subTest(label):
+                self.setUp()
+                screen = tuple(box for box in RESCUE_PROTOCOL if box[0] != missing)
+                self.assertTrue(run_pass(self.task.show(screen)))
+                self.assertEqual([], self.task.clicks)
+                self.assertIsNotNone(self.state()["unknown_since"])
 
 
 class TestLobbyAndMenu(Daily):

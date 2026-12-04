@@ -432,12 +432,17 @@ MAIL_EMPTY = ("All items in the mail have been received", (0.30, 0.22, 0.70, 0.3
 # Items Obtained's title at (0.502, 0.377) and its close caption at (0.501, 0.935), above the `进入` at (0.500, 0.978).
 ITEMS_TITLE = ("Items Obtained", (0.40, 0.33, 0.60, 0.42))
 ITEMS_CAPTION = ("点击屏幕关闭窗口", (0.40, 0.90, 0.60, 0.965))
-# The daily attendance popup the game opens on the first Lobby of a game day: its title at (0.690, 0.169), `Permanent`
-# under it at (0.833, 0.229), and seven day cards, today's showing an orange Claim Reward, at (0.459, 0.830) on day 4.
-# Its X at (0.933, 0.127) is drawn before the claim too, though OCR reads it as `X` only after. The Event list's page
-# for the same event reads the title at (0.774, 0.136) and `Permanent` at (0.918, 0.201), outside both regions.
-ATTENDANCE_TITLE = ("Invitation to a New Journey", (0.60, 0.15, 0.76, 0.19))
-ATTENDANCE_TAG = ("Permanent", (0.79, 0.21, 0.87, 0.25))
+# The daily attendance popups the game opens on the first Lobby of a game day: `Invitation to a New Journey` at
+# (0.690, 0.169) with `Permanent` at (0.833, 0.229), or `Emergency Rescue Protocol` at (0.686, 0.171) with a countdown
+# such as `18d 16h` at (0.844, 0.228), and seven day cards whose today's card shows an orange Claim Reward. The X at
+# (0.933, 0.127) is drawn before the claim too, though OCR reads it as `X` only after. The Event list's pages read
+# their titles and tags outside both regions.
+ATTENDANCE_TITLE_REGION = (0.60, 0.15, 0.76, 0.19)
+ATTENDANCE_TITLES = ("Invitation to a New Journey", "Emergency Rescue Protocol")
+ATTENDANCE_TITLE = (ATTENDANCE_TITLES[0], ATTENDANCE_TITLE_REGION)
+ATTENDANCE_TAG_REGION = (0.79, 0.21, 0.87, 0.25)
+ATTENDANCE_TAG = ("Permanent", ATTENDANCE_TAG_REGION)
+ATTENDANCE_COUNTDOWN = re.compile(r"^\d+[dhm]( \d+[hm])?$")
 ATTENDANCE_CARDS = ("Claim Reward", (0.38, 0.25, 0.90, 0.90))
 # The tutorial's Skip Tutorial pill, read at (0.879, 0.055) wherever it shows. Its outline spans x 0.818-0.992 and
 # y 0.020-0.091, over the Lobby's Menu, the banner's X and the menu's X, and a tap on it skips the tutorial.
@@ -991,7 +996,7 @@ def run_state(task):
     if state is None:
         state = {"steps": {step.name: PENDING for step in STEPS}, "taps": Counter(), "started": time.monotonic(),
                  "lobby_seen": None, "unknown_since": None, "mail_seen": None, "claim_pressed": None, "woken": None, "mail": None,
-                 "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
+                 "attendance_popup": None, "attendance_seen": None, "attendance_claimed": None, "attendance_closed": None, "park": new_park(), "claims": new_claims(),
                  "invest": new_invest(), "entered": None, "skips": [], "leaving": None, "banner_line": None, "unheld": None,
                  "sim": new_sim(), "title_tapped": None, "late": {"started": None}, "policies": new_policies(),
                  "exploration": new_exploration(), "resume_seen": None, "auto_read": None}
@@ -1507,6 +1512,19 @@ def handle_daily_items_obtained(task):
     return press(task, ITEMS_CLOSE, caption)
 
 
+def attendance_popup(task):
+    """Read a daily attendance popup by its title and tag (`Permanent` or a countdown), returning the title name or None."""
+    title = next((name for name in ATTENDANCE_TITLES if showing(task, (name, ATTENDANCE_TITLE_REGION)) is not None), None)
+    if title is None:
+        return None
+    if showing(task, ATTENDANCE_TAG) is not None:
+        return title
+    if any(ATTENDANCE_COUNTDOWN.fullmatch(box.name.strip()) and in_region(box, ATTENDANCE_TAG_REGION, task.width, task.height)
+           for box in getattr(task, "all_texts", None) or []):
+        return title
+    return None
+
+
 def handle_daily_attendance(task):
     """Claim today's card on the daily attendance popup, then close the popup on its X.
 
@@ -1515,10 +1533,18 @@ def handle_daily_attendance(task):
     nothing is retried once, then the popup is closed all the same. Items Obtained's caption counts afresh while the
     popup shows, as a screen's arrival does, so the claim's Items Obtained and the mail's each get the caption's limit.
     """
-    if showing(task, ATTENDANCE_TITLE) is None or showing(task, ATTENDANCE_TAG) is None:
+    popup = attendance_popup(task)
+    if popup is None:
         return False
     recognised(task)
     state = run_state(task)
+    if state["attendance_popup"] != popup:
+        state["attendance_popup"] = popup
+        state["attendance_seen"] = None
+        state["attendance_claimed"] = None
+        state["attendance_closed"] = None
+        state["taps"][ATTENDANCE_CLAIM] = 0
+        state["taps"][ATTENDANCE_CLOSE] = 0
     state["taps"][ITEMS_CLOSE] = 0
     now = time.monotonic()
     if state["attendance_seen"] is None:
