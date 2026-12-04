@@ -856,8 +856,9 @@ AUTO_GOLD_ON = 0.02
 AUTO_GOLD_OFF = 0.005
 AUTO_WHITE_OFF = 0.14
 # A result: `Reward` (0.607, 0.627), `Stage N` (0.914, 0.275), `Retry` (0.615, 0.919) and `确认` (0.917, 0.917). After a
-# win below the highest unlocked Difficulty, `Next Difficulty` (0.484, 0.919) also shows, `Retry` moves to its right,
-# and the unlock banner's caption lies inside `Next Difficulty`. A loss is assumed to read like the Promotion Mission's.
+# win below the highest unlocked Difficulty, `Next Difficulty` (0.484, 0.918) also shows, left of `Retry`, whose key
+# hint becomes F2; the unlock banner's caption lies inside `Next Difficulty`. A loss is assumed to read like the
+# Promotion Mission's.
 RESULT_REWARD_REGION = (0.57, 0.60, 0.65, 0.65)
 RESULT_STAGE_REGION = (0.88, 0.25, 0.95, 0.30)
 RESULT_STAGE = re.compile(r"(?i)stage(\d+)")
