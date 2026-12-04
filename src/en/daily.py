@@ -1398,18 +1398,19 @@ def handle_daily_unlock_banner(task):
     # a Simulation screen, where a banner follows a result, does any word no press may touch. The Lobby is left out: its
     # rotating ad reads `Crystal Bonuses`. What lies under the caption is `press`'s own check.
     under = [banner.control] + boxes_at(task, centre_of(banner.control, task.width, task.height))
-    in_step = (sim_in_play(task) or entry_under_way(task)) and not on_lobby(task)
+    lobby = on_lobby(task)
+    in_step = (sim_in_play(task) or entry_under_way(task)) and not lobby
     strict = in_step and (entry_under_way(task) or on_sim_screen(task))
     for box in task.all_texts:
         # A result's button counts even under the caption, since `press` does not know it.
-        result_button = in_step and box is not banner.control and any(word in folded(box.name) for word in UNLOCK_SIM_REFUSED)
+        result_button = not lobby and box is not banner.control and any(word in folded(box.name) for word in UNLOCK_SIM_REFUSED)
         if not result_button and (box in under or lobby_rescue(task, box)):
             continue
         if result_button or cleaned(box.name) in UNLOCK_REFUSED or (strict and refused(box.name)):
             task.log_info(f"not closing the unlock banner: the screen reads {box.name!r}")
             return stop(task, f"Stopped: an unlock banner showed with {box.name.strip()!r} on the screen, and Daily pressed nothing. "
                               "Go back to the Lobby, then press Start again.")
-    stage = None if on_lobby(task) else sim_result_marks(task)
+    stage = None if lobby else sim_result_marks(task)
     if stage is not None:
         task.log_info(f"not closing the unlock banner: the screen reads {stage.name!r}")
         return stop(task, f"Stopped: an unlock banner showed with {stage.name.strip()!r} on the screen, and Daily pressed nothing. "

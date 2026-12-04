@@ -2582,22 +2582,70 @@ class TestUnlockBanner(Sim):
         win_marks = without(RESULT_NEXT, "确认", "Retry", "Next Difficulty", "F2", "进入", "20")
         loss_marks = without(LOSS, "确认", "Retry", "F1", "进入", "20")
         for kind, screen in (("win", win_marks), ("loss", loss_marks)):
-            for case in ("setting on", "setting off", "after confirm", "no entry"):
+            for case in ("setting on", "setting off", "after confirm", "no entry", "setting off, no entry", "setting on, step done"):
                 with self.subTest(kind=kind, case=case):
                     self.setUp()
-                    if case != "no entry":
+                    if case in ("setting on", "setting off", "after confirm"):
                         self.planned()
                         self.frames(FORM, LIT)
                         self.frames(FIGHT, AUTO_ON, count=1)
                         if case == "after confirm":
                             self.frames(RESULT, count=1)
                         self.task.clicks.clear()
-                    if case == "setting off":
+                    elif case == "setting on, step done":
+                        self.task.config[daily.GOALS_SETTING] = ["Mei Lin"]
+                        self.sim()["ended"] = "the Aether for today is spent"
+                        self.frames(LOBBY, count=1)
+                        self.assertEqual(daily.DONE, self.state()["steps"][daily.SIM])
+                        self.assertEqual(0, self.task.disabled)
+                        self.task.clicks.clear()
+                    if case in ("setting off", "setting off, no entry"):
                         self.task.config[daily.SIM_SETTING] = False
                     self.frames(screen + self.BANNER, count=2)
                     self.assertEqual([], self.task.clicks)
                     self.assertStopped("Stopped: an unlock banner showed with 'Stage 3' on the screen, and Daily pressed nothing.")
                     self.assertNever()
+
+    def test_next_difficulty_under_a_banner_stops_even_with_no_entry_and_step_not_in_play(self):
+        screens = (
+            ("without Stage", without(RESULT_NEXT, "确认", "Retry", "F2", "进入", "20", "Stage 3")),
+            ("without Stage or Reward", without(RESULT_NEXT, "确认", "Retry", "F2", "进入", "20", "Stage 3", "Reward", "1.800")),
+            ("without Reward", without(RESULT_NEXT, "确认", "Retry", "F2", "进入", "20", "Reward", "1.800")),
+        )
+        for label, screen in screens:
+            for case in ("setting off, no entry", "setting on, step done"):
+                with self.subTest(screen=label, case=case):
+                    self.setUp()
+                    if case == "setting off, no entry":
+                        self.task.config[daily.SIM_SETTING] = False
+                    else:
+                        self.task.config[daily.GOALS_SETTING] = ["Mei Lin"]
+                        self.sim()["ended"] = "the Aether for today is spent"
+                        self.frames(LOBBY, count=1)
+                        self.assertEqual(daily.DONE, self.state()["steps"][daily.SIM])
+                        self.assertEqual(0, self.task.disabled)
+                        self.task.clicks.clear()
+                    self.frames(screen + self.BANNER, count=2)
+                    self.assertEqual([], self.task.clicks)
+                    self.assertStopped("an unlock banner showed with")
+                    self.assertNever()
+
+    def test_negative_control_setting_off_and_no_entry_still_closes_banners_over_non_result_screens(self):
+        cases = (
+            ("Lobby with ad", LOBBY + self.AD, None),
+            ("formation", FORM, LIT),
+            ("fight", FIGHT, AUTO_ON),
+            ("hub", HUB, None),
+            ("blank", (), None),
+        )
+        for label, screen, frame in cases:
+            with self.subTest(label):
+                self.setUp()
+                self.task.config[daily.SIM_SETTING] = False
+                self.frames(screen + self.BANNER, frame, count=1)
+                self.assertPressed(daily.UNLOCK_CLOSE)
+                self.assertEqual(0, self.task.disabled)
+                self.assertNever()
 
     def test_negative_control_banners_over_non_result_screens_still_close(self):
         cases = (
