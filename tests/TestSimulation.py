@@ -83,6 +83,24 @@ PREP = (("Battle Prep Confirmation", 0.501, 0.169), ("Recommended Lv. 20", 0.501
         ("进入", 0.666, 0.831))
 PREP_TICKED = PREP + (("√", 0.404, 0.723),)
 FIGHT = (("193/441", 0.212, 0.039), ("X", 0.831, 0.052), ("R", 0.832, 0.08), ("Ctrl", 0.893, 0.079), ("Q", 0.959, 0.08), ("06/10", 0.501, 0.97))
+# A Simulation fight with no R/Ctrl/Q keycaps drawn (after an in-game download before restart), a working fight's last
+# frame without keycaps, and a frame with only some of the keycaps.
+UNHINTED_FIGHT = (
+    ("497/497", 0.212, 0.039), ("44", 0.442, 0.043), ("90", 0.353, 0.090), ("588", 0.715, 0.100), ("4", 0.453, 0.165), ("588", 0.529, 0.145),
+    ("Q", 0.477, 0.191), ("回", 0.499, 0.195), ("回", 0.625, 0.169), ("3", 0.828, 0.166), ("588", 0.905, 0.145), ("回", 0.873, 0.195),
+    ("¤1", 0.027, 0.526), ("18", 0.067, 0.633), ("EP", 0.031, 0.703), ("2", 0.031, 0.724), ("5", 0.064, 0.714), ("+Vital Attack", 0.386, 0.761),
+    ("Touch of Darkness", 0.511, 0.756), ("Dagger Throw", 0.279, 0.780), ("攻击力", 0.379, 0.782), ("基础技能", 0.500, 0.777),
+    ("Water Barrier", 0.616, 0.763), ("5", 0.063, 0.803), ("基础攻击", 0.280, 0.799), ("基础技能", 0.611, 0.783), ("Water Barrier", 0.730, 0.780),
+    ("基础技能", 0.724, 0.800), ("1四05/10", 0.500, 0.971), ("3", 0.500, 0.932),
+)
+FIGHT_END_UNHINTED = (
+    ("497/497", 0.212, 0.037), ("44", 0.442, 0.042), ("Truly, that was divine retribution!", 0.736, 0.049), ("4", 0.433, 0.082),
+    ("2回", 0.650, 0.125), ("562", 0.715, 0.098), ("06/10", 0.502, 0.969), ("E", 0.888, 0.953),
+)
+FIGHT_PARTIAL = (
+    ("497 /497", 0.212, 0.038), ("44", 0.430, 0.043), ("+", 0.831, 0.051), ("Ctrl", 0.894, 0.079), ("Q", 0.959, 0.080),
+    ("588", 0.714, 0.107), ("04/10", 0.501, 0.970), ("E", 0.888, 0.953),
+)
 RESULT = (("99", 0.837, 0.049), ("125/240+", 0.945, 0.048), ("+400", 0.866, 0.123), ("(900/4500)", 0.932, 0.122), ("Combatants", 0.679, 0.238),
           ("Combatant Promotion", 0.706, 0.274), ("Stage 3", 0.914, 0.275), ("Reward", 0.607, 0.627), ("1.800", 0.668, 0.746), ("F1", 0.592, 0.888),
           ("进入", 0.808, 0.887), ("Retry", 0.615, 0.919), ("20", 0.736, 0.918), ("确认", 0.917, 0.917))
@@ -1018,6 +1036,127 @@ class TestNoDialogEnterAfterAFight(Sim):
                 self.assertEqual([], self.task.clicks)
                 self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
                                    f"The game is on {place}. Finish or leave the fight first, go back to the Lobby")
+
+    def test_an_unhinted_fight_for_30_seconds_stops_with_a_restart_reason_and_presses_nothing(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.assertPressed(daily.SIM_ENTER)
+        self.task.clicks.clear()
+        with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
+            self.frames(UNHINTED_FIGHT, AUTO_OFF, count=daily.SIM_IDLE_SECONDS)
+            self.assertEqual([], self.task.clicks)
+            self.assertEqual(0, self.task.disabled)
+            self.frames(UNHINTED_FIGHT, AUTO_OFF, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual([], self.task.keys)
+        self.assertStopped(
+            "Stopped: a Simulation fight has shown no key hints (R, Ctrl, Q) for 30s. After an in-game update the game can ignore fight input "
+            "until it is restarted, so close and restart the game; if Show Keybinds is off in the game's Keybinds settings, turn it on. "
+            "The game is on a fight. Finish or leave the fight first, go back to the Lobby, then press Start again."
+        )
+        save.assert_called_once()
+        self.assertNever()
+
+    def test_an_unhinted_fight_records_the_fight_so_later_dialogs_never_press_enter(self):
+        dialogs = (
+            ("higher Difficulty", HIGHER, "the higher Difficulty dialog", "the higher Difficulty dialog"),
+            ("Battle Prep ticked", PREP_TICKED, "Battle Prep", "Battle Prep Confirmation"),
+            ("Battle Prep unticked", PREP, "Battle Prep", "Battle Prep Confirmation"),
+        )
+        for label, dialog, name, place in dialogs:
+            with self.subTest(dialog=label):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.assertPressed(daily.SIM_ENTER)
+                self.task.clicks.clear()
+                shown = self.clock.now
+                with mock.patch.object(daily, "box_state", return_value=daily.UNTICKED):
+                    self.frames(UNHINTED_FIGHT, AUTO_OFF, count=5)
+                    self.assertEqual([], self.task.clicks)
+                    self.frames(dialog, count=daily.SIM_IDLE_SECONDS - 5)
+                    self.assertEqual([], self.task.clicks)
+                    self.assertEqual(0, self.task.disabled)
+                    self.assertEqual(shown, self.sim()["entry"]["fight"])
+                    self.frames(dialog, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"Stopped: {name} showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                                   f"The game is on {place}. Finish or leave the fight first, go back to the Lobby")
+                self.assertNever()
+
+    def test_unhinted_fight_controls_keep_short_stretches_partial_keycaps_fight_end_and_missing_hand_counter_behaving_as_today(self):
+        # Short stretches of UNHINTED_FIGHT and FIGHT_PARTIAL between FIGHT frames for 60s+ do not stop and keep Auto working.
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        for _ in range(5):
+            self.frames(FIGHT, AUTO_ON, count=2)
+            self.frames(UNHINTED_FIGHT, AUTO_OFF, count=4)
+            self.frames(FIGHT, AUTO_ON, count=2)
+            self.frames(FIGHT_PARTIAL, AUTO_OFF, count=4)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNever()
+
+        # White Auto hold resets across UNHINTED_FIGHT and FIGHT_PARTIAL, then still presses Auto once on steady white FIGHT.
+        self.setUp()
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(FIGHT, AUTO_OFF, count=2)
+        self.frames(UNHINTED_FIGHT, AUTO_OFF, count=4)
+        self.frames(FIGHT, AUTO_OFF, count=2)
+        self.frames(FIGHT_PARTIAL, AUTO_OFF, count=4)
+        self.assertEqual([], self.task.clicks)
+        self.frames(FIGHT, AUTO_OFF, count=daily.AUTO_HOLD + 1)
+        self.assertPressed(daily.AUTO)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNever()
+
+        # A working fight ending with brief unhinted frames then the result handles the result as today.
+        self.setUp()
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        self.frames(FIGHT, AUTO_ON, count=3)
+        self.frames(FIGHT_END_UNHINTED, AUTO_ON, count=3)
+        self.frames(RESULT, count=2)
+        self.assertPressed(daily.RESULT_CONFIRM)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNever()
+
+        # Without the hand counter, 31s gets the existing unknown-screen stop, not the key-hints stop.
+        self.setUp()
+        self.planned()
+        self.frames(FORM, LIT)
+        self.task.clicks.clear()
+        with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
+            self.frames(without(UNHINTED_FIGHT, "1四05/10"), AUTO_OFF, count=daily.UNKNOWN_SECONDS + 1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Stopped: Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
+        self.assertNotIn("no key hints", self.task.notifications[0])
+        save.assert_called_once()
+
+    def test_an_unhinted_fight_outside_an_entry_or_after_a_result_stops_at_once_like_a_keycapped_fight(self):
+        with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
+            self.frames(UNHINTED_FIGHT, AUTO_OFF, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Stopped: a fight showed outside an entry Daily made. The game is on a fight. "
+                           "Finish or leave the fight first, go back to the Lobby, then press Start again.")
+        save.assert_called_once()
+
+        self.setUp()
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(FIGHT, AUTO_ON, count=1)
+        self.frames(RESULT, count=2)
+        self.task.clicks.clear()
+        with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
+            self.frames(UNHINTED_FIGHT, AUTO_OFF, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped("Stopped: a fight showed after the entry's result. The game is on a fight. "
+                           "Finish or leave the fight first, go back to the Lobby, then press Start again.")
+        save.assert_called_once()
 
 
 class TestConfirm(Sim):

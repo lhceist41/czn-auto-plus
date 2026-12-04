@@ -736,6 +736,7 @@ OWN = (
     daily.handle_daily_sim_prep,
     daily.handle_daily_sim_result,
     daily.handle_daily_sim_fight,
+    daily.handle_daily_sim_unhinted_fight,
     daily.handle_daily_sim_formation,
     daily.handle_daily_chaos_formation,
     daily.handle_daily_sim_list,

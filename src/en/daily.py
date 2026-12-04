@@ -860,6 +860,8 @@ PREP_ENTER_REGION = (0.60, 0.80, 0.73, 0.86)
 KEYCAPS = (("r", (0.81, 0.06, 0.85, 0.10)), ("ctrl", (0.87, 0.06, 0.92, 0.10)), ("q", (0.94, 0.06, 0.98, 0.10)))
 PARTY_HP_REGION = (0.17, 0.02, 0.26, 0.06)
 HP = re.compile(r"\d+/\d+")
+HAND_COUNTER_REGION = (0.45, 0.95, 0.55, 0.99)
+HAND_COUNTER = re.compile(r"\d+/\d+$")
 AUTO_ICON = (0.820, 0.035, 0.842, 0.072)
 AUTO_GOLD_LOW = np.array((8, 61, 120))
 AUTO_GOLD_HIGH = np.array((35, 255, 255))
@@ -3956,6 +3958,16 @@ def sim_fight(task):
     return all(box_in(task, region, equals(word)) is not None for word, region in KEYCAPS) and number_in(task, PARTY_HP_REGION, HP) is not None
 
 
+def sim_unhinted_fight(task):
+    """Say whether a fight shows with no key hints: party HP, the hand counter at the bottom, and none of the R, Ctrl or Q keycaps."""
+    if number_in(task, PARTY_HP_REGION, HP) is None:
+        return False
+    if any(box_in(task, region, equals(word)) is not None for word, region in KEYCAPS):
+        return False
+    return any(HAND_COUNTER.search(box.name.replace(" ", "")) and in_region(box, HAND_COUNTER_REGION, task.width, task.height)
+               for box in getattr(task, "all_texts", None) or [])
+
+
 def auto_on(task):
     """Say whether the fight's Auto icon is lit: True for gold, False for white with no gold, None when the frame cannot tell."""
     patch = patch_of(frame_of(task), AUTO_ICON)
@@ -4334,6 +4346,29 @@ def handle_daily_sim_fight(task):
     sim["pressed"][AUTO] = now
     entry["white"] = None
     return press_sim(task, AUTO)
+
+
+def handle_daily_sim_unhinted_fight(task):
+    """Watch a Simulation fight that shows no key hints: count it as a fight, press nothing, and stop once that lasts `SIM_IDLE_SECONDS`."""
+    if not sim_in_play(task) or sim_fight(task) or not sim_unhinted_fight(task) or sim_dialog_title(task) is not None:
+        return False
+    seconds = sim_arrive(task, "unhinted_fight")
+    entry = sim_state(task)["entry"]
+    if entry is None or entry["entered"] is None:
+        return sim_fight_stop(task, "a fight showed outside an entry Daily made")
+    if entry["result"] is not None:
+        return sim_fight_stop(task, "a fight showed after the entry's result")
+    now = time.monotonic()
+    note_fight(task, entry, now)
+    entry["title_since"] = None
+    if seconds < SIM_IDLE_SECONDS:
+        return True
+    return sim_fight_stop(
+        task,
+        f"a Simulation fight has shown no key hints (R, Ctrl, Q) for {SIM_IDLE_SECONDS}s. After an in-game update the game "
+        "can ignore fight input until it is restarted, so close and restart the game; if Show Keybinds is off in the game's "
+        "Keybinds settings, turn it on",
+    )
 
 
 def check_spend(task, read):
@@ -5780,6 +5815,7 @@ PAGE_HANDLERS = [
     handle_daily_sim_prep,
     handle_daily_sim_result,
     handle_daily_sim_fight,
+    handle_daily_sim_unhinted_fight,
     handle_daily_sim_formation,
     handle_daily_chaos_formation,
     handle_daily_sim_list,
