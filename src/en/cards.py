@@ -326,7 +326,7 @@ def canonical(name, party=frozenset(), deck=frozenset()):
     # The reader also cuts a name short while the hand animates, so "Knife Tos" arrives for "Knife Toss".
     # Only an unambiguous stub is repaired: two cards start "Attac", and guessing between them would be
     # worse than leaving the reading alone for the label test to deal with.
-    known = stub_card(stub, party, deck) or deck_card(stub, deck)
+    known = stub_card(stub, party, deck) or deck_card(stub, deck) or CARD_INDEX.closest(stub)
     if known:
         return known
     archetype = ARCHETYPE_READ.search(stub)
@@ -631,12 +631,13 @@ def worth_clearing(name):
 
     Returns:
         True for any Curse with a fixed cost, since a Curse left in hand only clogs it. A Status Ailment counts when it only hurts
-        while it sits in hand, when its text does nothing on play, or when it Exhausts once played and does no harm doing it.
+        while it sits in hand, when its text does nothing on play, or when it Exhausts or draws once played and does no harm doing it.
     """
     kind, text = category(name), description(name)
     if kind not in DEALT_TO_YOU or cost(name) == X_COST:
         return False
-    return kind == "CURSE" or bool(HELD_HARM.search(text)) or not INERT_EFFECT.search(text) or canonical(name) in CARD_EXHAUSTS and harmless_to_play(name)
+    pays = canonical(name) in CARD_EXHAUSTS or bool(DRAW.search(text))
+    return kind == "CURSE" or bool(HELD_HARM.search(text)) or not INERT_EFFECT.search(text) or pays and harmless_to_play(name)
 
 
 def hurts_held(name):

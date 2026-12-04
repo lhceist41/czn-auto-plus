@@ -33,6 +33,7 @@ NEVER_PAUSE = "不暂停"
 PAUSED_AT = "_en_boss_paused_at"
 # Names this change in the shared record of what a function already carries, so it is applied once.
 BOSS_PAUSE_TAG = "the boss pause is announced once per floor"
+STUCK_TAG = "a stuck screen is announced"
 
 _patched = False
 
@@ -172,23 +173,29 @@ def pausing_before_boss(original, utils):
     return handle_route_selection
 
 
+def install(utils):
+    """Wrap the handlers whose pages are worth announcing.
+
+    Args:
+        utils: Upstream's `utils` module, or None when it has not been imported yet.
+    """
+    if utils is None:
+        return
+    handler = getattr(utils, "handle_expedition_result", None)
+    if handler is not None:
+        replace("handle_expedition_result", finishing(handler))
+    # Wrapped rather than replaced, so the name survives for `src/en/stall.py` to wrap the same handler.
+    wrap(utils, "handle_stuck_log", stuck, STUCK_TAG)
+    wrap(utils, "handle_route_selection", lambda original: pausing_before_boss(original, utils), BOSS_PAUSE_TAG)
+
+
 def apply():
     """Announce the start of a run, the end of one, a pause before a boss, and a screen the bot cannot get past."""
     global _patched
     if _patched:
         return
 
-    def install():
-        utils = loaded("utils")
-        if utils is None:
-            return
-        for name, factory in (("handle_expedition_result", finishing), ("handle_stuck_log", stuck)):
-            handler = getattr(utils, name, None)
-            if handler is not None:
-                replace(name, factory(handler))
-        wrap(utils, "handle_route_selection", lambda original: pausing_before_boss(original, utils), BOSS_PAUSE_TAG)
-
-    register(install)
+    register(lambda: install(loaded("utils")))
 
     try:
         from ok.task.task import BaseTask, TriggerTask

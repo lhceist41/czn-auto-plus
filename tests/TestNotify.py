@@ -164,7 +164,6 @@ class TestNotify(unittest.TestCase):
 
     def test_the_replacement_is_named_apart_from_the_original(self):
         """`handlers.replace` matches by name, so a wrapper named after the original would wrap itself."""
-        self.assertEqual("handle_stuck_log_announcing", notify.stuck(lambda task: False).__name__)
         self.assertEqual("handle_expedition_result_announcing", notify.finishing(lambda task: False).__name__)
 
 

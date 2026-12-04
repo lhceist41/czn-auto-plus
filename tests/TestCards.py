@@ -92,10 +92,12 @@ class TestNeverPlayed(unittest.TestCase):
     def test_a_hand_of_nothing_but_junk_plays_nothing(self):
         self.assertEqual(cards.plan(hand(CURSE, AILMENT), cards.Board()), [])
 
-    def test_an_ailment_that_exhausts_is_cleared_unless_playing_it_hurts(self):
+    def test_an_ailment_that_exhausts_or_draws_is_cleared_unless_playing_it_hurts(self):
         # Live: Mark of the Dead sat between Rossweisse's Shards, though it Exhausts once played. Piercing Deafness only hurts when drawn.
-        # Horrifying Memory gives the enemy Morale and Taunt can hit combatants, so both stay held.
-        for name, cleared in (("Mark of the Dead", True), ("Piercing Deafness", True), ("Horrifying Memory", False), ("Taunt", False)):
+        # Distortion: Horrifying Memory was left in hand with a point to spend, though it only draws. Horrifying Memory gives the enemy
+        # Morale and Taunt can hit combatants, so both stay held.
+        for name, cleared in (("Mark of the Dead", True), ("Piercing Deafness", True), ("Distortion: Horrifying Memory", True),
+                              ("Horrifying Memory", False), ("Taunt", False)):
             with self.subTest(name=name):
                 self.assertEqual(cleared, cards.worth_clearing(name))
 
@@ -419,6 +421,15 @@ class TestReadingNames(unittest.TestCase):
         ):
             with self.subTest(description):
                 self.assertEqual(cards.canonical(reading, deck=held), expected)
+
+    def test_a_long_reading_that_drops_and_swaps_letters_goes_to_the_closest_name(self):
+        # Live, "Distortion: Horifying Memd" matched no card, was valued as an unknown card, and was played ahead of Hew.
+        for reading, expected in (("Distortion: Horifying Memd", "Distortion: Horrifying Memory"),
+                                  ("Distortion:Hriyin Memon", "Distortion: Horrifying Memory"),
+                                  # Too little is left to tell Horrifying Memory from Dominion.
+                                  ("Distortion: Horniy", "Distortion: Horniy")):
+            with self.subTest(reading):
+                self.assertEqual(cards.canonical(reading), expected)
 
     def test_a_card_the_deck_creates_settles_a_clipped_reading(self):
         # Live, a crowded hand cut Contaminated Spore short, and "Contaminat" also fits Contamination, which nobody in the deck makes.

@@ -20,7 +20,7 @@ class Globals(QObject):
         from src.en import (  # noqa: E501
             battle, boss, claims, cursor, dashboard, deck, desire, devices, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_start, fates, forms, frame_log, game_language, heal,
             humanize, kept_forms, log_text, loot_cards, meditation, memory_limit, monitors, navigation, obtain, observe, ocr_text, overrides, persona, picker, piles, pins, reobserve, remote, rest,
-            rewards, sections, reason, route, shell, shop, shutdown, sortie_loop, story, summary, task_list, templates, notify, stuck, upload, zero_system,
+            rewards, sections, reason, route, shell, shop, shutdown, sortie_loop, stall, story, summary, task_list, templates, notify, stuck, upload, zero_system,
         )
 
         # Neither does anything outside a debug run, and nothing else depends on when they start.
@@ -77,6 +77,7 @@ class Globals(QObject):
         upload.apply()
         notify.apply()
         stuck.apply()
+        stall.apply()
         rest.apply()
         meditation.apply()
         obtain.apply()
