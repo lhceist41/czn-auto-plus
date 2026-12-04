@@ -302,6 +302,13 @@ SELENA_NODE_01_DONE = (
     ("0/5", 0.461, 0.453), ("random Rare Card with an", 0.820, 0.449), ("activated Epiphany.", 0.799, 0.481), ("0/10", 0.206, 0.680),
     ("03-1", 0.300, 0.744), ("0/10", 0.221, 0.888),
 )
+# Active node 01 with its greyed `Max Level Reached` button.
+NODE_01_MAXED = (
+    ("√", 0.042, 0.044), ("Potential ?", 0.134, 0.044), ("499", 0.710, 0.049), ("□", 0.756, 0.046), ("2811K", 0.839, 0.049), ("N", 0.973, 0.031),
+    ("Combatant Epiphany", 0.852, 0.120), ("Epiphany Bonus", 0.853, 0.355), ("When entering Chaos, obtain 1", 0.838, 0.417), ("0/10", 0.190, 0.479),
+    ("0/5", 0.460, 0.453), ("random Rare Card with an", 0.821, 0.449), ("0/5", 0.324, 0.482), ("activated Epiphany.", 0.799, 0.482),
+    ("0/10", 0.206, 0.680), ("03-17", 0.301, 0.744), ("10/10", 0.220, 0.888), ("Max Level Reached", 0.853, 0.921),
+)
 NODE_CARD = (
     ("Potential", 0.564, 0.347), ("Basic Card Upgrade", 0.598, 0.434), ("Increase Damage, Shield Gain, and Heal Amounts", 0.687, 0.500),
     ("of Basic Cards by4%", 0.597, 0.531), ("V", 0.500, 0.894), ("点击屏幕关闭窗口", 0.500, 0.938),
@@ -500,6 +507,21 @@ class TestReaders(unittest.TestCase):
                 self.assertIsNone(self.read(invest.done_node, NODE_01_DONE + (extra,)))
         self.assertIsNone(self.read(invest.done_node, without(NODE_01_DONE, "When entering Chaos, obtain 1", "random Rare Card with an",
                                                               "activated Epiphany.")))
+
+    def test_an_active_node_showing_max_level_reached_reads_as_done_only_without_counter_cost_or_other_corner_text(self):
+        """An active node 01 with a greyed `Max Level Reached` button reads as done; any counter, cost, other caption or second corner box gives None."""
+        self.assertEqual(("epiphanybonus",), tuple(self.read(invest.done_node, NODE_01_MAXED)))
+        self.assertIsNone(self.read(invest.node_panel, NODE_01_MAXED))
+        for label, screen in (
+            ("counter", NODE_01_MAXED + (("14/8", 0.758, 0.791),)),
+            ("cost", NODE_01_MAXED + (("10,000", 0.947, 0.842),)),
+            ("Activate", edited(NODE_01_MAXED, ("Max Level Reached", "Activate"))),
+            ("Promotion required", edited(NODE_01_MAXED, ("Max Level Reached", "Promotion required"))),
+            ("Max Level", edited(NODE_01_MAXED, ("Max Level Reached", "Max Level"))),
+            ("second corner box", NODE_01_MAXED + (("Activate", 0.860, 0.920),)),
+        ):
+            with self.subTest(case=label):
+                self.assertIsNone(self.read(invest.done_node, screen))
 
     def test_two_numbers_in_the_units_header_are_no_read(self):
         """The plain-Units Level Up panel with a second number, `401`, added in the header's region: no read, so no panel.
@@ -1487,6 +1509,33 @@ class TestPotential(Invest):
             self.run_screens([MAP] + [NODE_01_DONE] * (daily.UNKNOWN_SECONDS + 1))
         self.assertPressed(daily.NODE_01_ENTRY)
         self.assertStopped("does not know this screen")
+
+    def test_an_active_node_01_showing_max_level_reached_is_left_and_every_goal_unit_is_visited(self):
+        """An active node 01 with `Max Level Reached` is left by the back arrow without skipping the invest step."""
+        self.task.config[daily.GOALS_SETTING] = ["Mei Lin", "Selena"]
+        self.state()["entered"] = daily.INVEST
+        self.visiting(phase=daily.TO_POTENTIAL)
+        self.run_screens([MAP] + [NODE_01_MAXED] * SETTLED + [MAP, NODE_02_GATED, MAP])
+        self.assertPressed(daily.NODE_01_ENTRY, daily.NODE_LEAVE, daily.NODE_02_ENTRY, daily.NODE_LEAVE, daily.DETAILS_LEAVE)
+        self.task.clicks.clear()
+        self.visiting("Selena", phase=daily.TO_POTENTIAL)
+        self.run_screens([MAP] + [NODE_01_MAXED] * SETTLED + [MAP, LIST, LOBBY])
+        self.assertPressed(daily.NODE_01_ENTRY, daily.NODE_LEAVE, daily.DETAILS_LEAVE, daily.LIST_LEAVE)
+        self.assertNeverPressed()
+        self.assertEqual([], self.state()["skips"])
+        self.assertEqual([("Mei Lin", invest.NODE_02)], [(line["unit"], line["action"]) for line in self.lines()])
+        self.assertStopped("Daily finished")
+
+    def test_a_full_map_with_max_level_reached_node_01_leaves_without_skipping(self):
+        """Node 02 already at 10/10 and node 01 showing `Max Level Reached`: Daily leaves node 01, then Details, with no skip line."""
+        full_map = edited(MAP, ("5/10", "10/10"))
+        self.state()["entered"] = daily.INVEST
+        self.visiting(phase=daily.TO_POTENTIAL)
+        self.run_screens([full_map] + [NODE_01_MAXED] * SETTLED + [full_map])
+        self.assertPressed(daily.NODE_01_ENTRY, daily.NODE_LEAVE, daily.DETAILS_LEAVE)
+        self.assertNeverPressed()
+        self.assertEqual([], self.state()["skips"])
+        self.assertFalse(any("skipping the invest step" in line for line in self.task.logged))
 
     def test_an_active_node_panel_is_left_only_once_it_has_read_unchanged(self):
         """A panel whose counter and button have not drawn yet must not pass for a done node. Negative control: with no wait, the first pass leaves."""

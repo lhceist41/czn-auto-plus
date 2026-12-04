@@ -101,6 +101,7 @@ COST = re.compile(r"\d{1,3}(?:,\d{3})+|\d+")
 PROMOTE_WORD = "promotions"
 LEVEL_UP_WORD = "levelup"
 ACTIVATE_WORD = "activate"
+MAX_LEVEL_WORD = "maxlevelreached"
 UPGRADE_WORD = "强化"
 AUTO_REGISTER_WORD = "autoregister"
 # The two nodes v1 opens, by the name their panel writes. Node 01's panel is titled `Combatant Epiphany`.
@@ -342,9 +343,9 @@ def node_panel(task):
 
 
 def done_node(task):
-    """Read a node panel with nothing left to buy: under the `Potential` header its title, name and description, and no counter, cost or button.
+    """Read a node panel with nothing left to buy: under the `Potential` header its title, name and description, and no counter, cost or active button.
 
-    An active node 01 shows this, as may a node at its last level.
+    An active node 01 shows this with either no corner text or a greyed `Max Level Reached` button, as may a node at its last level.
 
     Returns:
         A `DoneNode` with the node's folded name, or None.
@@ -352,7 +353,9 @@ def done_node(task):
     if header(task) != "potential" or not boxes_in(task, TITLE_REGION) or not boxes_in(task, NODE_TEXT_REGION):
         return None
     names = boxes_in(task, NODE_NAME_REGION)
-    if len(names) != 1 or any(boxes_in(task, region) for region in (COUNTER_REGION, COST_REGION, CORNER_REGION)):
+    corners = boxes_in(task, CORNER_REGION)
+    done_corner = not corners or (len(corners) == 1 and folded(corners[0].name) == MAX_LEVEL_WORD)
+    if len(names) != 1 or not done_corner or any(boxes_in(task, region) for region in (COUNTER_REGION, COST_REGION)):
         return None
     return DoneNode(folded(names[0].name))
 
