@@ -1403,6 +1403,11 @@ def handle_daily_unlock_banner(task):
             task.log_info(f"not closing the unlock banner: the screen reads {box.name!r}")
             return stop(task, f"Stopped: an unlock banner showed with {box.name.strip()!r} on the screen, and Daily pressed nothing. "
                               "Go back to the Lobby, then press Start again.")
+    stage = None if on_lobby(task) else sim_result_marks(task)
+    if stage is not None:
+        task.log_info(f"not closing the unlock banner: the screen reads {stage.name!r}")
+        return stop(task, f"Stopped: an unlock banner showed with {stage.name.strip()!r} on the screen, and Daily pressed nothing. "
+                          "Go back to the Lobby, then press Start again.")
     task.log_info(unlock_banner.closing(banner))
     return press(task, UNLOCK_CLOSE, banner.control)
 
@@ -3906,6 +3911,18 @@ def auto_on(task):
     if gold >= AUTO_GOLD_ON:
         return True
     return False if gold <= AUTO_GOLD_OFF and colour_share(patch, AUTO_WHITE_LOW, AUTO_WHITE_HIGH) >= AUTO_WHITE_OFF else None
+
+
+def sim_result_marks(task):
+    """Find the Stage box on a Simulation result by its own marks (`Reward` or a loss line together with `Stage N`), or None."""
+    stage = box_in(task, RESULT_STAGE_REGION, RESULT_STAGE.fullmatch)
+    if stage is None:
+        return None
+    if box_in(task, RESULT_REWARD_REGION, equals("reward")) is not None:
+        return stage
+    if any(word in folded(box.name) for box in getattr(task, "all_texts", None) or [] for word in LOSS_WORDS):
+        return stage
+    return None
 
 
 def sim_result(task):
