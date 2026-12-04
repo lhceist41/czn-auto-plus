@@ -36,6 +36,12 @@ RIN_DECK = {"Dark Mist Sword: First Form": next(text for text in EPIPHANIES["Dar
             "Dark Mist Secret Art: Annihilation": next(text for text in EPIPHANIES["Dark Mist Secret Art: Annihilation"] if "Decrease Cost" in text)}
 # Blazebell's Fluttering Embers with the Justice damage buff in place of the Purity draw.
 JUSTICE_EMBERS = next(text for text in EPIPHANIES["Fluttering Embers"] if "Damage Amount" in text)
+# Dahlia's Blooming Charge that makes 2 Surge whenever any ally's Justice card is played.
+JUSTICE_CHARGE = next(text for text in EPIPHANIES["Blooming Charge"] if "Justice Card" in text)
+# Her Blooming Charge that makes a Pursuit for each Attack card played, and two for a Pulverize one.
+PURSUIT_CHARGE = next(text for text in EPIPHANIES["Blooming Charge"] if "Pulverize" in text)
+# A Blast Bouquet whose 400% Extra Attack lands only on a Shield Break, further down its text.
+SHIELD_BREAK_BOUQUET = next(text for text in EPIPHANIES["Blast Bouquet"] if "Extra Attack" in text)
 # Two Action Points for 220% damage, which is better value per point than 100% for one.
 BIG_ATTACK = "Charge Launcher"
 # Spends every Action Point left rather than a fixed number.
@@ -201,6 +207,13 @@ class TestOrdering(unittest.TestCase):
     def test_a_retain_effect_is_not_counted_on_play(self):
         # Diallos's Declaration shields only when it is kept in hand, so playing it is worth its draw alone.
         self.assertEqual(cards.features("Diallos's Declaration"), cards.Features(damage=0, shield=0, draw=1))
+
+    def test_only_an_opening_extra_attack_counts_as_damage(self):
+        # Promise LUV's 210% read as nothing and tied Blooming Shot's 100%. Further down, a Blast Bouquet's 400% waits on a Shield Break.
+        for effect, damage, spread in ((cards.text_of("Promise LUV"), 210, 0), (cards.text_of("Giant Ballista"), 150, 150), (SHIELD_BREAK_BOUQUET, 530, 0)):
+            with self.subTest(effect=effect):
+                found = cards.figures(effect)
+                self.assertEqual((found.damage, found.spread), (damage, spread))
 
 
 class TestSpendsEverything(unittest.TestCase):
@@ -823,6 +836,36 @@ class TestKits(unittest.TestCase):
             # The Justice damage Embers has no Purity draw to protect, and held back it would miss the attack it buffs.
             ("an Embers that buffs still goes first", ("Rapid Slash", "Fluttering Embers"), cards.Board(deck={"Fluttering Embers": JUSTICE_EMBERS}),
              ["Fluttering Embers", "Rapid Slash"]),
+        ))
+
+    def test_dahlia_plays_for_rendezvous_luv_and_blooming_energy(self):
+        """Rendez-vous is worth the attacks it buffs, a lone Promise LUV waits a turn to stack, and each card Blooming Charge counts feeds it."""
+        charged = ("Blooming Charge",)
+        self.plays((
+            # Generic play plays the 240% Bouquet first, and Rendez-vous lands after it.
+            ("Bloom Booster goes before the attacks", ("Blast Bouquet", "Bloom Booster"), cards.Board(action_points=2),
+             ["Bloom Booster", "Blast Bouquet"]),
+            # Generic play takes the 300% VOW and the Bouquet, and leaves Rendez-vous out.
+            ("Rendez-vous is worth the attack it buffs", ("Bloom Booster", "Promise VOW", "Blast Bouquet"), cards.Board(action_points=2),
+             ["Bloom Booster", "Promise VOW"]),
+            ("Rendez-vous is worth nothing with no point left to attack", ("Bloom Booster", "Promise VOW", "Blast Bouquet"), cards.Board(action_points=1),
+             ["Promise VOW"]),
+            # Generic play takes the 210% LUV with the Shot.
+            ("a lone LUV waits while the rest can spend the points", ("Promise LUV", "Petal Guard", "Blooming Shot"), cards.Board(action_points=2),
+             ["Blooming Shot", "Petal Guard"]),
+            ("a LUV that waited a turn is played", ("Promise LUV", "Petal Guard", "Blooming Shot"), cards.Board(action_points=2, kept=("Promise LUV",)),
+             ["Promise LUV", "Blooming Shot"]),
+            ("a LUV is played rather than leave a point unspent", ("Promise LUV", "Blooming Shot"), cards.Board(action_points=2),
+             ["Promise LUV", "Blooming Shot"]),
+            ("a second LUV means the first is full", ("Promise LUV", "Promise LUV", "Blooming Shot"), cards.Board(action_points=1), ["Promise LUV"]),
+            # Generic play takes the 300% Leap Attack over the 290% Bouquet, and each makes 1 Pursuit.
+            ("the Pursuit Charge counts a Pulverize card twice", ("Leap Attack", "Blast Bouquet"),
+             cards.Board(action_points=1, battle=charged, deck={"Blooming Charge": PURSUIT_CHARGE}), ["Blast Bouquet"]),
+            # Generic play takes Sereniel's 100% on the tie, and Blooming Energy loses a stack.
+            ("Blooming Charge tips Dahlia's own card", ("Pulse Fire", "Blooming Shot"), cards.Board(action_points=1, battle=charged),
+             ["Blooming Shot"]),
+            ("the Justice Charge counts another Justice combatant's card", ("Pulse Fire", "Petal Guard", "Anchor"),
+             cards.Board(action_points=1, battle=charged, deck={"Blooming Charge": JUSTICE_CHARGE}), ["Anchor"]),
         ))
 
     def test_diana_discards_her_quietus_attacks(self):

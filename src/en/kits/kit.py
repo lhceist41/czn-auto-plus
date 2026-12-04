@@ -3,8 +3,8 @@
 import re
 from functools import lru_cache
 
-from src.en.game_battle import CARD_CATEGORY, CARD_OWNER
-from src.en.game_text import DESCRIPTIONS
+from src.en.game_battle import CARD_CATEGORY, CARD_OWNER, COMBATANT_ATTRIBUTE
+from src.en.game_text import DESCRIPTIONS, EPIPHANIES
 
 # A line the generator marks as firing when the card is kept in hand at the end of the turn, captured without its prefix.
 RETAIN_LINE = re.compile(r"^Retain: (.*)$", re.M)
@@ -28,6 +28,9 @@ PHASE_SPENDS_EVERYTHING = 8
 # The data's categories for attack and skill cards.
 ATTACK_CATEGORY = "ATK"
 SKILL_CATEGORY = "SKILL"
+# Categories the game deals you rather than ones you choose. A Curse is someone else's doing and a Status
+# Ailment is damage waiting to happen, so neither is ever part of a plan.
+DEALT_TO_YOU = frozenset({"ABNORM", "CURSE"})
 
 
 # Every hook strips the same few names many times a frame.
@@ -71,6 +74,18 @@ def borrowed(card, category, own):
     return CARD_CATEGORY.get(card) == category and CARD_OWNER.get(card) not in (None, own)
 
 
+def attribute(name):
+    """Give a card its owner's attribute, the one an enemy's weakness and attribute-matching effects compare against.
+
+    Args:
+        name: A canonical card name from the hand, maybe upgraded.
+
+    Returns:
+        The attribute, or None for a neutral card, which has no owner.
+    """
+    return COMBATANT_ATTRIBUTE.get(CARD_OWNER.get(base_name(name), ""))
+
+
 def text(name, board):
     """Give the effect text of the version of a card the deck holds.
 
@@ -96,6 +111,25 @@ def retain_lines(name, board):
         Each "Retain:" line's effect, empty for a card that does nothing kept.
     """
     return RETAIN_LINE.findall(text(name, board))
+
+
+def carries(name, board, cards, versions):
+    """Say whether the version of a card the deck holds has a talent, such as Lead or Pulverize, which an Epiphany can add or take away.
+
+    Args:
+        name: The canonical card name.
+        board: The `cards.Board`, whose `deck` holds the version text the last deck read matched, with any Divine lines after it.
+        cards: The base cards with the talent, such as `CARD_LEAD`.
+        versions: Card name to the Epiphany texts whose version has the talent, such as `EPIPHANY_LEAD`.
+
+    Returns:
+        True when that version has the talent, or the base card does when the deck has not been read.
+    """
+    base = DESCRIPTIONS.get(name, "")
+    held = board.deck.get(name, base)
+    known = (base, *EPIPHANIES.get(name, ()))
+    version = max((version for version in known if held == version or held.startswith(version + "\n")), key=len, default=base)
+    return name in cards if version == base else version in versions.get(name, ())
 
 
 def owned(combatant):
