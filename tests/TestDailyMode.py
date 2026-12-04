@@ -227,6 +227,18 @@ TITLE = (
     ("ready", 0.032, 0.035), ("CHAOS", 0.507, 0.368), ("ZERO", 0.484, 0.468), ("NIGHTMARE", 0.568, 0.568), ("TOUCHTOSTART", 0.502, 0.800),
     ("Repair Resources", 0.124, 0.887), ("cznlive:853 R:178 tenm:ja o:en w:global", 0.119, 0.969), ("©Smilegate. All Rights Reserved.", 0.500, 0.983),
 )
+# The title's Content Download dialog and its Downloading Resources screen after a patch.
+CONTENT_DOWNLOAD = (
+    ("patching", 0.040, 0.037), ("Content Download", 0.502, 0.302), ("718MB", 0.501, 0.393), ("You can download new game resources.", 0.499, 0.450),
+    ("Would you like to download now?", 0.500, 0.488), ("In LTE / 5G environments, additional data charges may occur.", 0.500, 0.540),
+    ("Downloading in a WIFl environment is recommeded.", 0.499, 0.576), ("取消", 0.348, 0.695), ("●", 0.529, 0.694), ("确认", 0.667, 0.695),
+    ("cznlive:885 Re178 t:en m:ja o:en weglobal", 0.119, 0.968), ("© Smilegate. All Rights Reserved.", 0.499, 0.982),
+)
+DOWNLOADING_RESOURCES = (
+    ("patching", 0.041, 0.037), ("CHAOS", 0.507, 0.368), ("ZERO", 0.484, 0.466), ("NIGHTMARE", 0.568, 0.568), ("D", 0.032, 0.896),
+    ("Downloading Resources", 0.129, 0.897), ("0/718MB", 0.877, 0.896), ("0%", 0.960, 0.886),
+    ("cznlive:885 R:178 tenm:ja o:en w:global", 0.119, 0.969), ("©Smilegate. All Rights Reserved.", 0.499, 0.983),
+)
 
 # 474, the Lobby during the tutorial: its Skip Tutorial pill covers the Menu point. The player's name is left out.
 TUTORIAL_LOBBY = (
@@ -685,6 +697,7 @@ OWN = (
     daily.handle_daily_held_time,
     spend_guard.handle_rescue_screen,
     daily.handle_daily_tutorial,
+    daily.handle_daily_content_download,
     daily.handle_daily_unlock_banner,
     daily.handle_daily_resume_prompt,
     daily.handle_daily_overtime,
@@ -1374,6 +1387,51 @@ class TestTitleScreen(Daily):
             self.tick()
         self.assertPressed(*[daily.TITLE_TAP] * limit)
         self.assertStopped(stop)
+
+    def test_content_download_and_downloading_resources_stop_at_once_telling_the_player_to_restart(self):
+        dialog_stop = (
+            "Stopped: the game wants to download an update (Content Download). Download it in the game, then close and "
+            "restart the game before you press Start again: after an in-game download the game can ignore fight input until it restarts."
+        )
+        downloading_stop = (
+            "Stopped: the game is downloading an update. Let it finish, then close and restart the game before you press "
+            "Start again: after an in-game download the game can ignore fight input until it restarts."
+        )
+        mid_download = tuple(("350/718MB" if name == "0/718MB" else name, x, y) for name, x, y in DOWNLOADING_RESOURCES)
+        only_cancel = tuple(box for box in CONTENT_DOWNLOAD if box[0] != "确认")
+        only_confirm = tuple(box for box in CONTENT_DOWNLOAD if box[0] != "取消")
+        for label, screen, expected in (
+            ("Content Download dialog", CONTENT_DOWNLOAD, dialog_stop),
+            ("Content Download with only cancel", only_cancel, dialog_stop),
+            ("Content Download with only confirm", only_confirm, dialog_stop),
+            ("Downloading Resources at 0 MB", DOWNLOADING_RESOURCES, downloading_stop),
+            ("Downloading Resources at 350 MB", mid_download, downloading_stop),
+        ):
+            with self.subTest(case=label):
+                self.task = Task()
+                self.assertTrue(run_pass(self.task.show(screen)))
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual([], self.task.keys)
+                self.assertStopped(expected)
+
+    def test_content_download_and_downloading_resources_controls_do_not_stop_on_the_first_pass(self):
+        no_buttons = tuple(box for box in CONTENT_DOWNLOAD if box[0] not in ("取消", "确认"))
+        title_only = (("Content Download", 0.502, 0.302),)
+        no_counter = tuple(box for box in DOWNLOADING_RESOURCES if box[0] != "0/718MB")
+        for label, screen in (
+            ("dialog without both buttons", no_buttons),
+            ("Content Download alone", title_only),
+            ("Downloading Resources without MB counter", no_counter),
+        ):
+            with self.subTest(case=label):
+                self.task = Task()
+                self.assertTrue(run_pass(self.task.show(screen)))
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual(0, self.task.disabled)
+        self.task = Task()
+        self.assertTrue(run_pass(self.task.show(TITLE)))
+        self.assertPressed(daily.TITLE_TAP)
+        self.assertEqual(0, self.task.disabled)
 
     def test_the_caption_read_elsewhere_gets_no_tap(self):
         """Only where the title draws it: the dice roll's `TOUCH` sits at (0.50, 0.63)."""

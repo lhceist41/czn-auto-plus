@@ -277,7 +277,10 @@ class TestDaily(DailyBanner):
 
     def test_the_handler_runs_right_after_the_tutorial_stop_and_the_rescue_stop_first_behind_the_held_time_check(self):
         names = [handler.__name__ for handler in PRISTINE]
-        self.assertEqual(["handle_daily_held_time", "handle_rescue_screen", "handle_daily_tutorial", "handle_daily_unlock_banner"], names[:4])
+        self.assertEqual(
+            ["handle_daily_held_time", "handle_rescue_screen", "handle_daily_tutorial", "handle_daily_content_download", "handle_daily_unlock_banner"],
+            names[:5],
+        )
         self.assertEqual([handler.__name__ for handler in OWN], names)
 
 

@@ -725,6 +725,14 @@ GRAPHICS_TITLE = ("Graphic Settings", (0.10, 0.06, 0.28, 0.12))
 # answering is not repeated before `TITLE_WAIT`.
 TITLE_CAPTION = ("TOUCH TO START", (0.40, 0.76, 0.60, 0.84))
 TITLE_WAIT = 5
+# After a patch the title shows a `Content Download` dialog or downloads resources; after an in-game download the game
+# can ignore fight input until it restarts, so Daily stops at once on either screen and presses nothing.
+DOWNLOAD_DIALOG_TITLE = ("Content Download", (0.40, 0.27, 0.60, 0.34))
+DOWNLOAD_DIALOG_CANCEL = ("取消", (0.28, 0.66, 0.42, 0.73))
+DOWNLOAD_DIALOG_CONFIRM = ("确认", (0.60, 0.66, 0.74, 0.73))
+DOWNLOADING_TITLE = ("Downloading Resources", (0.04, 0.87, 0.24, 0.93))
+DOWNLOADING_SIZE_REGION = (0.82, 0.87, 0.94, 0.93)
+DOWNLOADING_SIZE = re.compile(r"\d+/\d+mb")
 FADED_SECONDS = 20
 FADED_CONFIDENCE = 0.7
 # Right of this the Lobby writes its captions, Story to Combatants, and the right of its top bar. A faded Lobby reads at
@@ -1365,6 +1373,24 @@ def handle_daily_tutorial(task):
     if showing(task, SKIP_TUTORIAL) is None:
         return False
     return stop(task, "Stopped: the tutorial is running (Skip Tutorial shows), and Daily never skips it. Finish the tutorial, then press Start again.")
+
+
+def handle_daily_content_download(task):
+    """Stop on the title's `Content Download` dialog or its `Downloading Resources` screen, ahead of every handler that presses.
+
+    After an in-game download the game can ignore fight input until it restarts, so Daily presses nothing and asks the
+    player to restart the game after downloading.
+    """
+    if showing(task, DOWNLOAD_DIALOG_TITLE) is not None and (
+            showing(task, DOWNLOAD_DIALOG_CANCEL) is not None or showing(task, DOWNLOAD_DIALOG_CONFIRM) is not None):
+        return stop(task, "Stopped: the game wants to download an update (Content Download). Download it in the game, then close and "
+                    "restart the game before you press Start again: after an in-game download the game can ignore fight input until it restarts.")
+    if showing(task, DOWNLOADING_TITLE) is not None and any(
+            DOWNLOADING_SIZE.fullmatch(folded(box.name)) and in_region(box, DOWNLOADING_SIZE_REGION, task.width, task.height)
+            for box in getattr(task, "all_texts", None) or []):
+        return stop(task, "Stopped: the game is downloading an update. Let it finish, then close and restart the game before you press "
+                    "Start again: after an in-game download the game can ignore fight input until it restarts.")
+    return False
 
 
 def handle_daily_unlock_banner(task):
@@ -5715,6 +5741,7 @@ PAGE_HANDLERS = [
     handle_daily_held_time,
     handle_rescue_screen,
     handle_daily_tutorial,
+    handle_daily_content_download,
     handle_daily_unlock_banner,
     handle_daily_resume_prompt,
     handle_daily_overtime,
