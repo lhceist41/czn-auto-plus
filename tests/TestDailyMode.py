@@ -1271,6 +1271,27 @@ class TestAttendance(Daily):
                 self.assertEqual([], self.task.clicks)
                 self.assertIsNotNone(self.state()["unknown_since"])
 
+    def test_emergency_rescue_protocol_accepts_spaceless_countdowns(self):
+        for tag in ("18d16h", "9h05m"):
+            with self.subTest(tag=tag):
+                self.setUp()
+                before = tuple((tag, x, y) if name == "18d 16h" else (name, x, y) for name, x, y in RESCUE_PROTOCOL)
+                after = tuple((tag, x, y) if name == "18d 16h" else (name, x, y) for name, x, y in RESCUE_PROTOCOL_CLAIMED)
+                self.run_screens([before, RESCUE_PROTOCOL_ITEMS] + [after] * (daily.CLAIM_WAIT - 1))
+                self.assertEqual([(0.459, 0.527), (0.501, 0.935), (0.933, 0.127)],
+                                 [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
+                self.assertNothingForbidden()
+                self.assertEqual(0, self.task.disabled)
+
+    def test_negative_control_emergency_rescue_protocol_rejects_non_countdown_tags(self):
+        for bad_tag in ("18d 16h left", "18", "d16h", "18d16hx", "a1b"):
+            with self.subTest(tag=bad_tag):
+                self.setUp()
+                screen = tuple((bad_tag, x, y) if name == "18d 16h" else (name, x, y) for name, x, y in RESCUE_PROTOCOL)
+                self.assertTrue(run_pass(self.task.show(screen)))
+                self.assertEqual([], self.task.clicks)
+                self.assertIsNotNone(self.state()["unknown_since"])
+
 
 class TestLobbyAndMenu(Daily):
 
