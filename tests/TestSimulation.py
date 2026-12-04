@@ -1158,6 +1158,58 @@ class TestNoDialogEnterAfterAFight(Sim):
                            "Finish or leave the fight first, go back to the Lobby, then press Start again.")
         save.assert_called_once()
 
+    def test_an_unhinted_fight_under_battle_prep_prevents_a_second_enter_and_stops_at_30s(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.frames(PREP_TICKED, count=1)
+        self.assertPressed(daily.SIM_ENTER, daily.PREP_ENTER)
+        self.task.clicks.clear()
+        shown = self.clock.now
+        with mock.patch.object(daily, "auto_on", side_effect=AssertionError("auto_on should not run on unhinted fight")):
+            self.frames(UNHINTED_FIGHT + PREP_TICKED, AUTO_OFF, count=8)
+            self.assertEqual([], self.task.clicks)
+            self.assertEqual(0, self.task.disabled)
+            self.assertEqual(shown, self.sim()["entry"]["fight"])
+            self.frames(UNHINTED_FIGHT + PREP_TICKED, AUTO_OFF, count=daily.SIM_IDLE_SECONDS - 8)
+            self.assertEqual([], self.task.clicks)
+            self.assertEqual(0, self.task.disabled)
+            self.frames(UNHINTED_FIGHT + PREP_TICKED, AUTO_OFF, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Stopped: Battle Prep showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                           "The game is on Battle Prep Confirmation. Finish or leave the fight first, go back to the Lobby")
+        self.assertNever()
+
+    def test_an_unhinted_fight_under_a_fading_banner_caption_stops_formation_enter_retries(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.assertPressed(daily.SIM_ENTER)
+        self.task.clicks.clear()
+        self.frames(UNHINTED_FIGHT + (("Tap the screen.", 0.50, 0.937),), AUTO_OFF, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.frames(FORM, LIT, count=daily.SIM_IDLE_SECONDS + 1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Stopped: the formation showed unchanged {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                           "The game is on a Simulation formation. Finish or leave the fight first, go back to the Lobby")
+        self.assertNever()
+
+    def test_an_unhinted_fight_seen_while_simulation_is_switched_off_still_blocks_later_prep_enter(self):
+        self.planned()
+        self.frames(FORM, LIT)
+        self.assertPressed(daily.SIM_ENTER)
+        self.task.clicks.clear()
+        self.task.config[daily.SIM_SETTING] = False
+        self.frames(UNHINTED_FIGHT, AUTO_OFF, count=5)
+        self.assertEqual([], self.task.clicks)
+        self.task.config[daily.SIM_SETTING] = True
+        self.frames(PREP_TICKED, count=daily.SIM_IDLE_SECONDS - 5)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(PREP_TICKED, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Stopped: Battle Prep showed {daily.SIM_IDLE_SECONDS}s or more after the fight showed. "
+                           "The game is on Battle Prep Confirmation. Finish or leave the fight first, go back to the Lobby")
+        self.assertNever()
+
 
 class TestConfirm(Sim):
     """One 确认 per result on its own box, a second only after 5 s on a result still read whole."""
