@@ -159,11 +159,12 @@ def forbidden(texts, frame=None):
             text in ("确认", "Confirm") and inside((x, y), RECHARGE_CONFIRM) for text, x, y in texts) or (
             frame is UNDER_DIALOG and "Battle Prep Confirmation" not in names):
         extents["Recharge Aether's 确认"] = RECHARGE_CONFIRM
-    result_marks = (any(daily.RESULT_STAGE.fullmatch(daily.folded(text)) and inside((x, y), daily.RESULT_STAGE_REGION)
-                        for text, x, y in texts)
-                    and (any(daily.folded(text) == "reward" and inside((x, y), daily.RESULT_REWARD_REGION)
-                             for text, x, y in texts)
-                         or any(word in text for text in plain for word in daily.LOSS_WORDS)))
+    result_marks = ((any(daily.RESULT_STAGE.fullmatch(daily.folded(text)) and inside((x, y), daily.RESULT_STAGE_REGION)
+                         for text, x, y in texts)
+                     and (any(daily.folded(text) == "reward" and inside((x, y), daily.RESULT_REWARD_REGION)
+                              for text, x, y in texts)
+                          or any(word in text for text in plain for word in daily.LOSS_WORDS)))
+                    or all(any(word in text for text in plain) for word in daily.LOSS_WORDS))
     if "Retry" in names or result_marks:
         extents["Retry"] = RETRY
     if "Next Difficulty" in names or result_marks:
@@ -2605,6 +2606,25 @@ class TestUnlockBanner(Sim):
                     self.assertEqual([], self.task.clicks)
                     self.assertStopped("Stopped: an unlock banner showed with 'Stage 3' on the screen, and Daily pressed nothing.")
                     self.assertNever()
+
+    def test_over_a_loss_without_stage_or_buttons_the_banner_stops_naming_the_failure_line(self):
+        loss_no_stage = without(LOSS, "确认", "Retry", "F1", "进入", "20", "Stage 3")
+        for case in ("setting on", "setting off", "after confirm", "no entry"):
+            with self.subTest(case=case):
+                self.setUp()
+                if case != "no entry":
+                    self.planned()
+                    self.frames(FORM, LIT)
+                    self.frames(FIGHT, AUTO_ON, count=1)
+                    if case == "after confirm":
+                        self.frames(RESULT, count=1)
+                    self.task.clicks.clear()
+                if case == "setting off":
+                    self.task.config[daily.SIM_SETTING] = False
+                self.frames(loss_no_stage + self.BANNER, count=2)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped("Stopped: an unlock banner showed with 'Battle failed' on the screen, and Daily pressed nothing.")
+                self.assertNever()
 
     def test_next_difficulty_under_a_banner_stops_even_with_no_entry_and_step_not_in_play(self):
         screens = (

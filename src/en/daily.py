@@ -3942,14 +3942,17 @@ def auto_on(task):
 
 
 def sim_result_marks(task):
-    """Find the Stage box on a Simulation result by its own marks (`Reward` or a loss line together with `Stage N`), or None."""
+    """Find a Simulation result's mark box (`Stage N` with `Reward` or a loss line, or both loss lines without `Stage N`), or None."""
+    texts = getattr(task, "all_texts", None) or []
     stage = box_in(task, RESULT_STAGE_REGION, RESULT_STAGE.fullmatch)
-    if stage is None:
-        return None
-    if box_in(task, RESULT_REWARD_REGION, equals("reward")) is not None:
-        return stage
-    if any(word in folded(box.name) for box in getattr(task, "all_texts", None) or [] for word in LOSS_WORDS):
-        return stage
+    if stage is not None:
+        if box_in(task, RESULT_REWARD_REGION, equals("reward")) is not None:
+            return stage
+        if any(word in folded(box.name) for box in texts for word in LOSS_WORDS):
+            return stage
+    losses = [next((box for box in texts if word in folded(box.name)), None) for word in LOSS_WORDS]
+    if all(box is not None for box in losses):
+        return losses[0]
     return None
 
 
