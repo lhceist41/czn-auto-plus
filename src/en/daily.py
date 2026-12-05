@@ -56,10 +56,11 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import win32con
 from ok import Logger, TriggerTask
 from ok.device.interaction_methods.post_message import PostMessageInteraction
 
-from src.en import chaos_entry, dream_park, farm_plan, invest, runs, unlock_banner
+from src.en import chaos_entry, dream_park, farm_plan, invest, runs, skip_tutorial, unlock_banner
 from src.en.handlers import loaded
 from src.en.screen import centre_of, colour_share, frame_of, hsv_of, in_region, patch_of, text_in_region
 from src.en.dialog_ticks import UNTICKED, box_state
@@ -667,6 +668,12 @@ NOTE_POINTS = 10
 # left document has worked on the live client yet, so a document whose rule picks the left option is left pending.
 STAMP_FROM = (0.735, 0.87)
 STAMP_TO_RIGHT = (0.88, 0.36)
+# Hold the stamp before moving, step smoothly across the document, and settle on the target before letting go so the game
+# does not miss the pick-up or the drop.
+STAMP_HOLD = 0.5
+STAMP_MOVE = 1.0
+STAMP_STEPS = 20
+STAMP_SETTLE = 0.3
 # How long a document must have read whole before its stamp, how long its options may fail to read before the step
 # ends, how long a drag waits for its result before one retry, and how many approvals, drags on one document and drags
 # in all one run may make: the office holds 3 policies at most.
@@ -5182,6 +5189,36 @@ def crystal_reward(task, box):
             and any(in_region(box, region, task.width, task.height) for region in OPTION_COLUMNS.values()))
 
 
+def drag_stamp(task, start, end):
+    """Drag the Policy Office stamp from `start` to `end`, holding before moving and on the target before letting go.
+
+    Falls back to `swipe_relative` when the interaction is not ok-script's `PostMessageInteraction`, which is the only
+    interaction trusted with raw move drags. Both endpoints pass through `skip_tutorial.check` before the press.
+    """
+    interaction = getattr(getattr(task, "executor", None), "interaction", None)
+    if not isinstance(interaction, PostMessageInteraction):
+        task.swipe_relative(*start, *end, duration=DRAG_DURATION)
+        return
+    from_x, from_y = int(task.width * start[0]), int(task.height * start[1])
+    to_x, to_y = int(task.width * end[0]), int(task.height * end[1])
+    skip_tutorial.check(task, [(from_x, from_y), (to_x, to_y)], "drag")
+    task.mouse_down(from_x, from_y)
+    try:
+        task.sleep(STAMP_HOLD)
+        step_sleep = STAMP_MOVE / STAMP_STEPS
+        for step in range(1, STAMP_STEPS + 1):
+            if step == STAMP_STEPS:
+                x, y = to_x, to_y
+            else:
+                x = round(from_x + (to_x - from_x) * step / STAMP_STEPS)
+                y = round(from_y + (to_y - from_y) * step / STAMP_STEPS)
+            interaction.move(x, y, down_btn=win32con.MK_LBUTTON)
+            task.sleep(step_sleep)
+        task.sleep(STAMP_SETTLE)
+    finally:
+        task.mouse_up()
+
+
 def handle_daily_policy_document(task):
     """Stamp the document showing when the rule picks its right option, or leave it pending and go back.
 
@@ -5238,7 +5275,7 @@ def handle_daily_policy_document(task):
     policies["drags"] += 1
     policies["stamps"] += 1
     task.log_info(f"approving {name}: the rule picks the right option, {option_words(options['right'])}")
-    task.swipe_relative(*STAMP_FROM, *STAMP_TO_RIGHT, duration=DRAG_DURATION)
+    drag_stamp(task, STAMP_FROM, STAMP_TO_RIGHT)
     policies["stamp"] = {"policy": name, "option": option_words(options["right"]), "at": time.monotonic()}
     return True
 

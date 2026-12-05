@@ -883,11 +883,20 @@ class Task:
         self.zones = []
         self.zone_read = list
         self.swipes = []
+        self.drags = []
+        self.events = []
+        self._drag_start = None
+        self._drag_last = None
         self.keys = []
         self.logged = []
         self.notifications = []
         self.disabled = 0
         self.executor = Executor(self)
+        self.executor.interaction.move.side_effect = self._record_move
+
+    def _record_move(self, x, y, down_btn=0):
+        self.events.append(("move", x, y, down_btn))
+        self._drag_last = (x, y)
 
     def show(self, texts, frame=None):
         """Put a screen in front of Daily.
@@ -907,7 +916,19 @@ class Task:
         pass
 
     def sleep(self, seconds):
-        pass
+        self.events.append(("sleep", seconds))
+
+    def mouse_down(self, x=-1, y=-1, name=None, key="left"):
+        self.events.append(("mouse_down", x, y))
+        self._drag_start = (x, y)
+        self._drag_last = (x, y)
+
+    def mouse_up(self, name=None, key="left"):
+        self.events.append(("mouse_up",))
+        if self._drag_start is not None:
+            self.drags.append((*self._drag_start, *self._drag_last))
+            self._drag_start = None
+            self._drag_last = None
 
     def click(self, x, y, after_sleep=0):
         self.clicks.append((x, y))
