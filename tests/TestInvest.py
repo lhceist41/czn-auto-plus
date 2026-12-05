@@ -1522,20 +1522,23 @@ class TestPotential(Invest):
         self.run_screens(
             [LIST, SELENA_STATS_30, edited(SELENA_MISSION, ("/32", "1/32")), SELENA_STATS_30,
              SELENA_PARTNERS, ROSARIA_REPLENISH, SELENA_PARTNERS, SELENA_MAP]
-            + [NODE_01_MAXED] * SETTLED + [SELENA_MAP, LIST, LOBBY]
+            + [NODE_01_MAXED] * SETTLED + [SELENA_MAP, LIST]
         )
+        self.assertEqual([], self.state()["skips"])
+        self.run_screens([LOBBY])
         self.assertAlmostEqual(0.501 - invest.CARD_LEFT_OF_NAME, self.task.clicks[0][0], delta=0.002)
+        self.assertAlmostEqual(invest.CARD_Y, self.task.clicks[0][1], delta=0.002)
         self.task.clicks = self.task.clicks[1:]
         self.assertPressed(
             daily.OPEN_PROMOTION, daily.PANEL_LEAVE, daily.PARTNERS_TAB, daily.PARTNER_UPGRADE, daily.PANEL_LEAVE,
             daily.POTENTIAL_TAB, daily.NODE_01_ENTRY, daily.NODE_LEAVE, daily.DETAILS_LEAVE, daily.LIST_LEAVE,
         )
         self.assertNeverPressed()
-        self.assertEqual([], self.state()["skips"])
         self.assertEqual({"Mei Lin": invest.VISITED, "Selena": invest.VISITED}, self.units_read())
         self.assertEqual([("Mei Lin", invest.NODE_02), ("Selena", invest.PROMOTION), ("Selena", invest.PARTNER_PROMOTION)],
                          [(line["unit"], line["action"]) for line in self.lines()])
         self.assertStopped("Daily finished")
+        self.assertNotIn("skipped", self.task.notifications[0])
 
     def test_a_full_map_with_max_level_reached_node_01_leaves_without_skipping(self):
         """Node 02 already at 10/10 and node 01 showing `Max Level Reached`: Daily leaves node 01, then Details, with no skip line."""

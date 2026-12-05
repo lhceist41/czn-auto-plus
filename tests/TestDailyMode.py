@@ -1287,14 +1287,14 @@ class TestAttendance(Daily):
         self.run_screens(
             [ATTENDANCE] * (daily.CLAIM_WAIT + 1)
             + [ATTENDANCE_ITEMS]
-            + [ATTENDANCE_STAMPED] * (daily.CLAIM_WAIT - 1)
+            + [ATTENDANCE_STAMPED] * (daily.CLAIM_WAIT + 2)
             + [RESCUE_PROTOCOL, RESCUE_PROTOCOL_ITEMS]
             + [RESCUE_PROTOCOL_CLAIMED] * (daily.CLAIM_WAIT + 2)
         )
         rounded = [(round(x, 3), round(y, 3)) for x, y in self.task.clicks]
         self.assertIn((0.459, 0.527), rounded)
         self.assertEqual(
-            [(0.459, 0.830), (0.459, 0.830), (0.501, 0.935), (0.933, 0.127),
+            [(0.459, 0.830), (0.459, 0.830), (0.501, 0.935), (0.933, 0.127), (0.933, 0.127),
              (0.459, 0.527), (0.501, 0.935), (0.933, 0.127), (0.933, 0.127)],
             rounded,
         )
@@ -1325,6 +1325,22 @@ class TestAttendance(Daily):
     def test_negative_control_emergency_rescue_protocol_rejects_non_countdown_tags(self):
         for bad_tag in ("18d 16h left", "18", "d16h", "18d16hx", "a1b"):
             with self.subTest(tag=bad_tag):
+                self.setUp()
+                screen = tuple((bad_tag, x, y) if name == "18d 16h" else (name, x, y) for name, x, y in RESCUE_PROTOCOL)
+                self.assertTrue(run_pass(self.task.show(screen)))
+                self.assertEqual([], self.task.clicks)
+                self.assertIsNotNone(self.state()["unknown_since"])
+
+    def test_emergency_rescue_protocol_requires_descending_countdown_units(self):
+        for good_tag in ("18d 16h", "18d16h", "9h05m", "9h 05m", "18d", "9m"):
+            with self.subTest(accepted=good_tag):
+                self.setUp()
+                screen = tuple((good_tag, x, y) if name == "18d 16h" else (name, x, y) for name, x, y in RESCUE_PROTOCOL)
+                self.assertTrue(run_pass(self.task.show(screen)))
+                self.assertEqual([(0.459, 0.527)], [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
+                self.assertEqual(0, self.task.disabled)
+        for bad_tag in ("9m2h", "18h16h", "12m3h", "1d1d", "18d16hx", "18d 16h left"):
+            with self.subTest(rejected=bad_tag):
                 self.setUp()
                 screen = tuple((bad_tag, x, y) if name == "18d 16h" else (name, x, y) for name, x, y in RESCUE_PROTOCOL)
                 self.assertTrue(run_pass(self.task.show(screen)))

@@ -442,7 +442,7 @@ ATTENDANCE_TITLE_REGION = (0.60, 0.15, 0.76, 0.19)
 ATTENDANCE_TITLES = ("Invitation to a New Journey", "Emergency Rescue Protocol")
 ATTENDANCE_TAG_REGION = (0.79, 0.21, 0.87, 0.25)
 ATTENDANCE_TAG = ("Permanent", ATTENDANCE_TAG_REGION)
-ATTENDANCE_COUNTDOWN = re.compile(r"^\d+[dhm]( ?\d+[hm])?$")
+ATTENDANCE_COUNTDOWN = re.compile(r"^(\d+d( ?\d+h)?|\d+h( ?\d+m)?|\d+m)$")
 ATTENDANCE_CARDS = ("Claim Reward", (0.38, 0.25, 0.90, 0.90))
 # The tutorial's Skip Tutorial pill, read at (0.879, 0.055) wherever it shows. Its outline spans x 0.818-0.992 and
 # y 0.020-0.091, over the Lobby's Menu, the banner's X and the menu's X, and a tap on it skips the tutorial.
@@ -1460,7 +1460,7 @@ def handle_daily_held_time(task):
 
     Ahead of the stuck stop, which takes `remote`'s hold marker off on its first pass after a hold. The marker says only
     that a hold came since this last ran, so the whole gap is moved past: the hold and the frame before it. Also records
-    a fight's first frame and a lit Auto on any in-entry frame carrying the fight's marks before an overlay handler claims it.
+    an in-entry fight (keycapped or without key hints) and a lit Auto on keycapped frames before an overlay handler claims them.
     """
     state = run_state(task)
     now = time.monotonic()

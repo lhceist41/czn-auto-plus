@@ -1236,7 +1236,9 @@ class TestNoDialogEnterAfterAFight(Sim):
         self.frames(FORM, LIT)
         self.task.clicks.clear()
         with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
-            self.frames(FIGHT_PARTIAL, AUTO_OFF, count=daily.UNKNOWN_SECONDS + 1)
+            self.frames(FIGHT_PARTIAL, AUTO_OFF, count=1)
+            self.assertIsNone(self.sim()["entry"]["fight"])
+            self.frames(FIGHT_PARTIAL, AUTO_OFF, count=daily.UNKNOWN_SECONDS)
         self.assertEqual([], self.task.clicks)
         self.assertStopped(f"Stopped: Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
         self.assertNotIn("no key hints", self.task.notifications[0])
@@ -2875,7 +2877,7 @@ class TestUnlockBanner(Sim):
                     self.assertNever()
 
     def test_retry_only_under_a_banner_stops_naming_retry_with_no_entry_and_with_step_done(self):
-        retry_only = without(RESULT, "确认", "F1", "进入", "20", "Stage 3")
+        retry_only = without(RESULT, "确认", "F1", "进入", "20", "Stage 3", "Reward", "1.800")
         for case in ("setting off, no entry", "setting on, step done"):
             with self.subTest(case=case):
                 self.setUp()
