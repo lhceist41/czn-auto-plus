@@ -1896,6 +1896,53 @@ class TestFightControlsLocked(unittest.TestCase):
                     self.assertEqual([], task.keys)
                     self.assertEqual(0, task.auto_clicks)
 
+    def test_non_fight_chaos_screen_with_crossed_out_fast_forward_never_stops_and_falls_through(self):
+        # Chaos draws crossed-out Fast Forward and the Auto padlock on non-fight screens too (shop, map, rewards),
+        # where no N/10 hand counter reads; controls_locked_wait must let those frames pass to later handlers.
+        messages = []
+        next_hits = [0]
+        with upstream([]) as (utils_sortie, task), \
+                mock.patch.object(battle, "announce", lambda running, message: messages.append(message)):
+            self._battle_setup(utils_sortie, task)
+            utils_sortie._read_hand_count = real_sortie._read_hand_count
+
+            def handle_battle_page(running):
+                count = utils_sortie._read_hand_count(running)
+                if count is None:
+                    return False
+                utils_sortie._try_all_card_keys(running, count)
+                return True
+
+            utils_sortie.handle_battle_page = handle_battle_page
+            utils_sortie.PAGE_HANDLERS[0] = handle_battle_page
+            auto_check = lambda running: setattr(running, "auto_clicks", running.auto_clicks + 1) or True
+            auto_check.__name__ = "handle_battle_auto_check"
+
+            def handle_next(running):
+                next_hits[0] += 1
+                return True
+
+            utils_chaos = types.SimpleNamespace(PAGE_HANDLERS=[auto_check, handle_next])
+            with mock.patch.dict(sys.modules, utils_chaos=utils_chaos):
+                battle.install()
+                battle.fight_chaos_battles()
+            task.frame = self.placed_corner("fight_hud_locked_2")
+            task.all_texts = [FakeBox("Shop", 0.12, 0.05), FakeBox("Leave", 0.85, 0.92)]
+            for second in range(32):
+                with mock.patch("time.monotonic", return_value=float(second)):
+                    for handler in utils_chaos.PAGE_HANDLERS:
+                        if handler(task):
+                            break
+                if task.disabled:
+                    break
+            self.assertFalse(task.disabled)
+            self.assertEqual([], messages)
+            self.assertEqual([], task.keys)
+            self.assertEqual([], task.taps)
+            self.assertEqual([], task.end_turn_clicks)
+            self.assertEqual(0, task.auto_clicks)
+            self.assertEqual(32, next_hits[0])
+
 
 if __name__ == "__main__":
     unittest.main()
