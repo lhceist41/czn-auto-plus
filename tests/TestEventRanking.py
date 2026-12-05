@@ -456,6 +456,59 @@ class TestScenePins(unittest.TestCase):
             with self.subTest(case):
                 self.assertEqual([], find_pins(frame))
 
+    # Window sizes below 1080p, made from the 1080p frame the way a smaller window would be scaled down.
+    SMALL_SIZES = (("900p", 900, cv2.INTER_AREA), ("864p", 864, cv2.INTER_AREA), ("768p", 768, cv2.INTER_AREA),
+                   ("720p", 720, cv2.INTER_AREA), ("720p linear", 720, cv2.INTER_LINEAR))
+
+    @staticmethod
+    def shrunk(frame, height, interpolation):
+        """Scale a 1080p frame down to a smaller 16:9 window.
+
+        Args:
+            frame: The 1080p frame.
+            height: The window height in pixels.
+            interpolation: The OpenCV resize method.
+
+        Returns:
+            The smaller frame.
+        """
+        return cv2.resize(frame, (round(WIDTH * height / HEIGHT), height), interpolation=interpolation)
+
+    def test_the_pins_are_found_below_1080p(self):
+        # Scaled back up, the 2-3px stem dots shrank under the dot floor and some square cores fell just under 240.
+        layouts = (("mascot badge", self.new_layout()), ("arrow badge", self.frame_with("treasure_band.png", 915, 362)),
+                   ("shard badge", self.frame_with("shard_pin.png", 840, 540)),
+                   # Its square's core reads 235 at 768p, which only the lower floor for upscaled frames lets through.
+                   ("prisoner badge", self.frame_with("prisoner_pin.png", 1558, 373)))
+        for layout, frame in layouts:
+            expected = find_pins(frame)
+            self.assertTrue(expected)
+            for size, height, interpolation in self.SMALL_SIZES:
+                with self.subTest(layout, size=size):
+                    pins = find_pins(self.shrunk(frame, height, interpolation))
+                    self.assertEqual(len(expected), len(pins))
+                    for (x, y), (expected_x, expected_y) in zip(pins, expected):
+                        self.assertAlmostEqual(expected_x, x, delta=0.006)
+                        self.assertAlmostEqual(expected_y, y, delta=0.006)
+
+    def test_the_prisoner_pin_is_found_at_1080p(self):
+        pins = find_pins(self.frame_with("prisoner_pin.png", 1558, 373))
+        self.assertEqual(1, len(pins))
+        self.assertAlmostEqual(0.842, pins[0][0], delta=0.005)
+        self.assertAlmostEqual(0.401, pins[0][1], delta=0.005)
+
+    def test_a_frame_without_pins_finds_none_below_1080p(self):
+        frames = (("main menu", cv2.imread(str(REPO_ROOT / "tests" / "images" / "main.png"))),
+                  ("lilac art", self.frame_with("pin_lookalike_art.png", 937, 436)))
+        for case, frame in frames:
+            for size, height, interpolation in self.SMALL_SIZES:
+                with self.subTest(case, size=size):
+                    self.assertEqual([], find_pins(self.shrunk(frame, height, interpolation)))
+
+    def test_a_sideways_stem_is_not_a_pin(self):
+        # Two white dots on a character's sash lead back to a white patch on their right, which read as a pin pointing left.
+        self.assertEqual([], find_pins(self.frame_with("sideways_stem.png", 255, 536)))
+
     def run_screen(self, options, frame=None, task=None):
         """Offer the pin tapper one frame, and report where it clicked.
 

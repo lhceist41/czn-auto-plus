@@ -102,6 +102,8 @@ MIN_LATIN_MARKER_LENGTH = 4
 PIN_HEIGHT = 1080
 # A stem dot is 2-3px across, and the dots sit ~7.5px apart.
 PIN_DOT_AREA = (3, 12)
+# A smaller frame scaled up to 1080p still leaves some dots only 2px in area.
+PIN_DOT_AREA_SMALL = 2
 PIN_DOT_SIZE = 4
 PIN_DOT_GAP = (6, 9.5)
 PIN_DOT_RADIUS = 2.6
@@ -113,11 +115,16 @@ PIN_SQUARE_CORE = 3
 PIN_SQUARE_FILL = 0.95
 # Every channel of a real square reads 244 or more. Lilac and pink highlights that pass `white_mask` read 235 or less.
 PIN_SQUARE_WHITE = 240
+# Scaling a smaller frame up pulls a real square's core down to 235, while the lilac art passes only at 207 or less.
+PIN_SQUARE_WHITE_SMALL = 232
 # The stem runs from the square's edge to just past its second dot, and nothing but the dots may be white this far to
 # either side of it.
 PIN_STEM_START = 5.5
 PIN_STEM_PAST = 3
 PIN_STEM_WIDTH = 5
+# The badge always sits above its square, straight up or at most 45 degrees aside, so a stem whose unit step from the
+# square points less upwards than this is not a pin.
+PIN_STEM_UP = -0.6
 # How far past the square, along the stem, the badge's centre sits.
 PIN_BADGE = 75
 # Clicks a pin gets at one spot while pins stay on screen, so one that never goes away cannot hold the run.
@@ -441,7 +448,7 @@ def order(options, priority_keywords, is_subsequence, target=None):
     return [option for _, option in sorted(enumerate(options), key=key)]
 
 
-def pin_square(mask, frame, dot, step):
+def pin_square(mask, frame, dot, step, white):
     """Find the solid white square a stem dot leads back to.
 
     Args:
@@ -449,6 +456,7 @@ def pin_square(mask, frame, dot, step):
         frame: The 1080p frame the mask was taken from.
         dot: The stem dot nearest the square, as `(x, y)` pixels.
         step: The unit vector from that dot towards the next one, away from the square.
+        white: The lowest value every channel of the square's core may read.
 
     Returns:
         The square's centre as `(x, y)` pixels, or None when no pure white square sits there.
@@ -466,7 +474,7 @@ def pin_square(mask, frame, dot, step):
     x, y = np.rint(best).astype(int)
     inner = PIN_SQUARE_CORE - 1
     # The colour check skips the core's rim, which JPEG blurs into the background.
-    if frame[y - inner:y + inner + 1, x - inner:x + inner + 1].min() < PIN_SQUARE_WHITE:
+    if frame[y - inner:y + inner + 1, x - inner:x + inner + 1].min() < white:
         return None
     return best
 
@@ -509,13 +517,18 @@ def find_pins(frame):
     if frame is None or frame.size == 0:
         return []
     height, width = frame.shape[:2]
+    small = height < PIN_HEIGHT
     if height != PIN_HEIGHT:
-        frame = cv2.resize(frame, (round(width * PIN_HEIGHT / height), PIN_HEIGHT))
+        # A linear upscale smears a 2-3px stem dot into a 1-2px blob, under the dot area floor.
+        interpolation = cv2.INTER_CUBIC if small else cv2.INTER_LINEAR
+        frame = cv2.resize(frame, (round(width * PIN_HEIGHT / height), PIN_HEIGHT), interpolation=interpolation)
         width = frame.shape[1]
+    dot_floor = PIN_DOT_AREA_SMALL if small else PIN_DOT_AREA[0]
+    square_white = PIN_SQUARE_WHITE_SMALL if small else PIN_SQUARE_WHITE
     mask = white_mask(frame)
     _, _, stats, centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
     area, box_width, box_height = stats[1:, 4], stats[1:, 2], stats[1:, 3]
-    dots = centres[1:][(area >= PIN_DOT_AREA[0]) & (area <= PIN_DOT_AREA[1]) & (box_width <= PIN_DOT_SIZE) & (box_height <= PIN_DOT_SIZE)]
+    dots = centres[1:][(area >= dot_floor) & (area <= PIN_DOT_AREA[1]) & (box_width <= PIN_DOT_SIZE) & (box_height <= PIN_DOT_SIZE)]
     squares = []
     # One dot at a time rather than a full pair matrix, which a busy frame of ~1,700 dots would grow to ~45MB.
     for near in dots:
@@ -523,7 +536,9 @@ def find_pins(frame):
         gaps = np.hypot(steps[:, 0], steps[:, 1])
         for far in np.flatnonzero((gaps >= PIN_DOT_GAP[0]) & (gaps <= PIN_DOT_GAP[1])):
             step = steps[far] / gaps[far]
-            square = pin_square(mask, frame, near, step)
+            if step[1] > PIN_STEM_UP:
+                continue
+            square = pin_square(mask, frame, near, step, square_white)
             if square is None or any(np.hypot(*(square - seen)) < 2 * PIN_SQUARE_CORE for seen, _ in squares):
                 continue
             if stem_is_clear(mask, square, step, (near, dots[far])):
