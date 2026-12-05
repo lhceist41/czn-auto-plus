@@ -16,19 +16,16 @@ from itertools import accumulate, combinations
 from src.en.game_battle import CARD_CATEGORY, CARD_COST, CARD_EXHAUSTS, CARD_LEAD, CARD_OWNER, CARD_TARGET, COMBATANT_ATTRIBUTE, X_COST
 from src.en.game_quality import COMBATANT_ROLE
 from src.en import kits
-from src.en.game_text import DESCRIPTIONS, EPIPHANIES, EPIPHANY_LEAD
-from src.en.kits.kit import (ATTACK_CATEGORY, PHASE_ATTACK, PHASE_EPIPHANY, PHASE_ESCAPE, PHASE_FREE, PHASE_OTHER, PHASE_PRIME, PHASE_SETUP,
-                             PHASE_SPENDS_EVERYTHING, PHASE_UPGRADE, base_name)
+from src.en.game_text import DESCRIPTIONS, EPIPHANY_LEAD
+from src.en.kits.kit import (ATTACK_CATEGORY, DEALT_TO_YOU, PHASE_ATTACK, PHASE_EPIPHANY, PHASE_ESCAPE, PHASE_FREE, PHASE_OTHER, PHASE_PRIME, PHASE_SETUP,
+                             PHASE_SPENDS_EVERYTHING, PHASE_UPGRADE, base_name, carries)
 from src.en.quality import fold, in_order, index, one_edit_apart, unconfused
 
 # Action Points a turn starts with, before anything in a run changes the figure.
 BASE_ACTION_POINTS = 3
 # `X_COST` comes from the generated data rather than being restated here, so a card that spends everything
 # left cannot come to mean one thing to the generator and another to this.
-# Categories the game deals you rather than ones you choose. A Curse is someone else's doing and a Status
-# Ailment is damage waiting to happen, so neither is ever part of a plan.
-DEALT_TO_YOU = frozenset({"ABNORM", "CURSE"})
-# One of those that does its harm only while held - "If in hand, at the end of the turn", "If this card is in hand",
+# A card dealt to you that does its harm only while held - "If in hand, at the end of the turn", "If this card is in hand",
 # a "Retain:" line - so playing it is how to be rid of it.
 HELD_HARM = re.compile(r"\b(?:if|when) (?:this card is )?in hand|if the turn ends when in hand|when this card is retained|^Retain:", re.I | re.M)
 # A line of effect text that fires on some other event - "When this card is Drawn", "If in hand" - rather than when the card is played.
@@ -138,6 +135,9 @@ HEAL_OR_POINTS_LINE = re.compile(r"\bHeal\b|\bRecover \d+% of Max HP\b|\bAP\b")
 ALL_ENEMIES = re.compile(r"\bto all enemies\b")
 # The line of a card that hits the enemy picked and some of another, as "70% Damage to another enemy" under "140% Damage".
 OTHER_ENEMY = re.compile(r"\bto another enemy\b")
+# A card that opens on an Extra Attack, as Promise VOW's "300% Extra Attack" or a Ballista's, is read as that much Damage. Only the opening line
+# counts: further down, one is a condition or a discard trigger, as in a Blast Bouquet Epiphany's Shield Break hit or Cupid Shot's per-Bullet hit.
+EXTRA_ATTACK = re.compile(r"\A(\d+)% Extra Attack")
 # A card that makes the next attack hit harder, or the target take more - "Add 1 Hit(s) to the next Attack Card", "+X% Damage
 # Amount to the next Bullet card", "2 Vulnerable". Played after the attacks, as its category alone left it, it lands on nothing.
 PRIME = re.compile(r"(?:Damage Amount|Hit\(s\)|Proc)[^|\n]*?\bnext\b[^|\n]*?\b(?:Attack|Bullet|Bind) Card"
@@ -377,7 +377,7 @@ def canonical(name, party=frozenset(), deck=frozenset()):
     # The reader also cuts a name short while the hand animates, so "Knife Tos" arrives for "Knife Toss".
     # Only an unambiguous stub is repaired: two cards start "Attac", and guessing between them would be
     # worse than leaving the reading alone for the label test to deal with.
-    known = stub_card(stub, party, deck) or deck_card(stub, deck)
+    known = stub_card(stub, party, deck) or deck_card(stub, deck) or CARD_INDEX.closest(stub)
     if known:
         return known
     archetype = ARCHETYPE_READ.search(stub)
@@ -506,7 +506,7 @@ def figures(text):
     Returns:
         The `Features` the text states, leaving out its "Retain:" lines.
     """
-    text = RETAIN_LINE.sub("", text)
+    text = EXTRA_ATTACK.sub(r"\1% Damage", RETAIN_LINE.sub("", text))
     return Features(
         damage=damage_in(text),
         shield=sum(int(found) for found in SHIELD.findall(text)),
@@ -682,12 +682,13 @@ def worth_clearing(name):
 
     Returns:
         True for any Curse with a fixed cost, since a Curse left in hand only clogs it. A Status Ailment counts when it only hurts
-        while it sits in hand, when its text does nothing on play, or when it Exhausts once played and does no harm doing it.
+        while it sits in hand, when its text does nothing on play, or when it Exhausts or draws once played and does no harm doing it.
     """
     kind, text = category(name), description(name)
     if kind not in DEALT_TO_YOU or cost(name) == X_COST:
         return False
-    return kind == "CURSE" or bool(HELD_HARM.search(text)) or not INERT_EFFECT.search(text) or canonical(name) in CARD_EXHAUSTS and harmless_to_play(name)
+    pays = canonical(name) in CARD_EXHAUSTS or bool(DRAW.search(text))
+    return kind == "CURSE" or bool(HELD_HARM.search(text)) or not INERT_EFFECT.search(text) or pays and harmless_to_play(name)
 
 
 def hurts_held(name):
@@ -1475,11 +1476,7 @@ def has_lead(name, board):
     Returns:
         True when that version has Lead, or the base card does when the deck has not been read.
     """
-    base = DESCRIPTIONS.get(name, "")
-    held = board.deck.get(name, base)
-    versions = (base, *EPIPHANIES.get(name, ()))
-    version = max((text for text in versions if held == text or held.startswith(text + "\n")), key=len, default=base)
-    return name in CARD_LEAD if version == base else version in EPIPHANY_LEAD.get(name, ())
+    return carries(name, board, CARD_LEAD, EPIPHANY_LEAD)
 
 
 def lead_opener(hand, board):

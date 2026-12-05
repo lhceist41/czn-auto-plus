@@ -371,6 +371,19 @@ def payable(task, frame, tinted, banked):
     return keys
 
 
+def finish_turn_button(task):
+    """Find the end-turn button in its corner.
+
+    Args:
+        task: The running task, on a battle screen.
+
+    Returns:
+        The button's box where upstream's end-turn template matches, or None.
+    """
+    found = task.find_feature(feature_name=FINISH_TURN, box=task.box_of_screen(*FINISH_TURN_REGION))
+    return found[0] if found else None
+
+
 def finish_turn_up(task):
     """Say whether the end-turn button is showing, which means the turn is the player's to act in.
 
@@ -380,7 +393,7 @@ def finish_turn_up(task):
     Returns:
         True when upstream's end-turn template matches in its corner.
     """
-    return bool(task.find_feature(feature_name=FINISH_TURN, box=task.box_of_screen(*FINISH_TURN_REGION)))
+    return finish_turn_button(task) is not None
 
 
 def take_turn(task, utils, turn):

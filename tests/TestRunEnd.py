@@ -119,7 +119,7 @@ CLOSING_FRAMES = {"Exploration Results": RESULT_PAGE, "run result early": RUN_RE
                   "Save Data details": SAVE_DETAILS, "detail": DETAIL, "formation": FORMATION, **IN_RUN}
 # Upstream's handlers behind the closing one that press on these screens, the stuck taps and the deleting one among them.
 BEHIND = ("handle_data_collected", "handle_save_data", "handle_center_confirm", "handle_enter", "handle_dialogue", "handle_event_task",
-          "handle_stuck_log_announcing", "handle_next_step", "handle_confirm", "handle_expedition_result_announcing")
+          "handle_stuck_log", "handle_next_step", "handle_confirm", "handle_expedition_result_announcing")
 
 
 def upstream_copy(module, names, **overrides):

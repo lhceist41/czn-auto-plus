@@ -263,7 +263,7 @@ class TestEgoPlanner(unittest.TestCase):
         def frame_read(**kwargs):
             raise AssertionError("the Egos were read with a breakdown card still in hand")
 
-        task = types.SimpleNamespace(find_feature=lambda **kwargs: True, box_of_screen=lambda *box: None, frame=None)
+        task = types.SimpleNamespace(find_feature=lambda **kwargs: [True], box_of_screen=lambda *box: None, frame=None)
         utils = types.SimpleNamespace(_hand_cards=lambda task: [{"name": "Fear", "key": "1"}, {"name": ATTACK, "key": "2"}])
         with mock.patch.object(ego, "frame_of", frame_read):
             self.assertFalse(ego.take_turn(task, utils, types.SimpleNamespace(ego_fires=0)))
@@ -271,7 +271,7 @@ class TestEgoPlanner(unittest.TestCase):
     def test_only_a_steady_ego_the_bar_can_pay_for_is_previewed(self):
         # Live, Rita's 5-cost Hour of Glory was previewed on 2 EP, then the Ego in F2 fired. And a combatant's art sweeping over the panel
         # was read as a new portrait, so a known Ego was previewed again and the covered look saved.
-        task = types.SimpleNamespace(find_feature=lambda **kwargs: True, box_of_screen=lambda *box: None, log_info=lambda message: None)
+        task = types.SimpleNamespace(find_feature=lambda **kwargs: [True], box_of_screen=lambda *box: None, log_info=lambda message: None)
         utils = types.SimpleNamespace(_hand_cards=lambda task: [])
         portrait, cover = np.array([1.0, 0.0]), np.array([0.0, 1.0])
         previewed = []
@@ -401,6 +401,8 @@ class Pressed:
         self.toasts = []
         # What reads of a key's answer give once the toasts run out. A card lifted to the middle unless a test says the key got nothing.
         self.picked = [FakeBox("Attack", 0.505, 0.593)]
+        # What a cropped read of just the hand row gives.
+        self.hand_row = []
 
     def send_key(self, key):
         self.keys.append(key)
@@ -412,6 +414,8 @@ class Pressed:
             return self.toasts.pop(0) if self.toasts else []
         if region == battle.KEY_ANSWER_REGION:
             return self.toasts.pop(0) if self.toasts else self.picked
+        if region == battle.HAND_ROW:
+            return self.hand_row
         return self.prompt_hand if region == battle.PROMPT_HAND else self.progress
 
     def box_of_screen(self, *region):
@@ -450,6 +454,7 @@ def upstream(hand_cards, smart=True, action_points=True, egos=(), weakness=None)
     """
     utils = types.ModuleType("utils")
     utils._get_config_value = lambda task, key, default: task.config.get(key, default)
+    utils._simplify_texts = lambda texts: texts
     utils_sortie = types.ModuleType("utils_sortie")
     utils_sortie._hand_cards = lambda task: task.hand_cards
     # The counter, which a test reading the hand short of it sets on the task.
@@ -792,20 +797,32 @@ class TestInstalling(unittest.TestCase):
 
     def test_the_hand_is_only_read_once_for_one_ocr_pass(self):
         # Upstream reads the hand twice a frame and the picker would make it three. Each read logs a line per
-        # box on screen, so on the busiest screen in the game that is the difference worth removing.
-        with upstream(hand(ATTACK)) as (utils_sortie, task):
+        # box on screen, so on the busiest screen in the game that is the difference worth removing. An empty hand
+        # keeps an empty read from adding a crop of the hand row.
+        with upstream([]) as (utils_sortie, task):
             battle.install()
             utils_sortie._hand_card_names(task)
             utils_sortie._hand_card_names(task)
             self.assertEqual(len(utils_sortie.name_reads), 1)
 
     def test_the_next_ocr_pass_reads_the_hand_again(self):
-        with upstream(hand(ATTACK)) as (utils_sortie, task):
+        with upstream([]) as (utils_sortie, task):
             battle.install()
             utils_sortie._hand_card_names(task)
             task.all_texts = []
             utils_sortie._hand_card_names(task)
             self.assertEqual(len(utils_sortie.name_reads), 2)
+
+    def test_an_empty_read_takes_the_hand_row_read_on_its_own(self):
+        # Live, holo art hid a raised 0-cost Counterblade from the full frame, so the hand read empty and the
+        # bot pressed End Turn on a playable card. A crop of just the row read it at 0.99.
+        counterblade, attack = FakeBox("Counterblade", 0.648, 0.762), FakeBox(ATTACK, 0.4, 0.76)
+        for description, full, expected in (("empty", [], [counterblade]), ("read", [attack], [attack])):
+            with self.subTest(description), upstream(hand(ATTACK)) as (utils_sortie, task):
+                utils_sortie._hand_card_names = lambda task_: list(task_.all_texts)
+                task.counter, task.all_texts, task.hand_row = 1, full, [counterblade]
+                battle.install()
+                self.assertEqual(expected, utils_sortie._hand_card_names(task))
 
     def test_reading_the_hand_does_not_shout_every_box_at_the_log(self):
         # Upstream prints one line per box on screen from inside this read, plus two summaries - a debugging
@@ -822,13 +839,14 @@ class TestInstalling(unittest.TestCase):
             utils_sortie._hand_card_names(task)
             self.assertEqual([], task.logged)
 
-    def test_an_empty_readout_ends_the_turn_without_trying_a_card(self):
-        # Nothing in hand is free, and the readout says there is nothing left to spend, so trying each card
-        # in turn only to be refused would cost several seconds a turn for an answer already on screen.
-        with upstream(hand(ATTACK, BIG_ATTACK), action_points=False) as (utils_sortie, task):
+    def test_a_raised_card_the_game_refuses_at_0_ap_is_tried_once(self):
+        # A card read by name sits raised, so it is tried with the readout dark. Once the game says it costs too much, the turn ends.
+        with upstream(hand(BIG_ATTACK), action_points=False) as (utils_sortie, task):
+            task.toasts = [[FakeBox("Not enough AP.", 0.5, 0.52)]]
             battle.install()
-            utils_sortie._try_all_card_keys(task, 2)
-            self.assertEqual(task.keys, [battle.END_TURN_KEY])
+            utils_sortie._try_all_card_keys(task, 1)
+            utils_sortie._try_all_card_keys(task, 1)
+            self.assertEqual(task.keys, ["1", battle.END_TURN_KEY])
 
     def test_a_lit_readout_still_plays_a_card(self):
         with upstream(hand(ATTACK, BIG_ATTACK), action_points=True) as (utils_sortie, task):
@@ -932,10 +950,12 @@ class TestInstalling(unittest.TestCase):
             self.assertIsNot(getattr(task, battle.TURN), ended)
 
     def test_only_a_screen_with_text_on_it_ends_the_turn_when_the_counter_is_gone(self):
-        for description, screen, shown, ends in (
-                ("an Ego's cut-in, which blanks the screen", [], [], False),
-                ("a hand prompt rising, which hides only the counter", [FakeBox(ATTACK, 0.4, 0.75)], [ATTACK], False),
-                ("a fight won by a card", [FakeBox("Victory", 0.5, 0.3)], [], True),
+        # Live, a hit's WEAK and damage number over a hidden hand were taken as off the battle screen, and the turn ended holding 3 cards.
+        for description, screen, shown, back, ends in (
+                ("an Ego's cut-in, which blanks the screen", [], [], 3, False),
+                ("a hand prompt rising, which hides only the counter", [FakeBox(ATTACK, 0.4, 0.75)], [ATTACK], 3, False),
+                ("a hit's numbers, with the same hand back after", [FakeBox("WEAK", 0.5, 0.3)], [], 2, False),
+                ("a fight won by a card", [FakeBox("Victory", 0.5, 0.3)], [], 3, True),
         ):
             with self.subTest(description), upstream(hand(ATTACK, ATTACK)) as (utils_sortie, task):
                 battle.install()
@@ -946,9 +966,10 @@ class TestInstalling(unittest.TestCase):
                 utils_sortie._read_hand_count, utils_sortie._hand_card_names = lambda task: None, lambda task: list(shown)
                 page(task)
                 utils_sortie._read_hand_count, utils_sortie._hand_card_names, task.all_texts = counter, names, []
-                task.hand_cards = hand(ATTACK, ATTACK, ATTACK)
+                task.hand_cards = hand(*[ATTACK] * back)
                 page(task)
                 self.assertEqual(getattr(task, battle.TURN) is not before, ends)
+                self.assertEqual(ends, before.ended)
 
     def test_a_battle_keeps_every_play_until_the_next_node(self):
         # Two turns back is still this fight, but upstream counts the next node on leaving the route screen, before its fight opens.
@@ -1075,7 +1096,8 @@ class TestInstalling(unittest.TestCase):
         task = Pressed([])
         for name, digits, expected in (
                 ("rbidenEctasyofVolence", [FakeBox("8", 0.5, 0.5)], 8),
-                ("rbidenEctasyofVolence", [], cards.ASSUMED_COST),
+                # A name the data does not know.
+                ("Unheard Of", [], cards.ASSUMED_COST),
                 # Live, Mutation's free copy read no digit and was taken for 8.
                 ("Forbidden: Ecstasy of Violence", [], 0),
         ):
@@ -1271,6 +1293,32 @@ class TestCallingBackTheTurn(unittest.TestCase):
                 page(task)
             self.assertEqual(len(utils_sortie.asked), 1)
 
+    def test_a_raised_type_label_with_no_name_plays_its_key_instead_of_ending_the_turn(self):
+        # Live, a raised The Other Side of Nightmares never read, even in a crop of the hand row, where only its 技能 label did. The turn
+        # was ended on it, the game warned, and keys were swept from 1. The label sits under the third card of six.
+        for description, row, keys, asked in (("label", [FakeBox("技能", 0.4414, 0.7713)], ["3", battle.CONFIRM_KEY], 0),
+                                              ("stray glyph", [FakeBox("Sk", 0.4414, 0.7713)], [], 1)):
+            with self.subTest(description), upstream([]) as (utils_sortie, task):
+                task.counter, task.hand_row = 6, row
+                battle.install()
+                handlers_of(utils_sortie)["handle_battle_page"](task)
+                self.assertEqual(keys, task.keys)
+                self.assertEqual(asked, len(utils_sortie.asked))
+
+    def test_a_blank_read_after_a_play_looks_again_before_ending_the_turn(self):
+        # Live, the next card was still rising on the first frame after a play, the turn was ended, and the game warned it could still play.
+        rising = FakeBox(ATTACK, 0.4, 0.76)
+        for description, after_wait, asked in (("a card rises", [rising], 0), ("still blank", [], 1)):
+            with self.subTest(description), upstream([]) as (utils_sortie, task):
+                utils_sortie._hand_card_names = lambda task_: list(task_.all_texts)
+                task.counter = 1
+                task.sleep = lambda seconds: setattr(task, "hand_row", after_wait) if seconds == battle.SECOND_LOOK else None
+                battle.install()
+                battle.turn_of(task, 1).attempted = ATTACK
+                handlers_of(utils_sortie)["handle_battle_page"](task)
+                self.assertEqual(asked, len(utils_sortie.asked))
+                self.assertEqual([], task.keys)
+
     def test_an_empty_counter_before_the_deal_does_not_end_the_turn(self):
         # Live, a Story fight opened on 00/10 under the Start Turn banner, and upstream ended its first turn before the cards came.
         for case, ended in (("first turn", None), ("next turn", True), ("cards all played", False)):
@@ -1292,20 +1340,13 @@ class TestCallingBackTheTurn(unittest.TestCase):
                     handlers_of(utils_sortie)["handle_battle_page"](task)
                 self.assertEqual(len(utils_sortie.asked), asked)
 
-    def test_a_card_passed_over_for_cost_is_tried_once_the_game_says_it_plays(self):
-        # Live, Rossweisse's Sword Resonance showed 0 AP against the data's 1, and was held at 0 AP for good.
+    def test_a_raised_card_passed_over_for_cost_is_tried_at_0_ap_without_ending_the_turn(self):
+        # Live, Rossweisse's Sword Resonance showed 0 AP against the data's 1, and two Distortion: The Other Side of Nightmares read
+        # without their prefix were priced at 1. Each 0 AP turn was ended on a raised card, for the game to warn it could still be played.
         with upstream(hand("Sword Resonance"), action_points=False) as (utils_sortie, task):
             battle.install()
-            handlers = handlers_of(utils_sortie)
             utils_sortie._try_all_card_keys(task, 1)
-            task.all_texts = list(CARDS_LEFT_PROMPT)
-            self.assertTrue(handlers["handle_cards_left"](task))
-            task.all_texts = []
-            utils_sortie._try_all_card_keys(task, 1)
-            self.assertEqual(task.keys, [battle.END_TURN_KEY, "1", battle.CONFIRM_KEY])
-            # Asked once a turn, so a card the game will not take after all cannot hold the turn open.
-            task.all_texts = list(CARDS_LEFT_PROMPT)
-            self.assertFalse(handlers["handle_cards_left"](task))
+            self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY])
 
     def test_unread_keys_are_tried_at_0_ap_once_the_game_says_a_card_plays(self):
         # Live, a crowded hand read only a held Growth Acceleration of 7 cards, and the turn was ended twice over a 0 AP card unread.
@@ -1324,6 +1365,16 @@ class TestCallingBackTheTurn(unittest.TestCase):
             self.assertNotIn(battle.END_TURN_KEY, task.keys)
             self.assertTrue(task.keys and task.keys[0].isdigit())
 
+    def test_an_unread_key_goes_before_a_dealt_card_being_cleared(self):
+        # Live, Hew went unread at 3 AP and a Distortion: Horrifying Memory was cleared first, leaving too little to play Hew.
+        with upstream(hand("Distortion: Horrifying Memory", at=[0.5]), action_points=3) as (utils_sortie, task):
+            task.counter = 2
+            battle.install()
+            # The first frame settles a short deal.
+            utils_sortie._try_all_card_keys(task, 2)
+            utils_sortie._try_all_card_keys(task, 2)
+            self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY])
+
     def test_cards_the_game_refused_are_tried_again_once_it_says_they_play(self):
         # Live, a final boss turn refused every card with all three points to spend, then warned that they could still be played.
         with upstream(hand("Rapid Fire")) as (utils_sortie, task):
@@ -1337,6 +1388,9 @@ class TestCallingBackTheTurn(unittest.TestCase):
             task.all_texts, task.keys = [], []
             utils_sortie._try_all_card_keys(task, 1)
             self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY])
+            # Asked once a turn, so a card the game will not take after all cannot hold the turn open.
+            task.all_texts = list(CARDS_LEFT_PROMPT)
+            self.assertFalse(handlers["handle_cards_left"](task))
 
     def test_a_hand_still_unread_after_a_callback_has_its_keys_tried(self):
         # Live, a 0 AP card never read over its holographic art, so each callback came back to the same empty hand.
@@ -1348,27 +1402,27 @@ class TestCallingBackTheTurn(unittest.TestCase):
             page(task)
             task.all_texts = list(CARDS_LEFT_PROMPT)
             self.assertTrue(cards_left(task))
-            # A key the game turns down at once is not confirmed, which saves the 2s wait on Enter. Key 2 plays with the readout dark,
-            # so only the card that slid onto it is tried before the warning is asked again: live, the keys after it went on into a hand
-            # at 0 AP, 4s each, for 35s.
+            task.all_texts = []
+            # Key 1 is refused and key 2 plays with the readout dark, so only the card that slid onto key 2 is tried before the warning
+            # is asked again: live, the keys after it went on into a hand at 0 AP, 4s each, for 35s.
             toast = [FakeBox("Not enough AP.", 0.5, 0.52)]
-            for counter, texts in ((4, []), (4, toast), (4, []), (3, []), (3, toast), (3, [])):
-                task.counter = counter
-                task.all_texts = list(texts)
+            for counter, answers in ((4, [toast, []]), (4, []), (3, [toast, []]), (3, [])):
+                task.counter, task.toasts = counter, list(answers)
                 page(task)
             self.assertEqual(task.keys, ["1", "2", battle.CONFIRM_KEY, "2"])
             # The next warning picks up where it stopped. Live, a restart from key 1 retried cards the game had already refused.
             task.all_texts = list(CARDS_LEFT_PROMPT)
             self.assertTrue(cards_left(task))
-            for texts in ([], toast):
-                task.all_texts = list(texts)
+            task.all_texts = []
+            for answers in ([toast, []], []):
+                task.toasts = list(answers)
                 page(task)
             self.assertEqual(task.keys, ["1", "2", battle.CONFIRM_KEY, "2", "3"])
             # Every key tried, so the game's next check is the end of the turn.
             task.all_texts = list(CARDS_LEFT_PROMPT)
             self.assertFalse(cards_left(task))
 
-    def test_a_blind_key_that_plays_with_points_left_tries_the_card_that_slid_onto_it(self):
+    def test_a_blind_key_that_plays_tries_the_card_that_slid_onto_it(self):
         # Live, each card played this way went back through end turn and the game's warning, 6.5s a card. At 0 AP that was a run of
         # holographic 0 AP Homing Lasers, one round trip each.
         for points in (True, False):
@@ -1381,26 +1435,10 @@ class TestCallingBackTheTurn(unittest.TestCase):
                 task.all_texts = list(CARDS_LEFT_PROMPT)
                 self.assertTrue(handlers["handle_cards_left"](task))
                 task.all_texts = []
-                for counter in (3, 3, 2, 2, 1):
+                for counter in (3, 2, 1):
                     task.counter = counter
                     page(task)
-                self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY, "1", battle.CONFIRM_KEY, "1"])
-
-    def test_a_blind_key_is_confirmed_over_the_raised_cards_text(self):
-        # Live, the card key 1 raised read as a hand of "Incinerate: Create", its Enter was dropped, and `e` did nothing for 20 frames.
-        with upstream([]) as (utils_sortie, task):
-            task.counter = 3
-            battle.install()
-            handlers = handlers_of(utils_sortie)
-            page = handlers["handle_battle_page"]
-            page(task)
-            task.all_texts = list(CARDS_LEFT_PROMPT)
-            self.assertTrue(handlers["handle_cards_left"](task))
-            task.all_texts = []
-            page(task)
-            utils_sortie._hand_card_names = lambda _: ["Incinerate: Create"]
-            page(task)
-            self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY])
+                self.assertEqual(task.keys, ["1", battle.CONFIRM_KEY] * 3)
 
 
 class TestEgoChoice(unittest.TestCase):
@@ -1588,8 +1626,8 @@ class TestHandPrompt(unittest.TestCase):
         top = (FakeBox("请选择1张要移动至抽牌堆顶的卡牌", 0.5, 0.111, width=600), *self.SCREEN[1:])
         task = self.frames("0/1", screens=(top,))
         self.assertEqual([(0.349, round(0.765 + battle.CARD_BODY, 3))], task.taps, "Opening Found, the best of the 1-cost cards")
-        task = self.frames("0/1", screens=((*top, FakeBox("Android", 0.45, 0.765)),))
-        self.assertEqual([(0.45, round(0.765 + battle.CARD_BODY, 3))], task.taps, "Android, the one 2-cost card, though Opening Found rates higher")
+        task = self.frames("0/1", screens=((*top, FakeBox("Relentless Endurance", 0.45, 0.765)),))
+        self.assertEqual([(0.45, round(0.765 + battle.CARD_BODY, 3))], task.taps, "Relentless Endurance, the one 2-cost card, though Opening Found rates higher")
 
     def test_an_upgrade_or_a_kit_buff_is_never_given_up_on_a_tie(self):
         prompt = (FakeBox("请选择1张卡牌", 0.5, 0.111, width=600), FakeBox("04/10", 0.505, 0.971))

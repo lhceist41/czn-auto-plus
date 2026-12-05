@@ -36,6 +36,12 @@ RIN_DECK = {"Dark Mist Sword: First Form": next(text for text in EPIPHANIES["Dar
             "Dark Mist Secret Art: Annihilation": next(text for text in EPIPHANIES["Dark Mist Secret Art: Annihilation"] if "Decrease Cost" in text)}
 # Blazebell's Fluttering Embers with the Justice damage buff in place of the Purity draw.
 JUSTICE_EMBERS = next(text for text in EPIPHANIES["Fluttering Embers"] if "Damage Amount" in text)
+# Dahlia's Blooming Charge that makes 2 Surge whenever any ally's Justice card is played.
+JUSTICE_CHARGE = next(text for text in EPIPHANIES["Blooming Charge"] if "Justice Card" in text)
+# Her Blooming Charge that makes a Pursuit for each Attack card played, and two for a Pulverize one.
+PURSUIT_CHARGE = next(text for text in EPIPHANIES["Blooming Charge"] if "Pulverize" in text)
+# A Blast Bouquet whose 400% Extra Attack lands only on a Shield Break, further down its text.
+SHIELD_BREAK_BOUQUET = next(text for text in EPIPHANIES["Blast Bouquet"] if "Extra Attack" in text)
 # Two Action Points for 220% damage, which is better value per point than 100% for one.
 BIG_ATTACK = "Charge Launcher"
 # Spends every Action Point left rather than a fixed number.
@@ -86,10 +92,12 @@ class TestNeverPlayed(unittest.TestCase):
     def test_a_hand_of_nothing_but_junk_plays_nothing(self):
         self.assertEqual(cards.plan(hand(CURSE, AILMENT), cards.Board()), [])
 
-    def test_an_ailment_that_exhausts_is_cleared_unless_playing_it_hurts(self):
+    def test_an_ailment_that_exhausts_or_draws_is_cleared_unless_playing_it_hurts(self):
         # Live: Mark of the Dead sat between Rossweisse's Shards, though it Exhausts once played. Piercing Deafness only hurts when drawn.
-        # Horrifying Memory gives the enemy Morale and Taunt can hit combatants, so both stay held.
-        for name, cleared in (("Mark of the Dead", True), ("Piercing Deafness", True), ("Horrifying Memory", False), ("Taunt", False)):
+        # Distortion: Horrifying Memory was left in hand with a point to spend, though it only draws. Horrifying Memory gives the enemy
+        # Morale and Taunt can hit combatants, so both stay held.
+        for name, cleared in (("Mark of the Dead", True), ("Piercing Deafness", True), ("Distortion: Horrifying Memory", True),
+                              ("Horrifying Memory", False), ("Taunt", False)):
             with self.subTest(name=name):
                 self.assertEqual(cleared, cards.worth_clearing(name))
 
@@ -191,9 +199,9 @@ class TestOrdering(unittest.TestCase):
                 self.assertEqual(expected, played(chosen))
 
     def test_every_hit_of_a_multi_hit_attack_counts(self):
-        # 40% three times is 120%, which beats 100% once. Read as its first hit alone it lost to it. Fan of Daggers writes
-        # its count before the word, "60% x 3 Damage", and was given up to a discard prompt as a 60% card.
-        for attack in ("Aggressive Assault", "Fan of Daggers"):
+        # 40% three times is 120%, which beats 100% once. Read as its first hit alone it lost to it. Shy Gardener writes
+        # its count before the word, "50% x 4 Damage".
+        for attack in ("Aggressive Assault", "Shy Gardener"):
             with self.subTest(attack=attack):
                 chosen = cards.plan(hand(JUSTICE_ATTACK, attack), cards.Board(action_points=1))
                 self.assertEqual(played(chosen), [attack])
@@ -201,6 +209,13 @@ class TestOrdering(unittest.TestCase):
     def test_a_retain_effect_is_not_counted_on_play(self):
         # Diallos's Declaration shields only when it is kept in hand, so playing it is worth its draw alone.
         self.assertEqual(cards.features("Diallos's Declaration"), cards.Features(damage=0, shield=0, draw=1))
+
+    def test_only_an_opening_extra_attack_counts_as_damage(self):
+        # Promise LUV's 210% read as nothing and tied Blooming Shot's 100%. Further down, a Blast Bouquet's 400% waits on a Shield Break.
+        for effect, damage, spread in ((cards.text_of("Promise LUV"), 210, 0), (cards.text_of("Giant Ballista"), 150, 150), (SHIELD_BREAK_BOUQUET, 530, 0)):
+            with self.subTest(effect=effect):
+                found = cards.figures(effect)
+                self.assertEqual((found.damage, found.spread), (damage, spread))
 
 
 class TestSpendsEverything(unittest.TestCase):
@@ -407,6 +422,15 @@ class TestReadingNames(unittest.TestCase):
             with self.subTest(description):
                 self.assertEqual(cards.canonical(reading, deck=held), expected)
 
+    def test_a_long_reading_that_drops_and_swaps_letters_goes_to_the_closest_name(self):
+        # Live, "Distortion: Horifying Memd" matched no card, was valued as an unknown card, and was played ahead of Hew.
+        for reading, expected in (("Distortion: Horifying Memd", "Distortion: Horrifying Memory"),
+                                  ("Distortion:Hriyin Memon", "Distortion: Horrifying Memory"),
+                                  # Too little is left to tell Horrifying Memory from Dominion.
+                                  ("Distortion: Horniy", "Distortion: Horniy")):
+            with self.subTest(reading):
+                self.assertEqual(cards.canonical(reading), expected)
+
     def test_a_card_the_deck_creates_settles_a_clipped_reading(self):
         # Live, a crowded hand cut Contaminated Spore short, and "Contaminat" also fits Contamination, which nobody in the deck makes.
         held = cards.holdable(frozenset({"Bloom: Spore Harvester", "Rewind"}))
@@ -491,6 +515,8 @@ class TestKits(unittest.TestCase):
             ("Dingo Howling goes before the attacks", ("Knife Toss", "Dingo Howling"), cards.Board(), ["Dingo Howling", "Knife Toss"]),
             # Generic play buys Knife Toss's 100% ahead of Fan's 60% x3, and plays it first.
             ("Fan of Daggers leads the attacks", ("Knife Toss", "Fan of Daggers"), cards.Board(), ["Fan of Daggers", "Knife Toss"]),
+            # Its base text reads one 60% hit, which lost the only point to Knife Toss.
+            ("Fan of Daggers is bought for its three hits", ("Knife Toss", "Fan of Daggers"), cards.Board(action_points=1), ["Fan of Daggers"]),
             # Generic play draws first, before any stack is up for the draw to need.
             ("Quick Fix waits for a stack", ("Quick Fix", "Dingo Howling"), cards.Board(), ["Dingo Howling", "Quick Fix"]),
             ("Quick Fix draws first once a stack is up", ("Dingo Howling", "Quick Fix"), cards.Board(last_turn=("Dingo Howling",)),
@@ -821,6 +847,36 @@ class TestKits(unittest.TestCase):
             # The Justice damage Embers has no Purity draw to protect, and held back it would miss the attack it buffs.
             ("an Embers that buffs still goes first", ("Rapid Slash", "Fluttering Embers"), cards.Board(deck={"Fluttering Embers": JUSTICE_EMBERS}),
              ["Fluttering Embers", "Rapid Slash"]),
+        ))
+
+    def test_dahlia_plays_for_rendezvous_luv_and_blooming_energy(self):
+        """Rendez-vous is worth the attacks it buffs, a lone Promise LUV waits a turn to stack, and each card Blooming Charge counts feeds it."""
+        charged = ("Blooming Charge",)
+        self.plays((
+            # Generic play plays the 240% Bouquet first, and Rendez-vous lands after it.
+            ("Bloom Booster goes before the attacks", ("Blast Bouquet", "Bloom Booster"), cards.Board(action_points=2),
+             ["Bloom Booster", "Blast Bouquet"]),
+            # Generic play takes the 300% VOW and the Bouquet, and leaves Rendez-vous out.
+            ("Rendez-vous is worth the attack it buffs", ("Bloom Booster", "Promise VOW", "Blast Bouquet"), cards.Board(action_points=2),
+             ["Bloom Booster", "Promise VOW"]),
+            ("Rendez-vous is worth nothing with no point left to attack", ("Bloom Booster", "Promise VOW", "Blast Bouquet"), cards.Board(action_points=1),
+             ["Promise VOW"]),
+            # Generic play takes the 210% LUV with the Shot.
+            ("a lone LUV waits while the rest can spend the points", ("Promise LUV", "Petal Guard", "Blooming Shot"), cards.Board(action_points=2),
+             ["Blooming Shot", "Petal Guard"]),
+            ("a LUV that waited a turn is played", ("Promise LUV", "Petal Guard", "Blooming Shot"), cards.Board(action_points=2, kept=("Promise LUV",)),
+             ["Promise LUV", "Blooming Shot"]),
+            ("a LUV is played rather than leave a point unspent", ("Promise LUV", "Blooming Shot"), cards.Board(action_points=2),
+             ["Promise LUV", "Blooming Shot"]),
+            ("a second LUV means the first is full", ("Promise LUV", "Promise LUV", "Blooming Shot"), cards.Board(action_points=1), ["Promise LUV"]),
+            # Generic play takes the 300% Leap Attack over the 290% Bouquet, and each makes 1 Pursuit.
+            ("the Pursuit Charge counts a Pulverize card twice", ("Leap Attack", "Blast Bouquet"),
+             cards.Board(action_points=1, battle=charged, deck={"Blooming Charge": PURSUIT_CHARGE}), ["Blast Bouquet"]),
+            # Generic play takes Sereniel's 100% on the tie, and Blooming Energy loses a stack.
+            ("Blooming Charge tips Dahlia's own card", ("Pulse Fire", "Blooming Shot"), cards.Board(action_points=1, battle=charged),
+             ["Blooming Shot"]),
+            ("the Justice Charge counts another Justice combatant's card", ("Pulse Fire", "Petal Guard", "Anchor"),
+             cards.Board(action_points=1, battle=charged, deck={"Blooming Charge": JUSTICE_CHARGE}), ["Anchor"]),
         ))
 
     def test_diana_discards_her_quietus_attacks(self):

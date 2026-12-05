@@ -579,7 +579,7 @@ class TestInstall(WalkCase):
         start = names.index(WALK[0])
         # Battle applies after the walk and puts its note ahead of the same tap; the note always declines the frame.
         self.assertEqual(WALK + ["handle_devour_text", chaos_entry.ANCHOR], names[start:start + len(WALK) + 2])
-        for earlier in ("handle_remote", "stop_when_stuck", "handle_auto_stop", "handle_stuck_log_announcing"):
+        for earlier in ("handle_remote", "stop_when_stuck", "handle_auto_stop", "handle_stuck_log"):
             with self.subTest(earlier):
                 self.assertLess(names.index(earlier), start)
         for later in ("handle_center_confirm", "handle_non_battle_page", "handle_enter", "handle_escape"):

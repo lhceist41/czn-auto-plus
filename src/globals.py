@@ -19,7 +19,7 @@ class Globals(QObject):
         from src.en import (  # noqa: E501
             battle, battle_missions, boss, chaos_entry, claims, cursor, dashboard, deck, desire, devices, dialog_ticks, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_restart, farm_start, fates, forms, frame_log, game_language, guard_health, heal, humanize,
             kept_forms, language_check, log_text, loot_cards, meditation, memory_limit, monitors, move_on, navigation, obtain, observe, ocr_text, overrides, persona, picker, piles, pins, reobserve, remote, rest, rewards, sections,
-            reason, route, run_end, shell, shop, shop_price, shutdown, skip_tutorial, sortie_cost, sortie_loop, sortie_reason, spend_guard, story, story_guard, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, upload, zero_system,
+            reason, route, run_end, shell, shop, shop_price, shutdown, skip_tutorial, sortie_cost, sortie_loop, sortie_reason, spend_guard, stall, story, story_guard, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, upload, zero_system,
         )
         from src.en import daily
 
@@ -92,6 +92,7 @@ class Globals(QObject):
         dialog_ticks.apply()
         notify.apply()
         stuck.apply()
+        stall.apply()
         stuck_stop.apply()
         # After stuck_stop, so the run-menu handler goes behind the stop, which still ends a run held on a menu.
         spend_guard.apply_run_menus()
