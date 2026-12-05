@@ -859,10 +859,14 @@ class TestGreyEnter(unittest.TestCase):
             for _ in range(len(CHESTS)):
                 self.assertIs(False, self.handle_enter(room))
                 self.assertIs(True, handle_event_task(room))
+                # An opened chest loses its pin: the badge, and the square and stem 75px under it.
+                x, y = round(taps[-1][0] * WIDTH), round(taps[-1][1] * HEIGHT)
+                room.frame[y - 40:y + 100, x - 30:x + 30] = 0
+        # With every pin gone the ring still reads grey, so Enter is still left alone.
+        self.assertIs(False, self.handle_enter(room))
         self.assertEqual([], room.clicked)
         self.assertEqual(len(CHESTS), len(taps))
-        for x, y in taps:
-            self.assertTrue(any(abs(x - cx) < 0.01 and abs(y - cy) < 0.01 for cx, cy in CHESTS), (x, y))
+        self.assertEqual([1] * len(CHESTS), [sum(abs(x - cx) < 0.01 and abs(y - cy) < 0.01 for x, y in taps) for cx, cy in CHESTS])
 
 
 class MemoryTask:
