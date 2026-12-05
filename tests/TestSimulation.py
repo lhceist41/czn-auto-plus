@@ -8,7 +8,9 @@ and Auto lit and white. What the step must never do: press Recharge Aether's `�
 Difficulty`; press `Enter` without its reads; press a second result `确认` while the formation may draw under it.
 """
 
+import cv2
 import json
+import numpy as np
 import os
 import sys
 import tempfile
@@ -1038,24 +1040,43 @@ class TestNoDialogEnterAfterAFight(Sim):
                                    f"The game is on {place}. Finish or leave the fight first, go back to the Lobby")
 
     def test_an_unhinted_fight_for_30_seconds_stops_with_a_restart_reason_and_presses_nothing(self):
-        self.planned()
-        self.frames(FORM, LIT)
-        self.assertPressed(daily.SIM_ENTER)
-        self.task.clicks.clear()
-        with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
-            self.frames(UNHINTED_FIGHT, AUTO_OFF, count=daily.SIM_IDLE_SECONDS)
-            self.assertEqual([], self.task.clicks)
-            self.assertEqual(0, self.task.disabled)
-            self.frames(UNHINTED_FIGHT, AUTO_OFF, count=1)
-        self.assertEqual([], self.task.clicks)
-        self.assertEqual([], self.task.keys)
-        self.assertStopped(
-            "Stopped: a Simulation fight has shown no key hints (R, Ctrl, Q) for 30s. After an in-game update the game can ignore fight input "
-            "until it is restarted, so close and restart the game; if Show Keybinds is off in the game's Keybinds settings, turn it on. "
+        locked = composed(("fight_hud_locked_1", (0.80, 0.0, 1.0, 0.12)))
+        normal_patch = cv2.imread(str(Path(__file__).resolve().parent / "images" / "fight_hud_normal_1.png"))
+        grey_patch = cv2.cvtColor(cv2.cvtColor(normal_patch, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+        grey_normal = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        grey_normal[0:grey_patch.shape[0], 1536:1536 + grey_patch.shape[1]] = grey_patch
+        locked_words = (
+            "Stopped: a Simulation fight has had its controls locked by the game for 30s (Fast Forward crossed out, no key hints). "
+            "The game does this while one of its tutorials is unfinished or after an in-game download. Close the game and start it again, "
+            "and finish any tutorial the game shows by its own steps before the next fight. "
             "The game is on a fight. Finish or leave the fight first, go back to the Lobby, then press Start again."
         )
-        save.assert_called_once()
-        self.assertNever()
+        keybinds_words = (
+            "Stopped: a Simulation fight has shown no key hints (R, Ctrl, Q) for 30s while Fast Forward works. "
+            "Turn on Show Keybinds in the game's Keybinds settings. "
+            "The game is on a fight. Finish or leave the fight first, go back to the Lobby, then press Start again."
+        )
+        for label, frame, expected in (
+            ("locked HUD", locked, locked_words),
+            ("grey normal HUD", grey_normal, keybinds_words),
+            ("text only (no image)", None, keybinds_words),
+        ):
+            with self.subTest(case=label):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.assertPressed(daily.SIM_ENTER)
+                self.task.clicks.clear()
+                with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
+                    self.frames(UNHINTED_FIGHT, frame, count=daily.SIM_IDLE_SECONDS)
+                    self.assertEqual([], self.task.clicks)
+                    self.assertEqual(0, self.task.disabled)
+                    self.frames(UNHINTED_FIGHT, frame, count=1)
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual([], self.task.keys)
+                self.assertStopped(expected)
+                save.assert_called_once()
+                self.assertNever()
 
     def test_an_unhinted_fight_records_the_fight_so_later_dialogs_never_press_enter(self):
         dialogs = (

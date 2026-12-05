@@ -161,6 +161,22 @@ LOCK_HIGH = np.array((180, 30, 215), dtype=np.uint8)
 # How closely the padlock has to match. It scored 1.00 on the fight it was cut from, at most 0.32 on any dialogue bar with Auto
 # off or lit, and at most 0.23 over the 847 pre-update captures.
 LOCK_MATCH = 0.6
+# Fast Forward icon region at the top right, used to tell a locked fight (crossed out, no amber) from a normal one.
+FAST_FORWARD_SLOT = (0.875, 0.025, 0.915, 0.085)
+# Amber Fast Forward (on) scores 0.075 to 0.263 in this HSV range; locked captures score 0.000.
+FAST_FORWARD_AMBER_LOW = np.array((8, 60, 120), dtype=np.uint8)
+FAST_FORWARD_AMBER_HIGH = np.array((35, 255, 255), dtype=np.uint8)
+FAST_FORWARD_AMBER_MAX = 0.02
+# Bright neutral stroke of the lower-left to upper-right slash across the dimmed arrows.
+FAST_FORWARD_STROKE_LOW = np.array((0, 0, 165), dtype=np.uint8)
+FAST_FORWARD_STROKE_HIGH = np.array((180, 50, 255), dtype=np.uint8)
+# Slash endpoints as fractions of `FAST_FORWARD_SLOT`, sample count, minimum coverage (locked: 1.00, grey normal: <=0.88),
+# and minimum share of bright pixels inside the slash corridor (locked: 0.984 to 1.000, grey normal or white: <=0.226).
+FAST_FORWARD_SLASH_FROM = (0.18, 0.74)
+FAST_FORWARD_SLASH_TO = (0.76, 0.24)
+FAST_FORWARD_SLASH_SAMPLES = 25
+FAST_FORWARD_SLASH_COVER = 0.90
+FAST_FORWARD_SLASH_SHARE = 0.65
 # A button this bright is drawn plainly: the padlock peaks at 170 to 181, and Auto lit gold or white at 255. A prompt's shade
 # drops the padlock to 74, or to 123 under Chaos's lighter one, too dim to match, so a shaded button keeps the answer its last
 # plain reading gave. With no plain reading yet, the prompt screens get to look, since Auto's own check would only wait on a prompt.
@@ -2008,6 +2024,43 @@ def auto_locked(task):
     if patch is not None and patch.size and patch.max() >= PLAIN_BUTTON:
         setattr(task, AUTO_LOCKED, story.find_icon(frame, LOCK_IMAGE, LOCK_MATCH, AUTO_SLOT, padlock_mask) is not None)
     return getattr(task, AUTO_LOCKED, True)
+
+
+def fight_controls_locked(task):
+    """Say whether Fast Forward is drawn crossed out with a diagonal slash and no amber, as in a locked fight.
+
+    Returns:
+        True when the Fast Forward patch shows the bright lower-left to upper-right slash without amber, else False.
+    """
+    patch = patch_of(frame_of(task), FAST_FORWARD_SLOT)
+    if patch is None or not patch.size:
+        return False
+    hsv = hsv_of(patch)
+    amber = cv2.inRange(hsv, FAST_FORWARD_AMBER_LOW, FAST_FORWARD_AMBER_HIGH).mean() / 255.0
+    if amber > FAST_FORWARD_AMBER_MAX:
+        return False
+    bright = cv2.inRange(hsv, FAST_FORWARD_STROKE_LOW, FAST_FORWARD_STROKE_HIGH) > 0
+    total = int(bright.sum())
+    if total == 0:
+        return False
+    height, width = bright.shape
+    radius = max(1, round(0.03 * min(height, width)))
+    x0, y0 = FAST_FORWARD_SLASH_FROM[0] * (width - 1), FAST_FORWARD_SLASH_FROM[1] * (height - 1)
+    x1, y1 = FAST_FORWARD_SLASH_TO[0] * (width - 1), FAST_FORWARD_SLASH_TO[1] * (height - 1)
+    hits = 0
+    for step in range(FAST_FORWARD_SLASH_SAMPLES):
+        fraction = step / (FAST_FORWARD_SLASH_SAMPLES - 1)
+        px = int(round(x0 + fraction * (x1 - x0)))
+        py = int(round(y0 + fraction * (y1 - y0)))
+        if bright[max(0, py - radius):min(height, py + radius + 1), max(0, px - radius):min(width, px + radius + 1)].any():
+            hits += 1
+    if hits / FAST_FORWARD_SLASH_SAMPLES < FAST_FORWARD_SLASH_COVER:
+        return False
+    yy, xx = np.mgrid[0:height, 0:width]
+    dx, dy = x1 - x0, y1 - y0
+    distance = np.abs(dy * (xx - x0) - dx * (yy - y0)) / np.hypot(dx, dy)
+    band = max(2.0, 0.065 * min(height, width))
+    return int((bright & (distance <= band)).sum()) / total >= FAST_FORWARD_SLASH_SHARE
 
 
 def unless_locked(auto_check, stalled=None, name="handle_story_auto"):

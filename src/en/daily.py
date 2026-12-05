@@ -60,7 +60,7 @@ import win32con
 from ok import Logger, TriggerTask
 from ok.device.interaction_methods.post_message import PostMessageInteraction
 
-from src.en import chaos_entry, dream_park, farm_plan, invest, runs, skip_tutorial, unlock_banner
+from src.en import battle, chaos_entry, dream_park, farm_plan, invest, runs, skip_tutorial, unlock_banner
 from src.en.handlers import loaded
 from src.en.screen import centre_of, colour_share, frame_of, hsv_of, in_region, patch_of, text_in_region
 from src.en.dialog_ticks import UNTICKED, box_state
@@ -4371,11 +4371,17 @@ def handle_daily_sim_unhinted_fight(task):
     entry["title_since"] = None
     if seconds < SIM_IDLE_SECONDS:
         return True
+    if battle.fight_controls_locked(task):
+        return sim_fight_stop(
+            task,
+            f"a Simulation fight has had its controls locked by the game for {SIM_IDLE_SECONDS}s (Fast Forward crossed out, no key hints). "
+            "The game does this while one of its tutorials is unfinished or after an in-game download. Close the game and start it again, "
+            "and finish any tutorial the game shows by its own steps before the next fight",
+        )
     return sim_fight_stop(
         task,
-        f"a Simulation fight has shown no key hints (R, Ctrl, Q) for {SIM_IDLE_SECONDS}s. After an in-game update the game "
-        "can ignore fight input until it is restarted, so close and restart the game; if Show Keybinds is off in the game's "
-        "Keybinds settings, turn it on",
+        f"a Simulation fight has shown no key hints (R, Ctrl, Q) for {SIM_IDLE_SECONDS}s while Fast Forward works. "
+        "Turn on Show Keybinds in the game's Keybinds settings",
     )
 
 

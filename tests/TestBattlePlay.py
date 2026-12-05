@@ -1734,5 +1734,42 @@ class TestHandPrompt(unittest.TestCase):
                 self.assertEqual(1, len(task.clicked))
 
 
+class TestFightControlsLocked(unittest.TestCase):
+    """`fight_controls_locked` tells a crossed-out Fast Forward from an amber or plain grey/white one."""
+
+    @staticmethod
+    def placed_corner(name, grey=False):
+        patch = cv2.imread(str(Path(__file__).resolve().parent / "images" / f"{name}.png"))
+        if grey:
+            patch = cv2.cvtColor(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        frame[0:patch.shape[0], 1536:1536 + patch.shape[1]] = patch
+        return frame
+
+    def test_locked_and_normal_hud_fixtures_read_their_state(self):
+        for name, expected in (
+            ("fight_hud_locked_1", True),
+            ("fight_hud_locked_2", True),
+            ("fight_hud_locked_3", True),
+            ("fight_hud_normal_1", False),
+            ("fight_hud_normal_2", False),
+            ("fight_hud_normal_3", False),
+        ):
+            with self.subTest(fixture=name):
+                task = types.SimpleNamespace(frame=self.placed_corner(name))
+                self.assertIs(expected, battle.fight_controls_locked(task))
+
+    def test_greyed_normal_hud_black_frame_and_missing_frame_read_not_locked(self):
+        cases = (
+            ("greyed normal 1", self.placed_corner("fight_hud_normal_1", grey=True)),
+            ("all black", np.zeros((1080, 1920, 3), dtype=np.uint8)),
+            ("no frame", None),
+        )
+        for label, frame in cases:
+            with self.subTest(case=label):
+                task = types.SimpleNamespace(frame=frame)
+                self.assertFalse(battle.fight_controls_locked(task))
+
+
 if __name__ == "__main__":
     unittest.main()
