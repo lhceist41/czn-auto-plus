@@ -62,6 +62,10 @@ ROW_MATCH = 0.6
 BY_COST = {}
 for _name, _stages in RISK_MODIFIERS.items():
     BY_COST.setdefault(_stages, []).append((_name, fold(_name)))
+# Saved picks under a previous patch's modifier wording still match the current row and stage cost.
+RENAMED_MODIFIERS = {
+    "On Ravage, unable to gain AP": "On Ravage by allies, unable to gain AP",
+}
 # Each row's round toggle, sampled as a band either side of the row's y. On, 0.59 of it is orange, and off none of it is.
 TOGGLE_X = 0.507
 TOGGLE_LEFT, TOGGLE_RIGHT = 0.490, 0.524
@@ -302,7 +306,7 @@ def risk_handler(utils):
         state = status.setdefault(RISK_STATE, {"checked": set(), "scrolls": 0, "tries": 0, "done": False})
         if state["done"]:
             return False
-        wanted = {name for name in utils._get_config_value(task, RISK_PICKS, []) if name in RISK_MODIFIERS}
+        wanted = {RENAMED_MODIFIERS.get(name, name) for name in utils._get_config_value(task, RISK_PICKS, [])} & RISK_MODIFIERS.keys()
         frame = frame_of(task)
         rows = modifier_rows(task.all_texts or [], task.width, task.height)
         for name, y in rows:
