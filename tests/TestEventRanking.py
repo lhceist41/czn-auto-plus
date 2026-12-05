@@ -345,6 +345,38 @@ class TestCreditOptions(unittest.TestCase):
         # Ranked before the credit check, so an option that pays credits for a spark is worth the spark.
         self.assertEqual(SPARK_RANK, rank("HaggleSpend 100 CreditsSpark an Epiphany to 1 card"))
 
+    def test_a_curse_free_epiphany_beats_a_cursed_epiphany_in_choice_and_order(self):
+        clean = "Destroy the altarSpark an Epiphany for a random Combatant 1 time(s)"
+        cursed = "Extract the essenceA selected combatant gainsEpiphany 1 time, Forcefullyobtain Curse Card(s) [Paras"
+        cursed_legend = "Extract the essenceA selected combatant gainsEpiphany 1 time, Obtain random Legendary装备, Forcefully obtain Curse Card(s)"
+        last = SimpleNamespace(choice=lambda sequence: sequence[-1])
+        # Choice picks the curse-free option in both screen orders even when random.choice takes the last candidate
+        # and even when the cursed option also mentions rarer equipment.
+        for pair in ((clean, cursed), (cursed, clean), (clean, cursed_legend), (cursed_legend, clean)):
+            with self.subTest(choice_order=pair[0][:15], legend="Legendary" in pair[0] or "Legendary" in pair[1]):
+                options = [option(text) for text in pair]
+                self.assertEqual(clean, RankingChoice(last).choice(options)["description"])
+        # Order puts the curse-free Epiphany ahead of a cursed one even when the cursed one is first on screen.
+        ordered = order([option(cursed), option(clean)], [], is_subsequence)
+        self.assertEqual([clean, cursed], [o["description"] for o in ordered])
+
+    def test_curse_free_epiphany_tie_break_controls(self):
+        cursed_a = "Extract the essenceA selected combatant gainsEpiphany 1 time, Forcefullyobtain Curse Card(s) [Paras"
+        cursed_b = "Drink the ichorSpark an Epiphany to 1 card, Forcefully obtain Curse Card(s) [Mutate]"
+        clean = "Destroy the altarSpark an Epiphany for a random Combatant 1 time(s)"
+        # Both cursed: keeps both candidates in choice and preserves screen order in order.
+        first = SimpleNamespace(choice=lambda sequence: sequence[0])
+        last = SimpleNamespace(choice=lambda sequence: sequence[-1])
+        both = [option(cursed_a), option(cursed_b)]
+        self.assertEqual(cursed_a, RankingChoice(first).choice(both)["description"])
+        self.assertEqual(cursed_b, RankingChoice(last).choice(both)["description"])
+        self.assertEqual([cursed_a, cursed_b], [o["description"] for o in order(both, [], is_subsequence)])
+        # Configured keyword matching the cursed option still wins in order.
+        ordered = order([option(clean), option(cursed_a)], ["Extract the essence"], is_subsequence)
+        self.assertEqual([cursed_a, clean], [o["description"] for o in ordered])
+        # A curse without a spark still ranks CURSE_RANK.
+        self.assertEqual(CURSE_RANK, rank("Steal the offeringIncrease Credits by120Forcefully obtain CurseCard(s) [Desire]"))
+
 
 class TestDesireOptions(unittest.TestCase):
     """Ranking the event that hands out a Desire card.
