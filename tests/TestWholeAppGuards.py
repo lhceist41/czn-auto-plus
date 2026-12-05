@@ -247,23 +247,29 @@ def replay(spec):
         task = type(case.get("mode", "ChaosMode"), (Task,), {})(case)
         farming.clear()
         if case["kind"] == "list":
-            claims = []
+            claims, raised = [], []
+            expect_raise = case.get("expect_raise")
             # A case moving through several screens lists each screen's texts and its number of frames.
             screens = case.get("screens") or [[None, case.get("frames", 1)]]
             for texts in (texts for texts, count in screens for _ in range(count)):
                 if texts is not None:
                     task.all_texts = [Box(*text) for text in texts]
-                claimed = None
+                claimed, error_name = None, None
                 for handler in modes[case["mode"]].PAGE_HANDLERS:
                     try:
                         if handler(task):
                             claimed = handler.__name__
                             break
                     except Exception as error:
+                        if expect_raise and type(error).__name__ == expect_raise:
+                            claimed = handler.__name__
+                            error_name = type(error).__name__
+                            break
                         errors.append(f"{name} {handler.__name__}: {error!r}"[:200])
                 claims.append(claimed)
+                raised.append(error_name)
                 clock["now"] += case.get("frame_seconds", 0)
-            results[name] = outcome(task, claims=claims, config=dict(task.config))
+            results[name] = outcome(task, claims=claims, raised=raised, config=dict(task.config))
         elif case["kind"] == "entry":
             # Recorded rather than raised: ok-script owns stderr here, so an uncaught error would leave nothing to read.
             try:
@@ -427,6 +433,16 @@ def whole_app(*cases_only):
         **{f"upstream cancel loop in {mode}": {"kind": "list", "mode": mode, **upstream_cancel_loop()} for mode in ("ChaosMode", "SortieMode")},
         "empty trauma center, treat breakdown on": {"kind": "list", "mode": "ChaosMode", "config": {heal.TREAT: True},
                                                     "texts": [[heal.TITLE, *heal.TITLE_POINT], [heal.NOBODY_RECOVERING, 0.5, 0.5]]},
+        "save storage full in ChaosMode": {
+            "kind": "list", "mode": "ChaosMode", "expect_raise": "SaveStorageFull",
+            "texts": [
+                ["Insufficient storage", 0.501, 0.360, 340],
+                ["You cannot enter as it exceeds the possession limit of Save Data. Please organize and try", 0.500, 0.470, 1300],
+                ["again.", 0.501, 0.508],
+                ["Move", 0.347, 0.640],
+                ["确认", 0.666, 0.640],
+            ],
+        },
     }
     if cases_only:
         cases = {name: case for name, case in cases.items() if name in cases_only}
@@ -633,6 +649,20 @@ class TestWholeAppGuards(unittest.TestCase):
         saved = self.results["migrated settings"]["saved"]
         expected = {key: value for key, value in SAVED.items() if key != OLD_BUY_CARDS}
         self.assertEqual({**expected, BUY_CARDS: False}, saved)
+
+    def test_save_storage_full_stops_ahead_of_confirm_and_story_guard_behind_rescue(self):
+        for mode in ("ChaosMode", "SortieMode", "StoryMode"):
+            with self.subTest(mode=mode):
+                names = self.shown["names"][mode]
+                self.assertIn("handle_save_storage_full", names)
+                self.assertLess(names.index("handle_rescue_screen"), names.index("handle_save_storage_full"))
+                self.assertLess(names.index("handle_save_storage_full"), names.index("handle_center_confirm"))
+        story_names = self.shown["names"]["StoryMode"]
+        self.assertLess(story_names.index("handle_save_storage_full"), story_names.index("handle_chaos_screen"))
+        result = self.results["save storage full in ChaosMode"]
+        self.assertEqual(["handle_save_storage_full"], result["claims"])
+        self.assertEqual(["SaveStorageFull"], result["raised"])
+        self.assertEqual([], result["inputs"])
 
 
 if __name__ == "__main__":

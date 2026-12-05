@@ -1271,18 +1271,26 @@ class TestNoDialogEnterAfterAFight(Sim):
         self.assertNever()
 
     def test_partial_keycaps_for_31_seconds_gets_the_unknown_screen_stop_not_the_key_hints_stop(self):
-        self.planned()
-        self.frames(FORM, LIT)
-        self.task.clicks.clear()
-        with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
-            self.frames(FIGHT_PARTIAL, AUTO_OFF, count=1)
-            self.assertIsNone(self.sim()["entry"]["fight"])
-            self.frames(FIGHT_PARTIAL, AUTO_OFF, count=daily.UNKNOWN_SECONDS)
-        self.assertEqual([], self.task.clicks)
-        self.assertStopped(f"Stopped: Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
-        self.assertNotIn("no key hints", self.task.notifications[0])
-        save.assert_called_once()
-        self.assertNever()
+        cases = (
+            ("Ctrl and Q", FIGHT_PARTIAL),
+            ("Ctrl only", without(FIGHT_PARTIAL, "Q")),
+            ("Q only", without(FIGHT_PARTIAL, "Ctrl")),
+        )
+        for label, screen in cases:
+            with self.subTest(keycaps=label):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT)
+                self.task.clicks.clear()
+                with mock.patch.object(daily, "save_unknown_frame", return_value=None) as save:
+                    self.frames(screen, AUTO_OFF, count=1)
+                    self.assertIsNone(self.sim()["entry"]["fight"])
+                    self.frames(screen, AUTO_OFF, count=daily.UNKNOWN_SECONDS)
+                self.assertEqual([], self.task.clicks)
+                self.assertStopped(f"Stopped: Daily did not know the screen for {daily.UNKNOWN_SECONDS}s during a Simulation entry")
+                self.assertNotIn("no key hints", self.task.notifications[0])
+                save.assert_called_once()
+                self.assertNever()
 
 
 class TestConfirm(Sim):
