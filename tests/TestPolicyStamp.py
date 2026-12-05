@@ -392,6 +392,14 @@ class TestStamp(Policies):
         self.assertEqual([STAMP], self.task.drags)
         self.assertEqual(("mouse_down", *from_px), self.task.events[0])
         self.assertEqual(("sleep", daily.STAMP_HOLD), self.task.events[1])
+        step_sleep = daily.STAMP_MOVE / daily.STAMP_STEPS
+        expected_steps = []
+        for step in range(1, daily.STAMP_STEPS + 1):
+            x = round(from_px[0] + (to_px[0] - from_px[0]) * step / daily.STAMP_STEPS)
+            y = round(from_px[1] + (to_px[1] - from_px[1]) * step / daily.STAMP_STEPS)
+            expected_steps.append(("move", x, y, win32con.MK_LBUTTON))
+            expected_steps.append(("sleep", step_sleep))
+        self.assertEqual(expected_steps, self.task.events[2:-2])
         moves = [event for event in self.task.events if event[0] == "move"]
         self.assertEqual(20, len(moves))
         self.assertTrue(all(down_btn == win32con.MK_LBUTTON for _, _, _, down_btn in moves))
