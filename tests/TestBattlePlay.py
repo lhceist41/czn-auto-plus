@@ -23,7 +23,7 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 # The real module, for a prompt the fork runs unchanged over a different reading of the screen.
 import utils_sortie as real_sortie  # noqa: E402
 
-from src.en import analysis, battle, board, cards, ego, observe, overrides, story  # noqa: E402
+from src.en import analysis, battle, board, cards, ego, observe, overrides, stall, story, stuck  # noqa: E402
 from src.en.game_text import EPIPHANIES  # noqa: E402
 from src.en.handlers import standing_in, wrap  # noqa: E402
 from tests.TestBoard import EGO_SLOTS_AT, FakeTask, flat, paint, paint_enemy, pasted  # noqa: E402
@@ -1738,11 +1738,11 @@ class TestFightControlsLocked(unittest.TestCase):
     """`fight_controls_locked` tells a crossed-out Fast Forward from an amber or plain grey/white one."""
 
     @staticmethod
-    def placed_corner(name, grey=False):
+    def placed_corner(name, grey=False, base=None):
         patch = cv2.imread(str(Path(__file__).resolve().parent / "images" / f"{name}.png"))
         if grey:
             patch = cv2.cvtColor(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
-        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8) if base is None else base.copy()
         frame[0:patch.shape[0], 1536:1536 + patch.shape[1]] = patch
         return frame
 
@@ -1769,6 +1769,132 @@ class TestFightControlsLocked(unittest.TestCase):
             with self.subTest(case=label):
                 task = types.SimpleNamespace(frame=frame)
                 self.assertFalse(battle.fight_controls_locked(task))
+
+    def _battle_setup(self, utils_sortie, task):
+        """Wire upstream's page handler to drive the installed card picker and track disable calls."""
+        def handle_battle_page(running):
+            utils_sortie._try_all_card_keys(running, utils_sortie._read_hand_count(running))
+            return True
+
+        def handle_battle_hand_select(running):
+            return False
+
+        utils_sortie.handle_battle_page = handle_battle_page
+        utils_sortie.handle_battle_hand_select = handle_battle_hand_select
+        utils_sortie.PAGE_HANDLERS[0] = handle_battle_page
+        utils_sortie.PAGE_HANDLERS[1] = handle_battle_hand_select
+        task.disabled = False
+        task.disable = lambda: setattr(task, "disabled", True)
+        task.auto_clicks = 0
+        task.end_turn_clicks = []
+        task.click_box = lambda box: task.end_turn_clicks.append(box)
+        task.find_feature = lambda feature_name, box=None: [FakeBox("finishturn", 0.92, 0.88)] if feature_name == ego.FINISH_TURN else []
+
+    def test_locked_fight_stops_sortie_chaos_and_story_at_30s_with_no_input(self):
+        expected = ("Stopped: the game has locked this fight's controls (Fast Forward crossed out, no key hints) for 30s. "
+                    "The game does this while one of its tutorials is unfinished or after an in-game download. "
+                    "Close the game and start it again, and finish any tutorial the game shows by its own steps before the next fight.")
+        for mode, fixture in (("sortie", "fight_hud_locked_1"), ("chaos", "fight_hud_locked_2"), ("story", "fight_hud_locked_3")):
+            with self.subTest(mode=mode, fixture=fixture):
+                messages = []
+                with upstream(hand(ATTACK)) as (utils_sortie, task), \
+                        mock.patch.object(battle, "announce", lambda running, message: messages.append(message)):
+                    self._battle_setup(utils_sortie, task)
+                    auto_check = lambda running: setattr(running, "auto_clicks", running.auto_clicks + 1) or True
+                    auto_check.__name__ = "handle_battle_auto_check"
+                    utils_story = types.SimpleNamespace(PAGE_HANDLERS=[auto_check])
+                    utils_chaos = types.SimpleNamespace(PAGE_HANDLERS=[auto_check])
+                    with mock.patch.dict(sys.modules, utils_story=utils_story, utils_chaos=utils_chaos):
+                        battle.install()
+                        battle.fight_story_battles()
+                        battle.fight_chaos_battles()
+                    chain = {"sortie": [handlers_of(utils_sortie)["handle_battle_page"]],
+                             "story": utils_story.PAGE_HANDLERS,
+                             "chaos": utils_chaos.PAGE_HANDLERS}[mode]
+                    task.frame = self.placed_corner(fixture, base=task.frame)
+                    stopped_at = None
+                    for second in range(32):
+                        with mock.patch("time.monotonic", return_value=float(second)):
+                            for handler in chain:
+                                if handler(task):
+                                    break
+                        if task.disabled:
+                            stopped_at = second
+                            break
+                    self.assertEqual(30, stopped_at)
+                    self.assertEqual([expected], messages)
+                    self.assertEqual([], task.keys)
+                    self.assertEqual([], task.taps)
+                    self.assertEqual([], task.end_turn_clicks)
+                    self.assertEqual(0, task.auto_clicks)
+
+    def test_locked_for_20s_then_normal_resets_clock_and_plays_cards(self):
+        messages = []
+        with upstream(hand(ATTACK)) as (utils_sortie, task), \
+                mock.patch.object(battle, "announce", lambda running, message: messages.append(message)):
+            self._battle_setup(utils_sortie, task)
+            battle.install()
+            page = handlers_of(utils_sortie)["handle_battle_page"]
+            base_frame = task.frame.copy()
+            task.frame = self.placed_corner("fight_hud_locked_1", base=base_frame)
+            for second in range(21):
+                with mock.patch("time.monotonic", return_value=float(second)):
+                    page(task)
+            self.assertFalse(task.disabled)
+            self.assertEqual([], task.keys)
+            self.assertEqual([], messages)
+            task.frame = self.placed_corner("fight_hud_normal_1", base=base_frame)
+            with mock.patch("time.monotonic", return_value=21.0):
+                page(task)
+            self.assertFalse(task.disabled)
+            self.assertEqual(["1", "enter"], task.keys)
+            self.assertEqual([], messages)
+            # Locked again for 20s after the normal frame must start a fresh clock and not stop early.
+            task.keys.clear()
+            task.frame = self.placed_corner("fight_hud_locked_1", base=base_frame)
+            for second in range(22, 43):
+                with mock.patch("time.monotonic", return_value=float(second)):
+                    page(task)
+            self.assertFalse(task.disabled)
+            self.assertEqual([], task.keys)
+            self.assertEqual([], messages)
+
+    def test_locked_fight_stops_at_30s_before_stall_clicks_end_turn_at_90s(self):
+        for mode, fixture in (("sortie", "fight_hud_locked_1"), ("chaos", "fight_hud_locked_2")):
+            with self.subTest(mode=mode, fixture=fixture):
+                messages = []
+                stall_handler = stall.recovering(lambda running: False)
+                with upstream(hand(ATTACK)) as (utils_sortie, task), \
+                        mock.patch.object(battle, "announce", lambda running, message: messages.append(message)), \
+                        mock.patch.object(stall, "announce", lambda running, message: messages.append(message)):
+                    self._battle_setup(utils_sortie, task)
+                    auto_check = lambda running: setattr(running, "auto_clicks", running.auto_clicks + 1) or True
+                    auto_check.__name__ = "handle_battle_auto_check"
+                    utils_chaos = types.SimpleNamespace(PAGE_HANDLERS=[auto_check])
+                    with mock.patch.dict(sys.modules, utils_chaos=utils_chaos):
+                        battle.install()
+                        battle.fight_chaos_battles()
+                    battle_chain = [handlers_of(utils_sortie)["handle_battle_page"]] if mode == "sortie" else utils_chaos.PAGE_HANDLERS
+                    chain = [stall_handler, *battle_chain]
+                    task.frame = self.placed_corner(fixture, base=task.frame)
+                    start_wall = 1000.0
+                    setattr(task, stuck.CLOCK, start_wall)
+                    stopped_at = None
+                    for second in range(96):
+                        with mock.patch("time.monotonic", return_value=float(second)), \
+                                mock.patch("time.time", return_value=start_wall + second):
+                            for handler in chain:
+                                if handler(task):
+                                    break
+                        if task.disabled:
+                            stopped_at = second
+                            break
+                    self.assertEqual(30, stopped_at)
+                    self.assertEqual(1, len(messages))
+                    self.assertIn("Fast Forward crossed out, no key hints", messages[0])
+                    self.assertEqual([], task.end_turn_clicks)
+                    self.assertEqual([], task.keys)
+                    self.assertEqual(0, task.auto_clicks)
 
 
 if __name__ == "__main__":

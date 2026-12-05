@@ -177,6 +177,16 @@ FAST_FORWARD_SLASH_TO = (0.76, 0.24)
 FAST_FORWARD_SLASH_SAMPLES = 25
 FAST_FORWARD_SLASH_COVER = 0.90
 FAST_FORWARD_SLASH_SHARE = 0.65
+# How long a fight whose controls are locked by the game (Fast Forward crossed out) waits before stopping the mode.
+# Stops at 30s so stall recovery (90s) never clicks End Turn into a locked fight.
+LOCKED_CONTROLS_SECONDS = 30
+LOCKED_CONTROLS_STOP = (
+    "Stopped: the game has locked this fight's controls (Fast Forward crossed out, no key hints) for 30s. "
+    "The game does this while one of its tutorials is unfinished or after an in-game download. "
+    "Close the game and start it again, and finish any tutorial the game shows by its own steps before the next fight."
+)
+# Parked on the task while controls stay locked: `(since, last)` monotonic timestamps, or None when unlocked.
+LOCKED_CONTROLS = "_en_controls_locked_since"
 # A button this bright is drawn plainly: the padlock peaks at 170 to 181, and Auto lit gold or white at 255. A prompt's shade
 # drops the padlock to 74, or to 123 under Chaos's lighter one, too dim to match, so a shaded button keeps the answer its last
 # plain reading gave. With no plain reading yet, the prompt screens get to look, since Auto's own check would only wait on a prompt.
@@ -1868,6 +1878,8 @@ def install():
         Returns:
             True when the Attack button was pressed, otherwise whatever upstream's own handler returns.
         """
+        if controls_locked_wait(task, utils_sortie):
+            return True
         if start_attack(task, utils_sortie):
             return True
         count = note_hand_read(task, utils_sortie)
@@ -2063,18 +2075,48 @@ def fight_controls_locked(task):
     return int((bright & (distance <= band)).sum()) / total >= FAST_FORWARD_SLASH_SHARE
 
 
-def unless_locked(auto_check, stalled=None, name="handle_story_auto"):
+def controls_locked_wait(task, utils_sortie):
+    """Hold the turn without input while Fast Forward is crossed out, stopping after `LOCKED_CONTROLS_SECONDS`.
+
+    Args:
+        task: The running task, whose frame and hand counter are checked.
+        utils_sortie: The loaded Sortie module, for the hand counter.
+
+    Returns:
+        True when the frame is claimed (either waiting or stopped), False when controls are normal or off a turn.
+    """
+    if not fight_controls_locked(task):
+        setattr(task, LOCKED_CONTROLS, None)
+        return False
+    if utils_sortie._read_hand_count(task) is None:
+        return False
+    now = time.monotonic()
+    stored = getattr(task, LOCKED_CONTROLS, None)
+    since = now if stored is None or now - stored[1] > STALL_GAP else stored[0]
+    setattr(task, LOCKED_CONTROLS, (since, now))
+    if now - since < LOCKED_CONTROLS_SECONDS:
+        return True
+    setattr(task, LOCKED_CONTROLS, None)
+    announce(task, LOCKED_CONTROLS_STOP)
+    task.disable()
+    return True
+
+
+def unless_locked(auto_check, stalled=None, name="handle_story_auto", utils_sortie=None):
     """Wrap a mode's Auto handler so it lets a fight with Auto locked through to the borrowed screens.
 
     Args:
         auto_check: The mode's `handle_battle_auto_check`, which turns Auto on and claims every battle frame.
         stalled: Answers a locked frame instead, True when it stopped the run, or None to always let it through.
         name: The replacement's name. It does not start with the Auto handler's, so installing again leaves it alone.
+        utils_sortie: The loaded Sortie module, so a fight with controls locked stops before Auto or card keys run.
 
     Returns:
         The replacement.
     """
     def handle_story_auto(task):
+        if utils_sortie is not None and controls_locked_wait(task, utils_sortie):
+            return True
         if auto_locked(task):
             return stalled is not None and stalled(task)
         return auto_check(task)
@@ -2120,7 +2162,7 @@ def fight_story_battles():
     if index is None:
         return
     screens = borrowed_screens(utils_sortie)
-    utils_story.PAGE_HANDLERS[index:index + 1] = [unless_locked(utils_story.PAGE_HANDLERS[index]), *screens]
+    utils_story.PAGE_HANDLERS[index:index + 1] = [unless_locked(utils_story.PAGE_HANDLERS[index], utils_sortie=utils_sortie), *screens]
     logger.info(f"story battles with Auto locked now play with Sortie's screens: {[handler.__name__ for handler in screens]}")
 
 
@@ -2170,7 +2212,7 @@ def fight_chaos_battles():
     # Chaos already checks for a crash and the weakness panel ahead of its Auto handler.
     ahead = {getattr(handler, "__name__", "") for handler in handlers[:index]}
     screens = borrowed_screens(utils_sortie, ahead)
-    handlers[index:index + 1] = [unless_locked(handlers[index], stalling(utils_sortie), "handle_chaos_auto"), *screens]
+    handlers[index:index + 1] = [unless_locked(handlers[index], stalling(utils_sortie), "handle_chaos_auto", utils_sortie=utils_sortie), *screens]
     logger.info(f"chaos battles with Auto locked now play with Sortie's screens: {[handler.__name__ for handler in screens]}")
 
 
