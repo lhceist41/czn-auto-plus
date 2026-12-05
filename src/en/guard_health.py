@@ -200,7 +200,7 @@ def held_original(handler):
     """Read the handler a plain closure wraps under a new name, which keeps no `__wrapped__`.
 
     Args:
-        handler: A list entry, such as notify's `handle_stuck_log_announcing`.
+        handler: A list entry, such as rewards' `handle_shop_filling_empty_lists`.
 
     Returns:
         What its first cell named in `INNER_CELLS` holds, or None.

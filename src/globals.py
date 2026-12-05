@@ -86,7 +86,7 @@ class Globals(QObject):
         overrides.apply()
         game_language.apply()
         upload.apply()
-        # Before notify, which renames the stuck handler's list entry; a later wrap of it would find nothing to wrap.
+        # Before notify and stall, so spend_guard, then notify, then stall compose their wraps on handle_stuck_log and their tags add up.
         spend_guard.apply()
         # After spend_guard, so the Rescue stop sits ahead of the tick and a Rescue dialog is stopped before its box is read.
         dialog_ticks.apply()
