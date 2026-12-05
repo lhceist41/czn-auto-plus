@@ -12,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from src.en.memory_limit import STATE, handle_divine_epiphany, handle_memory_limit  # noqa: E402
+from src.en.save_storage import SaveStorageFull, handle_save_storage_full  # noqa: E402
 from src.en.summary import handle_run_summary, handle_save_data  # noqa: E402
 from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 
@@ -59,6 +60,14 @@ DIVINE_NOTICE = [
     FakeBox("Faint Memory", 0.411, 0.486, width=180, units="fraction"),
     FakeBox("取消", 0.347, 0.690, units="fraction"),
     DIVINE_CONFIRM_BUTTON,
+]
+# The dialog a full Save Data collection raises over Team Formation's Enter, as the Global client drew it on 2026-12-04.
+STORAGE_FULL = [
+    FakeBox("Insufficient storage", 0.501, 0.360, width=340, units="fraction"),
+    FakeBox("You cannot enter as it exceeds the possession limit of Save Data. Please organize and try", 0.500, 0.470, width=1300, units="fraction"),
+    FakeBox("again.", 0.501, 0.508, units="fraction"),
+    FakeBox("Move", 0.347, 0.640, units="fraction"),
+    FakeBox("确认", 0.666, 0.640, units="fraction"),
 ]
 
 
@@ -129,6 +138,16 @@ class TestMemoryLimit(unittest.TestCase):
         self.assertTrue(handle_divine_epiphany(task))
         self.assertEqual([DIVINE_CONFIRM_BUTTON], task.clicked)
 
+
+class TestSaveStorageFull(unittest.TestCase):
+
+    def test_a_full_save_data_collection_stops_the_run_on_an_error(self):
+        """Its Confirm only closes it and Enter reopens it, so `handle_center_confirm` would loop on it."""
+        task = FakeTask(STORAGE_FULL)
+        with self.assertRaises(SaveStorageFull):
+            handle_save_storage_full(task)
+        self.assertEqual([], task.clicked)
+        self.assertFalse(handle_save_storage_full(FakeTask(WARNING_DIALOG)))
 
 
 class TestRunSummary(unittest.TestCase):
