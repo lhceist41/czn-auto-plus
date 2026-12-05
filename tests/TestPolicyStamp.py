@@ -414,6 +414,32 @@ class TestStamp(Policies):
         self.assertEqual([], self.task.drags)
         self.assertEqual([], self.task.swipes)
 
+    def test_stamp_drag_releases_mouse_button_when_stopped_mid_drag(self):
+        from_px = (int(self.task.width * daily.STAMP_FROM[0]), int(self.task.height * daily.STAMP_FROM[1]))
+        for label, fail_at, expected_moves in (("during hold", 1, 0), ("mid move", 10, 9)):
+            with self.subTest(when=label):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE)
+                self.task.events.clear()
+                calls = [0]
+                original_sleep = self.task.sleep
+
+                def stopping_sleep(seconds):
+                    original_sleep(seconds)
+                    calls[0] += 1
+                    if calls[0] == fail_at:
+                        raise TaskDisabledException()
+
+                self.task.sleep = stopping_sleep
+                with self.assertRaises(TaskDisabledException):
+                    self.passes(DOC_NOTES)
+                self.assertEqual(("mouse_down", *from_px), self.task.events[0])
+                self.assertEqual(expected_moves, sum(1 for event in self.task.events if event[0] == "move"))
+                self.assertEqual(("mouse_up",), self.task.events[-1])
+                self.assertEqual(1, sum(1 for event in self.task.events if event[0] == "mouse_up"))
+
     def test_a_document_still_drawing_restarts_its_two_seconds(self):
         drawing = tuple(box for box in DOC_NOTES if box[0] != "Notes x1")
         self.passes(DOC_NOTES)
