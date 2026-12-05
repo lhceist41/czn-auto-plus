@@ -689,7 +689,8 @@ class TestTakenEntry(Sim):
             "Aether down by one more than the cost": edited(FORM, ("145/240+", "124/240+")),
             "Aether down by the cost less two": edited(FORM, ("145/240+", "127/240+")),
             "Aether down by twice the cost": edited(FORM, ("145/240+", "105/240+")),
-            "Aether up": edited(FORM, ("145/240+", "146/240+")),
+            "Aether up by two": edited(FORM, ("145/240+", "147/240+")),
+            "Cells changed with one regenerated Aether point": edited(FORM, ("145/240+", "146/240+"), ("99", "98")),
             "Cells changed with the cost taken": edited(FORM, ("145/240+", "125/240+"), ("99", "98")),
             "another Efficiency with the cost taken": edited(FORM, ("145/240+", "125/240+"), ("Combat Efficiency: 1", "Combat Efficiency: 2")),
             "another stage with the cost taken": edited(FORM, ("145/240+", "125/240+"), (STRIKER, "Combatant Promotion Materials - Hunter")),
@@ -811,8 +812,8 @@ class TestNoEnterAfterADialog(Sim):
         self.assertPressed(daily.SIM_ENTER, daily.PREP_TICK, daily.SIM_ENTER)
         self.assertEqual(0, self.task.disabled)
 
-    def test_a_point_regenerated_before_the_cost_stops_at_once_with_the_fight_words(self):
-        """With or without a dialog's `Enter`: the formation's own `Enter` can start the load when Battle Prep is ticked."""
+    def test_two_points_regenerated_before_the_cost_stop_at_once_with_the_fight_words(self):
+        """With or without a dialog's `Enter`: two points over the signature still stop at once with the fight words."""
         for name, dialog in (("after Battle Prep's Enter", PREP_TICKED), ("with no dialog", None)):
             with self.subTest(name):
                 self.setUp()
@@ -820,9 +821,47 @@ class TestNoEnterAfterADialog(Sim):
                 if dialog is not None:
                     self.frames(dialog, count=1)
                 self.task.clicks.clear()
-                self.frames(edited(FORM, ("145/240+", "146/240+")), LIT, count=1)
+                self.frames(edited(FORM, ("145/240+", "147/240+")), LIT, count=1)
                 self.assertEqual([], self.task.clicks)
                 self.assertStopped(f"Stopped: the formation changed after Enter was pressed{self.FIGHT_WORDS}")
+
+    def test_one_regenerated_aether_point_after_enter_gets_the_same_presses_as_unchanged_form(self):
+        regen = edited(FORM, ("145/240+", "146/240+"))
+        clicks = {}
+        for label, screen in (("unchanged", FORM), ("plus one Aether", regen)):
+            self.setUp()
+            self.form_enter()
+            self.task.clicks.clear()
+            self.frames(screen, LIT, count=daily.ENTER_RETRY + 5)
+            self.assertEqual(0, self.task.disabled, label)
+            clicks[label] = list(self.task.clicks)
+        self.assertEqual(clicks["unchanged"], clicks["plus one Aether"])
+        self.assertPressed(daily.SIM_ENTER)
+
+    def test_one_regenerated_aether_point_then_cost_taken_enters_the_taken_path(self):
+        self.form_enter()
+        self.task.clicks.clear()
+        self.frames(edited(FORM, ("145/240+", "146/240+")), LIT, count=3)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(edited(FORM, ("145/240+", "126/240+")), LIT, count=3)
+        self.assertEqual([], self.task.clicks)
+        self.assertEqual(0, self.task.disabled)
+        self.assertIsNotNone(self.sim()["entry"]["taken"])
+
+    def test_one_regenerated_aether_point_after_battle_preps_enter_waits_then_stops_unchanged(self):
+        self.form_enter()
+        self.frames(PREP_TICKED, count=1)
+        regen = edited(FORM, ("145/240+", "146/240+"))
+        self.frames(regen, LIT, count=daily.SIM_IDLE_SECONDS - 1)
+        self.assertEqual(0, self.task.disabled)
+        self.assertPressed(daily.SIM_ENTER, daily.PREP_ENTER)
+        self.frames(regen, LIT, count=1)
+        self.assertPressed(daily.SIM_ENTER, daily.PREP_ENTER)
+        self.assertStopped(
+            f"Stopped: the formation showed unchanged {daily.SIM_IDLE_SECONDS}s or more after Battle Prep's Enter was pressed{self.FIGHT_WORDS}"
+        )
+        self.assertNever()
 
 
 class TestNoDialogEnterAfterAFight(Sim):
