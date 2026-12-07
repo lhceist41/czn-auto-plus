@@ -24,7 +24,7 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 
 import utils  # noqa: E402
 
-from src.en import epiphany  # noqa: E402
+from src.en import epiphany, handlers  # noqa: E402
 from src.en.handlers import standing_in  # noqa: E402
 
 from src.en.pins import (  # noqa: E402
@@ -521,13 +521,14 @@ class TestEpiphanyVariant(unittest.TestCase):
         """
         return types.SimpleNamespace(log_info=lambda message: None, all_texts=list(screen), width=WIDTH, height=HEIGHT)
 
-    def pick(self, offers, screen=(), task=None):
+    def pick(self, offers, screen=(), task=None, cadence=1.0):
         """Run real upstream `handle_view_original` through `choosing_variant`, so this breaks if it stops reading through `recognize_cards`.
 
         Args:
-            offers: The card dicts the recognizer returns, one list per frame. Frames run a second apart, like the mode's trigger interval.
+            offers: The card dicts the recognizer returns, one list per frame.
             screen: The other OCR boxes on the screen, such as a god's caption.
             task: The task an earlier call ran on, to carry on from it. A new one when None.
+            cadence: Seconds from one frame to the next. A second is the mode's trigger interval; a slower PC took 3.2-6.5s a pass.
 
         Returns:
             The x of every card tapped, and whether each frame was claimed.
@@ -542,7 +543,7 @@ class TestEpiphanyVariant(unittest.TestCase):
                 mock.patch.object(epiphany.time, "monotonic", lambda: self.clock[0]):
             for _ in offers:
                 claims.append(epiphany.choosing_variant(utils.handle_view_original, utils)(task))
-                self.clock[0] += 1
+                self.clock[0] += cadence
         return clicks, claims
 
     def test_a_divine_variant_beats_a_pin_and_the_most_ap_beats_a_random_pick(self):
@@ -578,6 +579,75 @@ class TestEpiphanyVariant(unittest.TestCase):
         self.clock[0] += 60
         card = {"name": "Ignition Slash", "description": "", "pinned": False, "x": 0.2, "y": 0.3}
         self.assertEqual(([], [True]), self.pick([[card]], task=task))
+
+    def offer(self, text="", pinned=1):
+        """Build three variants of one card, as an Epiphany screen deals them.
+
+        Args:
+            text: Their description.
+            pinned: The index of the pinned one, which is the one tapped.
+
+        Returns:
+            Card dicts at x 0.2, 0.5 and 0.7.
+        """
+        return [{"name": "Flicker Blade", "description": text, "pinned": index == pinned, "x": x, "y": 0.3} for index, x in enumerate((0.2, 0.5, 0.7))]
+
+    def test_slow_passes_still_settle_on_two_agreeing_reads(self):
+        # On a PC taking 3.2-6.5s a pass every read counted as a new screen, so no variant was ever chosen.
+        for cadence in (4.4, 6.5):
+            with self.subTest(cadence=cadence):
+                self.assertEqual(([0.5], [True, True]), self.pick([self.offer()] * 2, cadence=cadence))
+
+    def test_a_slow_screen_that_never_reads_is_left_to_skip_after_the_cap_and_the_next_one_still_waits(self):
+        card = {"name": "Ignition Slash", "description": "", "pinned": False, "x": 0.2, "y": 0.3}
+        for cadence in (4.4, 6.5):
+            with self.subTest(cadence=cadence):
+                task = self.screen_task()
+                self.assertEqual(([], [True, True, False]), self.pick([[]] * 3, task=task, cadence=cadence))
+                self.assertEqual(([], [True]), self.pick([[card]], task=task, cadence=cadence))
+
+    def test_a_re_roll_waits_for_its_own_variants(self):
+        # The first read after the re-roll still counts the three old variants as they leave.
+        task = self.screen_task()
+        self.assertEqual(([], [True]), self.pick([self.offer("old", pinned=0)], task=task))
+        self.assertFalse(epiphany.rerolling(lambda task_: False)(task))
+        self.assertIsNotNone(getattr(task, epiphany.DEALING))
+        self.assertTrue(epiphany.rerolling(lambda task_: True)(task))
+        self.assertEqual(([], [True]), self.pick([self.offer("old", pinned=0)], task=task))
+        self.assertEqual(([0.5], [True]), self.pick([self.offer("new")], task=task))
+
+    def test_install_waits_afresh_after_the_re_roll_button(self):
+        with mock.patch.object(epiphany, "wrap") as wrap:
+            epiphany.install(utils)
+        for name in ("handle_reflash", "handle_flash"):
+            with self.subTest(name=name):
+                self.assertIn(mock.call(utils, name, epiphany.rerolling, epiphany.REROLL_TAG), wrap.call_args_list)
+
+    def test_the_re_roll_button_tapped_by_the_epiphany_button_handler_waits_afresh(self):
+        # Upstream's `handle_flash` runs before `handle_reflash` and taps "重新闪光" itself, since that caption holds "闪光".
+        installed, taps = types.SimpleNamespace(handle_flash=utils.handle_flash), []
+        with mock.patch.object(handlers, "replace"):
+            epiphany.install(installed)
+        task = types.SimpleNamespace(all_texts=[FakeBox("重新闪光", 0.945, 0.918)], width=WIDTH, height=HEIGHT, log_info=lambda message: None,
+                                     click_box=taps.append, sleep=lambda seconds: None)
+        setattr(task, epiphany.DEALING, epiphany.Offer(3, self.clock[0], self.clock[0]))
+        with standing_in(utils, _get_game_text=lambda task_, text: text, is_button_active=lambda task_, box: True):
+            self.assertTrue(installed.handle_flash(task))
+        self.assertEqual(1, len(taps))
+        self.assertIsNone(getattr(task, epiphany.DEALING))
+
+    def test_a_tap_makes_the_next_screen_wait_for_its_own_variants(self):
+        # Within NEW_SCREEN_SECONDS the next screen's partial first read would otherwise pass the cap counted from the last screen.
+        task = self.screen_task()
+        self.assertEqual(([0.5], [True, True]), self.pick([self.offer("A")] * 2, task=task))
+        self.clock[0] += 10
+        self.assertEqual(([], [True]), self.pick([self.offer("B")[:2]], task=task))
+
+    def test_reads_too_far_apart_to_settle_are_logged_once(self):
+        # Past NEW_SCREEN_SECONDS every read is a new screen, the loop a 3s window made of 4.4s passes.
+        with mock.patch.object(epiphany.logger, "info") as info:
+            self.assertEqual(([], [True] * 5), self.pick([self.offer()] * 5, cadence=25))
+        self.assertEqual(1, sum("waiting" in call.args[0] for call in info.call_args_list))
 
 if __name__ == "__main__":
     unittest.main()

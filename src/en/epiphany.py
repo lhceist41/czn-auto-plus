@@ -34,13 +34,20 @@ TAPPED_AT = "_epiphany_variant_tapped_at"
 # The longest one screen's variants are waited on to finish dealing in, after which they go as read. Read as none, that leaves the screen
 # to upstream's Skip, which keeps the card's old Epiphany.
 MAX_DEAL_SECONDS = 8.0
-# A gap between two reads longer than this makes the second a new screen. Reads come about a second apart while one is waited on.
-NEW_SCREEN_SECONDS = 3.0
+# A gap between two reads longer than this makes the second a new screen. A pass can take 3-7s on a slower PC, and a window shorter than
+# that makes every read a new screen, which never settles and never reaches `MAX_DEAL_SECONDS`. A variant tap, a re-roll and an empty
+# screen left to Skip each start the next screen afresh, so the window only has to tell a slow pass from a screen left some other way.
+NEW_SCREEN_SECONDS = 20.0
+# How long reads may keep an Epiphany screen waiting before the log says so, once per screen. Reads further apart than this start over.
+LONG_WAIT_SECONDS = 30.0
 # The task attribute holding the `Offer` being waited on.
 DEALING = "_epiphany_offer_dealing"
+# The task attribute holding `(since, latest read, logged)` while reads keep an Epiphany screen waiting.
+WAITING = "_epiphany_offer_waiting"
 # Names each change in the shared record of what a function already carries.
 TAG = "own Epiphany choice"
 VARIANT_TAG = "Epiphany variant choice"
+REROLL_TAG = "Epiphany variant wait after a re-roll"
 
 _patched = False
 
@@ -168,7 +175,8 @@ def dealt(task, count):
         count: How many variants this frame's read found.
 
     Returns:
-        True once two reads in a row find the same number of variants, or once the screen has waited `MAX_DEAL_SECONDS`.
+        True once two reads in a row find the same number of variants, or once the screen has waited `MAX_DEAL_SECONDS` since its first
+        read, however slow the passes.
     """
     now = time.monotonic()
     offer = getattr(task, DEALING, None)
@@ -179,13 +187,37 @@ def dealt(task, count):
     changed = count != offer.count
     offer.count, offer.seen = count, now
     if settled:
+        setattr(task, WAITING, None)
         return True
     if now - offer.first >= MAX_DEAL_SECONDS:
         logger.info(f"Epiphany screen still reads {count} variant(s) after {MAX_DEAL_SECONDS:g}s, so it goes as read")
+        setattr(task, WAITING, None)
+        if not count:
+            # Upstream presses Skip on an empty read, so a screen soon after is another one, which waits for its own variants.
+            setattr(task, DEALING, None)
         return True
     if changed:
         logger.debug(f"Epiphany screen reads {count} variant(s), so the next read has to agree before one is chosen")
+    kept_waiting(task, now)
     return False
+
+
+def kept_waiting(task, now):
+    """Note a read that kept an Epiphany screen waiting, and say so once the wait runs long.
+
+    `dealt` lets no screen wait past `MAX_DEAL_SECONDS`, so a long wait means reads came too far apart to count as one screen.
+
+    Args:
+        task: The running task, which carries the wait.
+        now: `time.monotonic()` at this read.
+    """
+    since, latest, logged = getattr(task, WAITING, None) or (now, now, False)
+    if now - latest > LONG_WAIT_SECONDS:
+        since, logged = now, False
+    if not logged and now - since >= LONG_WAIT_SECONDS:
+        logger.info(f"Epiphany screen has kept its variant choice waiting {now - since:.0f}s, with reads {now - latest:.1f}s apart")
+        logged = True
+    setattr(task, WAITING, (since, now, logged))
 
 
 def god_of(task):
@@ -289,6 +321,27 @@ def choosing_variant(handler, utils):
     return wrapped
 
 
+def rerolling(handler):
+    """Wrap a handler that can tap the re-roll button so the variants a re-roll deals in are waited on afresh.
+
+    Within `NEW_SCREEN_SECONDS` the first read after a re-roll would otherwise agree with the count read before it, and a tap would land
+    on the old variants as they leave.
+
+    Args:
+        handler: The handler to wrap, upstream's or another patch's.
+
+    Returns:
+        The wrapped handler.
+    """
+    def wrapped(task):
+        tapped = handler(task)
+        if tapped:
+            setattr(task, DEALING, None)
+        return tapped
+
+    return wrapped
+
+
 def install(utils):
     """Choose a card for every Sortie and Chaos Epiphany, and the variant for every Epiphany.
 
@@ -298,6 +351,9 @@ def install(utils):
     if utils is not None:
         wrap(utils, "select_card", lambda select_card: choosing(select_card, utils), TAG)
         wrap(utils, "handle_view_original", lambda handler: choosing_variant(handler, utils), VARIANT_TAG)
+        wrap(utils, "handle_reflash", rerolling, REROLL_TAG)
+        # The re-roll caption holds the Epiphany caption, so `handle_flash`, which runs first, is the one that taps it.
+        wrap(utils, "handle_flash", rerolling, REROLL_TAG)
 
 
 def apply():
