@@ -14,6 +14,7 @@ import numpy as np
 from ok import Logger
 
 from src.en.board import icon_template
+from src.en.dashboard import give_up
 from src.en.handlers import insert_before, loaded, register, replace, wrap
 from src.en.notify import announce
 from src.en.screen import colour_share, frame_of, patch_of, text_in_region, white_mask
@@ -214,8 +215,9 @@ def handle_team_formation(task):
     filled = sum(text_in_region(task, LEVEL_LABEL, slot) is not None for slot in TEAM_SLOTS)
     if filled == len(TEAM_SLOTS):
         return False
-    announce(task, f"Team Formation has {filled} of {len(TEAM_SLOTS)} combatants. Fill the team, then start Story again.")
-    task.disable()
+    reason = f"Team Formation has {filled} of {len(TEAM_SLOTS)} combatants. Fill the team, then start Story again."
+    announce(task, reason)
+    give_up(task, reason)
     return True
 
 
