@@ -6,6 +6,7 @@ version and language that never change, three boss flags, and a team and its gea
 """
 
 import time
+from types import SimpleNamespace
 
 from ok import Logger
 
@@ -216,6 +217,72 @@ def present(task, key, value):
     return {key: respell(value)}
 
 
+def seeded(task):
+    """Name the rows a starting run fills for a task.
+
+    Args:
+        task: The mode. `node_status` is built in a mode's `__init__`, so it is there to be asked long before a Start.
+
+    Returns:
+        `STARTED`, or only the Log row for Story, which has no `node_status` and runs none of the handlers that fill the others.
+    """
+    return STARTED if getattr(task, "node_status", None) is not None else (LOG,)
+
+
+def preview_of(task):
+    """Read the rows a mode will fill, for while it has none of its own.
+
+    Args:
+        task: The detail pane's task, or None with none selected.
+
+    Returns:
+        The rows to draw, empty once the task has rows or when it is not a mode.
+    """
+    if task is None or task.info or getattr(task, "trigger_interval", None) is None:
+        return {}
+    return dict.fromkeys((ELAPSED, *seeded(task)), UNREAD)
+
+
+def previewing(original):
+    """Wrap `TaskDetail._fill_info` to show a mode's coming rows before it has run.
+
+    Args:
+        original: The unbound `_fill_info` being replaced.
+
+    Returns:
+        The replacement.
+    """
+    def _fill_info(self):
+        task = self.task
+        rows = preview_of(task)
+        if not rows:
+            original(self)
+            return
+        # The original reads only `task.info`, so a stand-in shows the rows without writing them into the task.
+        self.task = SimpleNamespace(info=rows)
+        try:
+            original(self)
+        finally:
+            self.task = task
+
+    return _fill_info
+
+
+def always_there(original):
+    """Wrap `TaskDetail._has_info` so a mode keeps its Info tab before it has run.
+
+    Args:
+        original: The unbound `_has_info` being replaced.
+
+    Returns:
+        The replacement.
+    """
+    def _has_info(self):
+        return original(self) or bool(preview_of(self.task))
+
+    return _has_info
+
+
 def seeding_the_table(original):
     """Wrap `info_clear` so a starting run's table is its full height from the first frame.
 
@@ -234,11 +301,7 @@ def seeding_the_table(original):
         self.start_time = 0
         # The last run's team, so its rows are not redrawn before this run reads its own.
         setattr(self, TEAM_NAMES, None)
-        # `node_status` is built in a mode's `__init__`, so it is there to be asked long before a Start. Story
-        # has none, and runs none of the handlers that would fill these rows.
-        if getattr(self, "node_status", None) is None:
-            return
-        for key in STARTED:
+        for key in seeded(self):
             self.info[key] = UNREAD
 
     return info_clear_seeded
@@ -301,4 +364,6 @@ def apply():
     task_detail = import_ui("tasks.tasks_page", "TaskDetail")
     if task_detail is not None:
         task_detail.__init__ = headless(task_detail.__init__)
+        task_detail._fill_info = previewing(task_detail._fill_info)
+        task_detail._has_info = always_there(task_detail._has_info)
     _patched = True
