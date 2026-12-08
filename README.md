@@ -35,7 +35,10 @@
 1. **Download the installer** from [Releases](https://github.com/steve1316/ok-czn-english/releases) and run it. The app
    updates itself on launch.
 2. **Run it as Administrator.** The game runs elevated, so without this Windows silently drops every click the app sends.
-3. **In the game's settings**, for Chaos Manifestation, turn on the game's own auto-battle and auto-story.
+3. **In the game's settings:**
+   - Set the resolution to **1920x1080**. Other resolutions will not play well with the bot.
+   - Turn **off** the keyboard control display.
+   - For Chaos Manifestation, turn on the game's automatic combat and story playback.
 4. **Pick a mode** on the **Tasks** page and press **Run task**.
 
 ## The Tasks page
@@ -91,7 +94,7 @@ one screen for a minute.
 2. **Antivirus:** add the install folder to your exceptions, Windows Defender included.
 3. **Wrong reads:** turn off graphics card filters and sharpening, keep the game's default brightness, and close
    overlays that draw over the game.
-4. **Resolution:** run the game at 16:9, such as 1920x1080 or 1280x720.
+4. **Resolution:** run the game at 1920x1080. Other resolutions will not play well with the bot.
 5. **Still stuck:** check you are on the latest release, then ask on [Discord](https://discord.gg/5Yv4kqjAbm).
 
 ---
