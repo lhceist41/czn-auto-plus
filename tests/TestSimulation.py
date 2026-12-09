@@ -689,6 +689,7 @@ class TestTakenEntry(Sim):
             "Aether down by one more than the cost": edited(FORM, ("145/240+", "124/240+")),
             "Aether down by the cost less two": edited(FORM, ("145/240+", "127/240+")),
             "Aether down by twice the cost": edited(FORM, ("145/240+", "105/240+")),
+            "Aether down by one": edited(FORM, ("145/240+", "144/240+")),
             "Aether up by two": edited(FORM, ("145/240+", "147/240+")),
             "Cells changed with one regenerated Aether point": edited(FORM, ("145/240+", "146/240+"), ("99", "98")),
             "Cells changed with the cost taken": edited(FORM, ("145/240+", "125/240+"), ("99", "98")),
@@ -824,6 +825,13 @@ class TestNoEnterAfterADialog(Sim):
                 self.frames(edited(FORM, ("145/240+", "147/240+")), LIT, count=1)
                 self.assertEqual([], self.task.clicks)
                 self.assertStopped(f"Stopped: the formation changed after Enter was pressed{self.FIGHT_WORDS}")
+
+    def test_aether_down_by_one_with_no_dialog_stops_with_nothing_pressed(self):
+        self.form_enter()
+        self.task.clicks.clear()
+        self.frames(edited(FORM, ("145/240+", "144/240+")), LIT, count=1)
+        self.assertEqual([], self.task.clicks)
+        self.assertStopped(f"Stopped: the formation changed after Enter was pressed{self.FIGHT_WORDS}")
 
     def test_one_regenerated_aether_point_after_enter_gets_the_same_presses_as_unchanged_form(self):
         regen = edited(FORM, ("145/240+", "146/240+"))
