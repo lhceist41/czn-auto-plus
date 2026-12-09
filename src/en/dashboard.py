@@ -6,12 +6,16 @@ version and language that never change, three boss flags, and a team and its gea
 """
 
 import time
+from types import SimpleNamespace
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 
 from ok import Logger
 
 from src.en.framework import import_ui
 from src.en.log_strings import MESSAGES, TEMPLATES
-from src.en.notify import score_of
+from src.en.notify import announce, score_of
 from src.en.overrides import FARMED_COMBATANT, NO_COMBATANT
 
 logger = Logger.get_logger(__name__)
@@ -25,6 +29,14 @@ UNREAD = "-"
 LOG = "Log"
 # How long the last run took, drawn above Log once it ends. The header shows the live clock while a run is going.
 ELAPSED = "Time Elapsed"
+# How the run ended, drawn under Log, and the three ways it can. The executor names a crash in the `ERROR` row.
+RESULT = "Result"
+DONE, STOPPED, FAILED = "Done", "Stopped", "Failed"
+ERROR = "Error"
+# The color the row's name takes for each: green, grey and red.
+ENDED_COLORS = {DONE: "#3ddc84", STOPPED: "#8f9199", FAILED: "#ff6b6b"}
+# Set on a task by `give_up` to why it is stopping, for `stamping_elapsed` to word the Result row with.
+GAVE_UP = "_en_gave_up"
 # Upstream's equipment row, and where the run keeps the reading that fills the team rows instead. Upstream fills its
 # row from a ledger of what the run installed, so `src/en/equipment.py` reads the screens that show the whole team and
 # leaves a line like `Legend/Rare/Mythic, -/Rare/Legend` here, one column per combatant.
@@ -59,7 +71,7 @@ YES_NO = {"True": "Yes", "False": "No", True: "Yes", False: "No"}
 # What every meditation row's key starts with once translated. One row per card, so they rank as a group.
 MEDITATING = TEMPLATES["冥想：{}"].split("{0}")[0]
 # Top to bottom: what moves during a run, then the Target flags. The team's rows rank where `COMBATANTS` does.
-ORDER = (ELAPSED, LOG, FLOOR_ROW, MESSAGES["当前信用点"], RUNS, COMBATANTS, DECK, MEDITATING, TARGET_EPIPHANY, TARGET_PORTRAIT)
+ORDER = (ELAPSED, LOG, RESULT, FLOOR_ROW, MESSAGES["当前信用点"], RUNS, COMBATANTS, DECK, MEDITATING, TARGET_EPIPHANY, TARGET_PORTRAIT)
 # The rows every Chaos or Sortie run fills, seeded blank at the start. The Target rows depend on settings and the
 # meditation rows are one per configured card, so those arrive with the first status report.
 STARTED = tuple(key for key in ORDER if key not in (ELAPSED, MEDITATING, TARGET_EPIPHANY, TARGET_PORTRAIT))
@@ -182,6 +194,44 @@ def shows_target(task, key):
     return config.get(FARMED_COMBATANT) not in (None, "", NO_COMBATANT)
 
 
+def ended(how, clock):
+    """Word how a run ended and how long it took.
+
+    Args:
+        how: `DONE`, `STOPPED` or `FAILED`.
+        clock: The run's time as the Time Elapsed row shows it.
+
+    Returns:
+        The start of the Result row's value.
+    """
+    return f"{how} in {clock}"
+
+
+def failure(task, reason):
+    """Word the Result row of a run that failed.
+
+    Args:
+        task: The run that has just been disabled, so its Time Elapsed row is stamped.
+        reason: Why it failed.
+
+    Returns:
+        The row's value, with the reason on its own line.
+    """
+    return f"{ended(FAILED, task.info.get(ELAPSED, UNREAD))}\n{reason}"
+
+
+def give_up(task, reason):
+    """Tell the user why a run cannot carry on, and stop it with a Failed result.
+
+    Args:
+        task: The running mode.
+        reason: Why it cannot carry on.
+    """
+    announce(task, reason)
+    setattr(task, GAVE_UP, reason)
+    task.disable()
+
+
 def present(task, key, value):
     """Turn one upstream row write into the rows the table actually draws.
 
@@ -198,6 +248,9 @@ def present(task, key, value):
     """
     if key in HIDDEN:
         return {}
+    # The executor disables a crashed run first and then names the error, which an error logged mid-run does not do.
+    if key == ERROR and not getattr(task, "enabled", True) and RESULT in task.info:
+        return {RESULT: failure(task, value)}
     status = getattr(task, "node_status", None) or {}
     if key == FLOOR and isinstance(value, str):
         flag = next((words for name, words in BOSS_FLAGS if status.get(name)), None)
@@ -214,6 +267,97 @@ def present(task, key, value):
     if key in (COMBATANTS, GEAR):
         return team_rows(task)
     return {key: respell(value)}
+
+
+def seeded(task):
+    """Name the rows a starting run fills for a task.
+
+    Args:
+        task: The mode. `node_status` is built in a mode's `__init__`, so it is there to be asked long before a Start.
+
+    Returns:
+        `STARTED`, or only the Log and Result rows for Story, which has no `node_status` and runs none of the handlers that fill the others.
+    """
+    return STARTED if getattr(task, "node_status", None) is not None else (LOG, RESULT)
+
+
+def preview_of(task):
+    """Read the rows a mode will fill, for while it has none of its own.
+
+    Args:
+        task: The detail pane's task, or None with none selected.
+
+    Returns:
+        The rows to draw, empty once the task has rows or when it is not a mode.
+    """
+    if task is None or task.info or getattr(task, "trigger_interval", None) is None:
+        return {}
+    return dict.fromkeys((ELAPSED, *seeded(task)), UNREAD)
+
+
+def previewing(original):
+    """Wrap `TaskDetail._fill_info` to show a mode's coming rows before it has run.
+
+    Args:
+        original: The unbound `_fill_info` being replaced.
+
+    Returns:
+        The replacement.
+    """
+    def _fill_info(self):
+        task = self.task
+        rows = preview_of(task)
+        if not rows:
+            original(self)
+            return
+        # The original reads only `task.info`, so a stand-in shows the rows without writing them into the task.
+        self.task = SimpleNamespace(info=rows)
+        try:
+            original(self)
+        finally:
+            self.task = task
+
+    return _fill_info
+
+
+def always_there(original):
+    """Wrap `TaskDetail._has_info` so a mode keeps its Info tab before it has run.
+
+    Args:
+        original: The unbound `_has_info` being replaced.
+
+    Returns:
+        The replacement.
+    """
+    def _has_info(self):
+        return original(self) or bool(preview_of(self.task))
+
+    return _has_info
+
+
+def fitting(original):
+    """Wrap `TaskDetail._fill_info` to grow each row to fit its text, never below the framework's height, and color how a run ended.
+
+    Args:
+        original: The unbound `_fill_info` being replaced.
+
+    Returns:
+        The replacement.
+    """
+    def _fill_info(self):
+        original(self)
+        table = self.info_table
+        floor = table.verticalHeader().defaultSectionSize()
+        for row in range(table.rowCount()):
+            table.setRowHeight(row, max(floor, table.sizeHintForRow(row)))
+            name, value = table.item(row, 0), table.item(row, 1)
+            if name is None or value is None:
+                continue
+            color = next((color for how, color in ENDED_COLORS.items() if value.text().startswith(ended(how, ""))), None)
+            # None puts back the theme's own color, since the table's items are reused from one task to the next.
+            name.setData(Qt.ItemDataRole.ForegroundRole, QColor(color) if color else None)
+
+    return _fill_info
 
 
 def seeding_the_table(original):
@@ -234,20 +378,16 @@ def seeding_the_table(original):
         self.start_time = 0
         # The last run's team, so its rows are not redrawn before this run reads its own.
         setattr(self, TEAM_NAMES, None)
-        # `node_status` is built in a mode's `__init__`, so it is there to be asked long before a Start. Story
-        # has none, and runs none of the handlers that would fill these rows.
-        if getattr(self, "node_status", None) is None:
-            return
-        for key in STARTED:
+        for key in seeded(self):
             self.info[key] = UNREAD
 
     return info_clear_seeded
 
 
 def stamping_elapsed(original, format_elapsed):
-    """Wrap `disable` so a run that ends - stopped, finished or crashed - leaves its running time as the top Info row.
+    """Wrap `disable` so a run that ends - stopped, finished or crashed - leaves its running time and its Result.
 
-    The next Start clears the table, so the row is gone again while that run's clock is in the header.
+    The next Start clears the table, so the time is gone again while that run's clock is in the header.
 
     Args:
         original: The unbound `disable` being replaced.
@@ -259,7 +399,15 @@ def stamping_elapsed(original, format_elapsed):
     def disable_stamped(self):
         started = getattr(self, "start_time", 0)
         if self.enabled and started:
-            self.info_set(ELAPSED, format_elapsed(time.time() - started))
+            clock = format_elapsed(time.time() - started)
+            self.info_set(ELAPSED, clock)
+            reason = getattr(self, GAVE_UP, None)
+            if reason:
+                setattr(self, GAVE_UP, None)
+                self.info_set(RESULT, failure(self, reason))
+            else:
+                # A mode stops itself on the run's own thread, and the Stop buttons come from another.
+                self.info_set(RESULT, ended(DONE if self.executor.is_executor_thread() else STOPPED, clock))
         return original(self)
 
     return disable_stamped
@@ -301,4 +449,6 @@ def apply():
     task_detail = import_ui("tasks.tasks_page", "TaskDetail")
     if task_detail is not None:
         task_detail.__init__ = headless(task_detail.__init__)
+        task_detail._fill_info = fitting(previewing(task_detail._fill_info))
+        task_detail._has_info = always_there(task_detail._has_info)
     _patched = True

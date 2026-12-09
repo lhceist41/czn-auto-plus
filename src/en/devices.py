@@ -8,6 +8,8 @@ Refresh also dials every installed emulator and reads every process's command li
 from ok import Logger
 from ok.util.window import windows_graphics_available
 
+from src.en.framework import import_ui
+
 logger = Logger.get_logger(__name__)
 
 # Installed emulators are reached on the loopback address. A phone on the network is not, and is always dialled.
@@ -146,6 +148,28 @@ def naming_a_pc_method(original):
     return use_windows_capture
 
 
+def chipping_the_emulator_capture(original, capture_options):
+    """Wrap `ConnectionPill.update_from` so an emulator gets the capture chip the framework only gives the PC window.
+
+    Args:
+        original: The framework's `update_from`.
+        capture_options: The framework's reader of a device's capture methods.
+
+    Returns:
+        The wrapped method.
+    """
+    def update_from(self, device_manager):
+        original(self, device_manager)
+        device = device_manager.get_preferred_device() if device_manager else None
+        if device is None or device.get("device") != "adb":
+            return
+        _, index, names = capture_options(device_manager, device)
+        self.capture_chip.setText(names[index])
+        self.capture_chip.setVisible(True)
+
+    return update_from
+
+
 def apply():
     """List and fall back to the PC window first, dial only listening emulators, and find running ones by name."""
     global _patched
@@ -159,5 +183,9 @@ def apply():
     DeviceManager.adb_connect = dialling_only_listening(DeviceManager.adb_connect, listening_ports)
     DeviceManager.use_windows_capture = naming_a_pc_method(DeviceManager.use_windows_capture)
     EmulatorManager.iter_running_emulator = staticmethod(running_emulators)
+    connection_pill = import_ui("shell.run_bar", "ConnectionPill")
+    capture_options = import_ui("shell.connection", "capture_options")
+    if connection_pill is not None and capture_options is not None:
+        connection_pill.update_from = chipping_the_emulator_capture(connection_pill.update_from, capture_options)
     _patched = True
     logger.info("PC window listed first and used when the saved pick is gone, emulators dialled only while listening")
