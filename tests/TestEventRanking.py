@@ -377,6 +377,17 @@ class TestCreditOptions(unittest.TestCase):
         # A curse without a spark still ranks CURSE_RANK.
         self.assertEqual(CURSE_RANK, rank("Steal the offeringIncrease Credits by120Forcefully obtain CurseCard(s) [Desire]"))
 
+    def test_health_cost_ties_do_not_apply_the_epiphany_curse_filter(self):
+        plain_cut = "Drink the tonicDecrease max Health by 10%"
+        cursed_cut = "Drink the bloodDecrease max Health by 10%, Forcefully obtain Curse Card(s) [Mutate]"
+        self.assertEqual(HEALTH_COST_RANK, rank(plain_cut))
+        self.assertEqual(HEALTH_COST_RANK, rank(cursed_cut))
+        last = SimpleNamespace(choice=lambda sequence: sequence[-1])
+        for first_text, second_text in ((plain_cut, cursed_cut), (cursed_cut, plain_cut)):
+            with self.subTest(second=second_text[:15]):
+                options = [option(first_text), option(second_text)]
+                self.assertEqual(second_text, RankingChoice(last).choice(options)["description"])
+
 
 class TestDesireOptions(unittest.TestCase):
     """Ranking the event that hands out a Desire card.
