@@ -59,6 +59,10 @@ DESIRE_FACTION = "Desire Faction"
 EXTRACT_SPARE = "Extract Spare Equipment"
 # The Lv.80 Risk Modifiers to turn on before each Sortie run. Here rather than in `src/en/sortie_loop.py`, which imports this module.
 RISK_PICKS = "Risk Modifiers"
+# Saved Risk Modifier picks under a previous patch's wording, migrated before ok-script's row filter can drop them.
+RENAMED_MODIFIERS = {
+    "On Ravage, unable to gain AP": "On Ravage by allies, unable to gain AP",
+}
 # The Sortie tier to start each run on, stepped to from whatever the lobby shows. `KEEP_LEVEL` leaves the lobby's tier alone.
 SORTIE_LEVEL = "Sortie Level"
 KEEP_LEVEL = "Keep current"
@@ -345,8 +349,18 @@ def migrate_saved_config(task):
     renamed = [old for old in RENAMED if old in data]
     for old in renamed:
         data.setdefault(RENAMED[old], data.pop(old))
+    picks = data.get(RISK_PICKS)
+    picks_changed = False
+    if isinstance(picks, list) and any(item in RENAMED_MODIFIERS for item in picks):
+        updated = []
+        for item in picks:
+            mapped = RENAMED_MODIFIERS.get(item, item)
+            if mapped not in updated:
+                updated.append(mapped)
+        data[RISK_PICKS] = updated
+        picks_changed = True
     stale = data.get(VERSION_KEY) != SETTINGS_VERSION
-    if not (renamed or stale):
+    if not (renamed or stale or picks_changed):
         return
 
     dropped = [key for key in MANAGED_KEYS if key in data and key not in KEEPS_CHINESE] if stale else []

@@ -17,7 +17,7 @@ from src.en.enter import ENTER
 from src.en.handlers import insert_before, loaded, register, wrap
 from src.en.navigation import ROSTER_NAME
 from src.en.notify import announce
-from src.en.overrides import AUTO_DRAFT, DRAFTED_COMBATANT, HARDCORE, RISK_PICKS, SORTIE_LEVEL
+from src.en.overrides import AUTO_DRAFT, DRAFTED_COMBATANT, HARDCORE, RENAMED_MODIFIERS, RISK_PICKS, SORTIE_LEVEL
 from src.en.quality import fold
 from src.en.screen import centre_of, colour_share, frame_of, in_region, patch_of, text_in_region, white_mask
 
@@ -62,10 +62,6 @@ ROW_MATCH = 0.6
 BY_COST = {}
 for _name, _stages in RISK_MODIFIERS.items():
     BY_COST.setdefault(_stages, []).append((_name, fold(_name)))
-# Saved picks under a previous patch's modifier wording still match the current row and stage cost.
-RENAMED_MODIFIERS = {
-    "On Ravage, unable to gain AP": "On Ravage by allies, unable to gain AP",
-}
 # Each row's round toggle, sampled as a band either side of the row's y. On, 0.59 of it is orange, and off none of it is.
 TOGGLE_X = 0.507
 TOGGLE_LEFT, TOGGLE_RIGHT = 0.490, 0.524

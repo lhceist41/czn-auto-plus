@@ -716,6 +716,44 @@ class TestMigration(unittest.TestCase):
                 self.assertNotIn(shop.OLD_BUY_CARDS, result)
                 self.assertIs(False, result[shop.BUY_CARDS])
 
+    def test_a_saved_old_risk_modifier_name_migrates_in_place_and_matches_the_form_options(self):
+        old = "On Ravage, unable to gain AP"
+        new = "On Ravage by allies, unable to gain AP"
+        other = "Decrease Turn Draw by 1"
+        sortie = reshaped({key: [] for key in declared_keys("SortieMode")})
+        available = sortie.config_type[overrides.RISK_PICKS]["options_available"]
+        # Saved old name becomes the new name and survives ok-script's ListEditor options filter.
+        saved = {overrides.VERSION_KEY: overrides.SETTINGS_VERSION, "几轮后停止(0为不停止)": 4, overrides.RISK_PICKS: [old]}
+        result = self.run_migration(saved)
+        self.assertEqual([new], result[overrides.RISK_PICKS])
+        self.assertTrue(all(item in available for item in result[overrides.RISK_PICKS]))
+        self.assertEqual(4, result["几轮后停止(0为不停止)"])
+        self.assertEqual(overrides.SETTINGS_VERSION, result[overrides.VERSION_KEY])
+        # Old and new saved together collapse to one new name at the first one's position.
+        for picks, expected in (
+            ([old, other, new], [new, other]),
+            ([new, other, old], [new, other]),
+            ([other, old, new], [other, new]),
+        ):
+            with self.subTest(picks=picks):
+                migrated = self.run_migration({overrides.VERSION_KEY: overrides.SETTINGS_VERSION, overrides.RISK_PICKS: picks})
+                self.assertEqual(expected, migrated[overrides.RISK_PICKS])
+        # An unknown saved name stays as written (ok-script's row drops it as today).
+        unknown = {overrides.VERSION_KEY: overrides.SETTINGS_VERSION, overrides.RISK_PICKS: ["Unknown obsolete modifier"]}
+        self.assertEqual(unknown, self.run_migration(unknown))
+
+    def test_current_risk_modifier_names_do_not_rewrite_the_config_file(self):
+        new = "On Ravage by allies, unable to gain AP"
+        saved = {overrides.VERSION_KEY: overrides.SETTINGS_VERSION, overrides.RISK_PICKS: [new]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "FakeTask.json"
+            path.write_text(json.dumps(saved), encoding="utf-8")
+            with mock.patch.object(overrides, "get_relative_path", return_value=str(path)), \
+                    mock.patch.object(overrides, "write_json_file", wraps=overrides.write_json_file) as writer:
+                overrides.migrate_saved_config(FakeTask())
+            self.assertEqual(0, writer.call_count)
+            self.assertEqual(saved, json.loads(path.read_text(encoding="utf-8")))
+
 
 class TestPicker(unittest.TestCase):
     """Which rosters get the virtualized option list. How it behaves is covered by `TestOptionPicker`."""
