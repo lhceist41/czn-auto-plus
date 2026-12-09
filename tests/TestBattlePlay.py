@@ -1866,7 +1866,7 @@ class TestFightControlsLocked(unittest.TestCase):
                 stall_handler = stall.recovering(lambda running: False)
                 with upstream(hand(ATTACK)) as (utils_sortie, task), \
                         mock.patch.object(battle, "announce", lambda running, message: messages.append(message)), \
-                        mock.patch.object(stall, "announce", lambda running, message: messages.append(message)):
+                        mock.patch.object(stall, "give_up", lambda running, message: (messages.append(message), running.disable())):
                     self._battle_setup(utils_sortie, task)
                     auto_check = lambda running: setattr(running, "auto_clicks", running.auto_clicks + 1) or True
                     auto_check.__name__ = "handle_battle_auto_check"

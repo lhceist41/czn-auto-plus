@@ -49,7 +49,7 @@ QUALITY = 90
 # The task a settings command reads when none is named.
 DEFAULT_TASK = "ChaosMode"
 # The functions below a request may name, so a path can never reach anything else in the module.
-COMMANDS = ("status", "screenshot", "texts", "click", "drag", "press_key", "hold", "settings", "set_setting", "set_running", "quit")
+COMMANDS = ("ping", "status", "screenshot", "texts", "click", "drag", "press_key", "hold", "settings", "set_setting", "set_running", "quit")
 # Seconds since the last request before the title bar stops saying the MCP bridge is connected.
 STALE = 15
 # How often, in milliseconds, the title bar is brought up to date.
@@ -305,6 +305,10 @@ def _task(name):
         if type(task).__name__ == name:
             return task
     raise KeyError(f"no task named {name!r}")
+
+
+def ping():
+    """Do nothing. Serving the request is what marks the MCP helper as alive, and `status` would also try to reconnect a closed emulator."""
 
 
 def status():

@@ -434,7 +434,7 @@ def whole_app(*cases_only):
         "empty trauma center, treat breakdown on": {"kind": "list", "mode": "ChaosMode", "config": {heal.TREAT: True},
                                                     "texts": [[heal.TITLE, *heal.TITLE_POINT], [heal.NOBODY_RECOVERING, 0.5, 0.5]]},
         "save storage full in ChaosMode": {
-            "kind": "list", "mode": "ChaosMode", "expect_raise": "SaveStorageFull",
+            "kind": "list", "mode": "ChaosMode", "expect_raise": "StorageFull",
             "texts": [
                 ["Insufficient storage", 0.501, 0.360, 340],
                 ["You cannot enter as it exceeds the possession limit of Save Data. Please organize and try", 0.500, 0.470, 1300],
@@ -650,18 +650,18 @@ class TestWholeAppGuards(unittest.TestCase):
         expected = {key: value for key, value in SAVED.items() if key != OLD_BUY_CARDS}
         self.assertEqual({**expected, BUY_CARDS: False}, saved)
 
-    def test_save_storage_full_stops_ahead_of_confirm_and_story_guard_behind_rescue(self):
+    def test_storage_full_stops_ahead_of_confirm_and_story_guard_behind_rescue(self):
         for mode in ("ChaosMode", "SortieMode", "StoryMode"):
             with self.subTest(mode=mode):
                 names = self.shown["names"][mode]
-                self.assertIn("handle_save_storage_full", names)
-                self.assertLess(names.index("handle_rescue_screen"), names.index("handle_save_storage_full"))
-                self.assertLess(names.index("handle_save_storage_full"), names.index("handle_center_confirm"))
+                self.assertIn("handle_storage_full", names)
+                self.assertLess(names.index("handle_rescue_screen"), names.index("handle_storage_full"))
+                self.assertLess(names.index("handle_storage_full"), names.index("handle_center_confirm"))
         story_names = self.shown["names"]["StoryMode"]
-        self.assertLess(story_names.index("handle_save_storage_full"), story_names.index("handle_chaos_screen"))
+        self.assertLess(story_names.index("handle_storage_full"), story_names.index("handle_chaos_screen"))
         result = self.results["save storage full in ChaosMode"]
-        self.assertEqual(["handle_save_storage_full"], result["claims"])
-        self.assertEqual(["SaveStorageFull"], result["raised"])
+        self.assertEqual(["handle_storage_full"], result["claims"])
+        self.assertEqual(["StorageFull"], result["raised"])
         self.assertEqual([], result["inputs"])
 
 
