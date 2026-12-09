@@ -15,7 +15,7 @@ from ok import Logger
 
 from src.en.framework import import_ui
 from src.en.log_strings import MESSAGES, TEMPLATES
-from src.en.notify import score_of
+from src.en.notify import announce, score_of
 from src.en.overrides import FARMED_COMBATANT, NO_COMBATANT
 
 logger = Logger.get_logger(__name__)
@@ -33,8 +33,10 @@ ELAPSED = "Time Elapsed"
 RESULT = "Result"
 DONE, STOPPED, FAILED = "Done", "Stopped", "Failed"
 ERROR = "Error"
-# What the Result row starts with, and the color its name then takes: green, grey and red.
-ENDED_COLORS = {f"{DONE} in ": "#3ddc84", f"{STOPPED} in ": "#8f9199", f"{FAILED} in ": "#ff6b6b"}
+# The color the row's name takes for each: green, grey and red.
+ENDED_COLORS = {DONE: "#3ddc84", STOPPED: "#8f9199", FAILED: "#ff6b6b"}
+# Set on a task by `give_up` to why it is stopping, for `stamping_elapsed` to word the Result row with.
+GAVE_UP = "_en_gave_up"
 # Upstream's equipment row, and where the run keeps the reading that fills the team rows instead. Upstream fills its
 # row from a ledger of what the run installed, so `src/en/equipment.py` reads the screens that show the whole team and
 # leaves a line like `Legend/Rare/Mythic, -/Rare/Legend` here, one column per combatant.
@@ -192,6 +194,19 @@ def shows_target(task, key):
     return config.get(FARMED_COMBATANT) not in (None, "", NO_COMBATANT)
 
 
+def ended(how, clock):
+    """Word how a run ended and how long it took.
+
+    Args:
+        how: `DONE`, `STOPPED` or `FAILED`.
+        clock: The run's time as the Time Elapsed row shows it.
+
+    Returns:
+        The start of the Result row's value.
+    """
+    return f"{how} in {clock}"
+
+
 def failure(task, reason):
     """Word the Result row of a run that failed.
 
@@ -202,18 +217,19 @@ def failure(task, reason):
     Returns:
         The row's value, with the reason on its own line.
     """
-    return f"{FAILED} in {task.info.get(ELAPSED, UNREAD)}\n{reason}"
+    return f"{ended(FAILED, task.info.get(ELAPSED, UNREAD))}\n{reason}"
 
 
 def give_up(task, reason):
-    """Stop a run that cannot carry on, and say so on its Result row.
+    """Tell the user why a run cannot carry on, and stop it with a Failed result.
 
     Args:
         task: The running mode.
         reason: Why it cannot carry on.
     """
+    announce(task, reason)
+    setattr(task, GAVE_UP, reason)
     task.disable()
-    task.info_set(RESULT, failure(task, reason))
 
 
 def present(task, key, value):
@@ -337,7 +353,7 @@ def fitting(original):
             name, value = table.item(row, 0), table.item(row, 1)
             if name is None or value is None:
                 continue
-            color = next((color for start, color in ENDED_COLORS.items() if value.text().startswith(start)), None)
+            color = next((color for how, color in ENDED_COLORS.items() if value.text().startswith(ended(how, ""))), None)
             # None puts back the theme's own color, since the table's items are reused from one task to the next.
             name.setData(Qt.ItemDataRole.ForegroundRole, QColor(color) if color else None)
 
@@ -385,9 +401,13 @@ def stamping_elapsed(original, format_elapsed):
         if self.enabled and started:
             clock = format_elapsed(time.time() - started)
             self.info_set(ELAPSED, clock)
-            # A mode stops itself on the run's own thread, and the Stop buttons come from another.
-            how = DONE if self.executor.is_executor_thread() else STOPPED
-            self.info_set(RESULT, f"{how} in {clock}")
+            reason = getattr(self, GAVE_UP, None)
+            if reason:
+                setattr(self, GAVE_UP, None)
+                self.info_set(RESULT, failure(self, reason))
+            else:
+                # A mode stops itself on the run's own thread, and the Stop buttons come from another.
+                self.info_set(RESULT, ended(DONE if self.executor.is_executor_thread() else STOPPED, clock))
         return original(self)
 
     return disable_stamped

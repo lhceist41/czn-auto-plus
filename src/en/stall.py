@@ -8,7 +8,6 @@ for as long as it was left running.
 from src.en import ego
 from src.en.dashboard import give_up
 from src.en.handlers import loaded, register, wrap
-from src.en.notify import announce
 from src.en.stuck import CLOCK, frozen_for
 
 # Seconds a battle sits unchanged with the end-turn button up before the button is clicked.
@@ -37,9 +36,7 @@ def recovering(original):
         if seconds is None or seconds < END_TURN_AFTER:
             return handled
         if seconds >= GIVE_UP_AFTER:
-            reason = f"Stuck on the same screen for {int(seconds) // 60} minutes, so the run stops."
-            announce(task, reason)
-            give_up(task, reason)
+            give_up(task, f"Stuck on the same screen for {int(seconds) // 60} minutes, so the run stops.")
             return True
         spell = getattr(task, CLOCK)
         if getattr(task, CLICKED_AT, None) == spell:

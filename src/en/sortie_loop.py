@@ -138,10 +138,10 @@ def stop(task, message, failed=True):
     Returns:
         True, so the handler claims the frame.
     """
-    announce(task, message)
     if failed:
         give_up(task, message)
     else:
+        announce(task, message)
         task.disable()
     return True
 
