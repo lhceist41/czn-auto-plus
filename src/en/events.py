@@ -458,8 +458,11 @@ def order(options, priority_keywords, is_subsequence, target=None):
         description = option.get("description", "")
         for position, keyword in enumerate(priority_keywords):
             if keyword and is_subsequence(keyword, description):
-                return (0, position, index)
-        return (1, rank(description, target), index)
+                return (0, position, 0, index)
+        tier = rank(description, target)
+        # Among Epiphany options, put curse-free ones ahead of options that also force a Curse card.
+        cursed = 1 if tier == SPARK_RANK and contains(fold(description), CURSE) else 0
+        return (1, tier, cursed, index)
 
     return [option for _, option in sorted(enumerate(options), key=key)]
 
@@ -661,6 +664,10 @@ class RankingChoice(StandIn):
             return self.original.choice(sequence)
         best = min(rank(option["description"], self.target) for option in options)
         candidates = [option for option in options if rank(option["description"], self.target) == best]
+        if best == SPARK_RANK:
+            clean = [option for option in candidates if not contains(fold(option["description"]), CURSE)]
+            if clean:
+                candidates = clean
         # Live, a free Rare tied a 50-credit Legend and the pick was left to chance. Past the rarity ties stay random,
         # so a repeated event does not always take an identical path.
         ties = [tie_order(option["description"]) for option in candidates]

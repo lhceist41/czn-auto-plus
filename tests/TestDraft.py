@@ -32,8 +32,9 @@ from src.en.handlers import insert_before  # noqa: E402
 from src.en.draft import DRAFTED, ROLES, badges, choose, confirming_our_pick, drafting, rank, rerollable, role_for, role_of, wanted  # noqa: E402
 from src.en.game_quality import COMBATANT_ROLE  # noqa: E402
 from src.en.game_data import RISK_MODIFIERS  # noqa: E402
-from src.en.sortie_loop import (HARDCORE_CLOSE, HARDCORE_SWITCH, HIGHER, KNOB_END, LIST_CLOSE, LOWER, MAX_STEPS, LEVEL_STATE, SLOT_CARD,  # noqa: E402
-                                closing_list, drafted_pick, hardcore_handler, handle_send_coordinates, least_played, lobby_handler, modifier_rows, roster_only,
+from src.en.sortie_loop import (HARDCORE_CLOSE, HARDCORE_SWITCH, HIGHER, KNOB_END, LIST_CLOSE, LOWER, MAX_STEPS, LEVEL_STATE, RISK_STATE, SLOT_CARD,  # noqa: E402
+                                TOGGLE_HALF, TOGGLE_LEFT, TOGGLE_RIGHT, TOGGLE_X, closing_list, drafted_pick, hardcore_handler,
+                                handle_send_coordinates, least_played, lobby_handler, modifier_rows, risk_handler, roster_only,
                                 slot_check_handler)
 
 WIDTH, HEIGHT = 1920, 1080
@@ -444,6 +445,70 @@ class TestRunStart(unittest.TestCase):
                  ("increase the price of Flash by 100%", 0.22, 0.49), ("+5 Stages", 0.427, 0.46))
         rows = modifier_rows([FakeBox(text, x, y) for text, x, y in lines], WIDTH, HEIGHT)
         self.assertEqual([list(RISK_MODIFIERS)[5]], [name for name, _ in rows])
+
+    def _risk_frame(self, on_ys=()):
+        """Build a 1080p BGR frame with orange toggles only at `on_ys`."""
+        frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+        x1, x2 = int(TOGGLE_LEFT * WIDTH), int(TOGGLE_RIGHT * WIDTH)
+        for y in on_ys:
+            y1, y2 = int((y - TOGGLE_HALF) * HEIGHT), int((y + TOGGLE_HALF) * HEIGHT)
+            # BGR orange: HSV hue ~15, saturation 255, value 255 (inside ON_LOW..ON_HIGH).
+            frame[y1:y2, x1:x2] = (0, 128, 255)
+        return frame
+
+    def test_saved_old_risk_modifier_name_turns_on_the_renamed_row_and_checks_its_3_stages(self):
+        new_name = "On Ravage by allies, unable to gain AP"
+        old_name = "On Ravage, unable to gain AP"
+        page_base = tuple(
+            (new_name, x, y) if text == old_name else (text, x, y)
+            for text, x, y in RISK_PAGE
+        )
+        page_stage_0 = tuple(("Stage 0 /30", x, y) if text == "Stage 3 /30" else (text, x, y) for text, x, y in page_base)
+        rest_checked = set(RISK_MODIFIERS) - {new_name}
+
+        for label, saved in (("old saved name", [old_name]), ("new saved name", [new_name])):
+            with self.subTest(case=label):
+                taps, scrolls = [], []
+                utils = types.SimpleNamespace(
+                    _get_config_value=lambda task, key, default, s=saved: s,
+                    _move_and_click=lambda task, x, y: taps.append((round(x, 3), round(y, 3))),
+                    _scroll_card_page=lambda task, x, y, amount, name: scrolls.append(amount),
+                )
+                handler = risk_handler(utils)
+                task = FakeLobbyTask("LV.80")
+                task.all_texts = [FakeBox(text, x, y) for text, x, y in page_stage_0]
+                task.frame = self._risk_frame()
+                # Toggle off: turns the renamed row on.
+                self.assertTrue(handler(task))
+                self.assertEqual([(round(TOGGLE_X, 3), 0.826)], taps)
+                self.assertEqual([], scrolls)
+                # Toggle now on and all other rows checked: expects Stage 3 (rejects Stage 0, accepts Stage 3).
+                task.node_status[RISK_STATE]["checked"].update(rest_checked)
+                task.frame = self._risk_frame(on_ys=(0.826,))
+                self.assertTrue(handler(task))
+                self.assertFalse(task.node_status[RISK_STATE]["done"])
+                task.node_status[RISK_STATE]["checked"].update(rest_checked)
+                task.all_texts = [FakeBox(text, x, y) for text, x, y in page_base]
+                self.assertFalse(handler(task))
+                self.assertTrue(task.node_status[RISK_STATE]["done"])
+                self.assertFalse(task.stopped)
+
+        # Unknown saved name is ignored: no toggle tap and expects Stage 0.
+        taps, scrolls = [], []
+        utils = types.SimpleNamespace(
+            _get_config_value=lambda task, key, default: ["Unknown obsolete modifier"],
+            _move_and_click=lambda task, x, y: taps.append((round(x, 3), round(y, 3))),
+            _scroll_card_page=lambda task, x, y, amount, name: scrolls.append(amount),
+        )
+        handler = risk_handler(utils)
+        task = FakeLobbyTask("LV.80")
+        task.all_texts = [FakeBox(text, x, y) for text, x, y in page_stage_0]
+        task.frame = self._risk_frame()
+        task.node_status[RISK_STATE] = {"checked": set(RISK_MODIFIERS), "scrolls": 0, "tries": 0, "done": False}
+        self.assertFalse(handler(task))
+        self.assertEqual([], taps)
+        self.assertTrue(task.node_status[RISK_STATE]["done"])
+        self.assertFalse(task.stopped)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from src.en.memory_limit import STATE, handle_divine_epiphany, handle_memory_limit  # noqa: E402
+from src.en.storage_full import StorageFull, handle_storage_full  # noqa: E402
 from src.en.summary import handle_run_summary, handle_save_data  # noqa: E402
 from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 
@@ -60,6 +61,30 @@ DIVINE_NOTICE = [
     FakeBox("取消", 0.347, 0.690, units="fraction"),
     DIVINE_CONFIRM_BUTTON,
 ]
+def storage_full(body, rest):
+    """Build the dialog a full collection raises over Team Formation's Enter, as the Global client draws it.
+
+    Args:
+        body: The body's first line, which names the collection that is full.
+        rest: The tail the body wraps onto.
+
+    Returns:
+        The dialog's OCR boxes.
+    """
+    return [
+        FakeBox("Insufficient storage", 0.501, 0.360, width=340, units="fraction"),
+        FakeBox(body, 0.500, 0.470, width=1340, units="fraction"),
+        FakeBox(rest, 0.501, 0.508, units="fraction"),
+        FakeBox("Move", 0.347, 0.640, units="fraction"),
+        FakeBox("确认", 0.666, 0.640, units="fraction"),
+    ]
+
+
+# Read off the Global client on 2026-12-04 and 2026-12-07.
+STORAGE_FULL = {
+    "Save Data": storage_full("You cannot enter as it exceeds the possession limit of Save Data. Please organize and try", "again."),
+    "Memory Fragments": storage_full("You cannot enter as it exceeds the possession limit of Memory Fragments. Please organize", "and try again."),
+}
 
 
 class FakeTask:
@@ -129,6 +154,18 @@ class TestMemoryLimit(unittest.TestCase):
         self.assertTrue(handle_divine_epiphany(task))
         self.assertEqual([DIVINE_CONFIRM_BUTTON], task.clicked)
 
+
+class TestStorageFull(unittest.TestCase):
+
+    def test_a_full_collection_stops_the_run_on_an_error_that_names_it(self):
+        """Its Confirm only closes it and Enter reopens it, so `handle_center_confirm` would loop on it."""
+        for collection, boxes in STORAGE_FULL.items():
+            with self.subTest(collection):
+                task = FakeTask(boxes)
+                with self.assertRaisesRegex(StorageFull, collection):
+                    handle_storage_full(task)
+                self.assertEqual([], task.clicked)
+        self.assertFalse(handle_storage_full(FakeTask(WARNING_DIALOG)))
 
 
 class TestRunSummary(unittest.TestCase):

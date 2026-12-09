@@ -9,6 +9,9 @@ lists them by asking each over adb for its id and a screenshot, and they are not
 import functools
 
 from ok import Logger
+from ok.util.window import windows_graphics_available
+
+from src.en.framework import import_ui
 
 logger = Logger.get_logger(__name__)
 
@@ -160,6 +163,49 @@ def waiting_for_the_game_window(original):
     return check_device_error
 
 
+def naming_a_pc_method(original):
+    """Wrap `DeviceManager.use_windows_capture` so the PC window's saved capture names a method this Windows can run.
+
+    PC and emulator share the one saved value, which the run bar prints as it is. An emulator captured through its window is left alone.
+
+    Args:
+        original: The framework's `use_windows_capture`.
+
+    Returns:
+        The wrapped method.
+    """
+    def use_windows_capture(self):
+        if (self.get_preferred_device() or {}).get("device") == "windows":
+            usable = [name for name in self.windows_capture_config.get("capture_method", []) if name != "WGC" or windows_graphics_available()]
+            if usable and self.config.get("capture") not in usable:
+                self.config["capture"] = usable[0]
+        return original(self)
+
+    return use_windows_capture
+
+
+def chipping_the_emulator_capture(original, capture_options):
+    """Wrap `ConnectionPill.update_from` so an emulator gets the capture chip the framework only gives the PC window.
+
+    Args:
+        original: The framework's `update_from`.
+        capture_options: The framework's reader of a device's capture methods.
+
+    Returns:
+        The wrapped method.
+    """
+    def update_from(self, device_manager):
+        original(self, device_manager)
+        device = device_manager.get_preferred_device() if device_manager else None
+        if device is None or device.get("device") != "adb":
+            return
+        _, index, names = capture_options(device_manager, device)
+        self.capture_chip.setText(names[index])
+        self.capture_chip.setVisible(True)
+
+    return update_from
+
+
 def apply():
     """Drive only the game window, list no emulator or phone, and never contact adb."""
     global _patched
@@ -174,5 +220,10 @@ def apply():
     DeviceManager.refresh_emulators = listing_no_adb_device
     DeviceManager.refresh_phones = listing_no_adb_device
     StartController.check_device_error = waiting_for_the_game_window(StartController.check_device_error)
+    DeviceManager.use_windows_capture = naming_a_pc_method(DeviceManager.use_windows_capture)
+    connection_pill = import_ui("shell.run_bar", "ConnectionPill")
+    capture_options = import_ui("shell.connection", "capture_options")
+    if connection_pill is not None and capture_options is not None:
+        connection_pill.update_from = chipping_the_emulator_capture(connection_pill.update_from, capture_options)
     _patched = True
     logger.info("only the game window is driven, and no emulator or phone is listed or contacted over adb")

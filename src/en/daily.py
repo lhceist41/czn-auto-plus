@@ -4637,6 +4637,13 @@ def entry_taken(entry, form):
         form.aether - (aether - entry["cost"]) in (0, 1))
 
 
+def entry_unchanged(entry, form):
+    """Say whether an entry's formation still reads as at `Enter`, allowing at most one regenerated Aether point."""
+    stage, difficulty, efficiency, cost, aether, cells = entry["signature"]
+    return (form.stage, form.difficulty, form.efficiency, form.cost, form.cells) == (stage, difficulty, efficiency, cost, cells) and (
+        form.aether - aether in (0, 1))
+
+
 def entry_went_on(entry):
     """Give the latest sign that an entry went on past its formation, as (time, words), or None."""
     signs = [(entry[key], words) for key, words in (("higher", "the higher Difficulty dialog's Enter was pressed"),
@@ -4662,7 +4669,7 @@ def enter_retry(task, entry, form, seconds):
             return True
         return sim_stop(task, f"the Simulation took its Aether but the formation still showed {SIM_IDLE_SECONDS}s or more later",
                         "a Simulation formation", fight=True)
-    if entry["result"] is not None or entry["taken"] is not None or formation_signature(form) != entry["signature"]:
+    if entry["result"] is not None or entry["taken"] is not None or not entry_unchanged(entry, form):
         return sim_stop(task, "the formation changed after Enter was pressed", "a Simulation formation", fight=True)
     went_on = entry_went_on(entry)
     if went_on is not None:

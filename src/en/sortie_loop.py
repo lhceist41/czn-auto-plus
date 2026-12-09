@@ -12,12 +12,13 @@ import numpy as np
 from ok import Logger
 
 from src.en import tested
+from src.en.dashboard import give_up
 from src.en.game_data import COMBATANTS, RISK_MODIFIERS, SORTIE_LEVELS
 from src.en.enter import ENTER
 from src.en.handlers import insert_before, loaded, register, wrap
 from src.en.navigation import ROSTER_NAME
 from src.en.notify import announce
-from src.en.overrides import AUTO_DRAFT, DRAFTED_COMBATANT, HARDCORE, RISK_PICKS, SORTIE_LEVEL
+from src.en.overrides import AUTO_DRAFT, DRAFTED_COMBATANT, HARDCORE, RENAMED_MODIFIERS, RISK_PICKS, SORTIE_LEVEL
 from src.en.quality import fold
 from src.en.screen import centre_of, colour_share, frame_of, in_region, patch_of, text_in_region, white_mask
 
@@ -126,18 +127,22 @@ def number_in(task, pattern, region):
     return None
 
 
-def stop(task, message):
+def stop(task, message, failed=True):
     """Tell the user why Sortie stops, and stop it.
 
     Args:
         task: The running Sortie task.
         message: What the notice says.
+        failed: False for an expected end, such as spending the Aether, which leaves the Result row at Done.
 
     Returns:
         True, so the handler claims the frame.
     """
-    announce(task, message)
-    task.disable()
+    if failed:
+        give_up(task, message)
+    else:
+        announce(task, message)
+        task.disable()
     return True
 
 
@@ -275,7 +280,7 @@ def handle_out_of_aether(task):
     cost = number_in(task, COST, COST_BAND)
     if aether is None or cost is None or aether >= cost:
         return False
-    return stop(task, f"Out of Aether ({aether} left, a run costs {cost}), so Sortie stops")
+    return stop(task, f"Out of Aether ({aether} left, a run costs {cost}), so Sortie stops", failed=False)
 
 
 def risk_handler(utils):
@@ -302,7 +307,7 @@ def risk_handler(utils):
         state = status.setdefault(RISK_STATE, {"checked": set(), "scrolls": 0, "tries": 0, "done": False})
         if state["done"]:
             return False
-        wanted = {name for name in utils._get_config_value(task, RISK_PICKS, []) if name in RISK_MODIFIERS}
+        wanted = {RENAMED_MODIFIERS.get(name, name) for name in utils._get_config_value(task, RISK_PICKS, [])} & RISK_MODIFIERS.keys()
         frame = frame_of(task)
         rows = modifier_rows(task.all_texts or [], task.width, task.height)
         for name, y in rows:

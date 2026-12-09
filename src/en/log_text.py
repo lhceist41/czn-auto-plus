@@ -167,6 +167,8 @@ def apply():
         return
 
     logging.getLogger("ok").addFilter(quiet)
+    # The MCP server adds its own console printer to the root logger, which would print every ok-script line a second time.
+    logging.getLogger("ok").propagate = False
     try:
         from ok.task.task import BaseTask
     except ImportError:

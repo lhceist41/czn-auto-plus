@@ -475,6 +475,21 @@ class TestAboutPage(unittest.TestCase):
         packed = (REPO_ROOT / "deploy.txt").read_text(encoding="utf-8").split()
         self.assertEqual([], [path for path in packed if "reward_code" in path])
 
+    def test_the_pc_window_never_keeps_a_capture_it_cannot_run(self):
+        """The run bar prints the saved value as it is, so an emulator's "adb" showed beside the PC window."""
+        cases = (("left over from an emulator", "windows", "adb", False, "BitBlt_RenderFull"),
+                 ("left over, where WGC works", "windows", "adb", True, "WGC"),
+                 ("WGC on a Windows too old for it", "windows", "WGC", False, "BitBlt_RenderFull"),
+                 ("a working pick is kept", "windows", "BitBlt_RenderFull", True, "BitBlt_RenderFull"),
+                 ("an emulator captured by its window is left alone", "adb", "windows", False, "windows"))
+        for why, kind, saved, has_wgc, expected in cases:
+            with self.subTest(why), mock.patch.object(devices, "windows_graphics_available", return_value=has_wgc):
+                manager = types.SimpleNamespace(config={"capture": saved}, windows_capture_config={"capture_method": ["WGC", "BitBlt_RenderFull"]},
+                                          get_preferred_device=lambda: {"device": kind})
+                used = []
+                devices.naming_a_pc_method(lambda m: used.append(m.config["capture"]))(manager)
+                self.assertEqual([expected], used)
+
 
 class TestMonitorLeftOfTheMain(unittest.TestCase):
     """The framework skips geometry at a negative position unless the game is in front, taking it for a minimized window."""

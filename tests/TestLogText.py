@@ -8,6 +8,7 @@ a replacement that drops one of its interpolations, and a rebase that reworded a
 import ast
 import re
 import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -325,6 +326,8 @@ class TestSeededTable(unittest.TestCase):
         task = self.Task()
         task.start_time = 1000.0
         task.enabled = True
+        on_the_run_thread = [True]
+        task.executor = types.SimpleNamespace(is_executor_thread=lambda: on_the_run_thread[0])
         dashboard.seeding_the_table(type(task).info_clear)(task)
         disable = dashboard.stamping_elapsed(lambda _: None, lambda seconds: "stamped")
         disable(task)
@@ -332,12 +335,25 @@ class TestSeededTable(unittest.TestCase):
         task.start_time = 1000.0
         disable(task)
         self.assertEqual("stamped", task.info[dashboard.ELAPSED])
+        self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
+        # The Stop button comes from another thread, and a run the player ended did not finish.
+        on_the_run_thread[0] = False
+        disable(task)
+        self.assertEqual("Stopped in stamped", task.info[dashboard.RESULT])
+        # A mode that gives up stops itself on the run thread too, and says why instead of reading Done.
+        on_the_run_thread[0] = True
+        task.name, task.log_info, task.notification = "StoryMode", lambda *_: None, lambda *_, **__: None
+        task.disable = lambda: disable(task)
+        dashboard.give_up(task, "Stuck.")
+        self.assertEqual(["Failed in stamped", "Stuck."], task.info[dashboard.RESULT].splitlines())
+        disable(task)
+        self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
 
-    def test_a_mode_that_fills_none_of_them_is_left_empty(self):
-        # Story runs neither status handler, so seeded rows there would stay blank for the whole run.
+    def test_a_mode_that_fills_none_of_them_gets_only_the_log_and_result(self):
+        # Story runs neither status handler, so seeded status rows there would stay blank for the whole run.
         story = self.Task()
         story.node_status = None
-        self.assertEqual({}, self.cleared(story))
+        self.assertEqual([dashboard.LOG, dashboard.RESULT], list(self.cleared(story)))
 
 
 class TestTeamRows(unittest.TestCase):
