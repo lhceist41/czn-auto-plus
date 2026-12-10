@@ -94,6 +94,10 @@ class FakeTask:
         self.all_texts = boxes
         self.width, self.height = WIDTH, HEIGHT
         self.clicked = []
+        self.keys = []
+
+    def send_key(self, key, *args, **kwargs):
+        self.keys.append(key)
 
     def click_box(self, box, *args, **kwargs):
         self.clicked.append(box)
@@ -165,7 +169,36 @@ class TestStorageFull(unittest.TestCase):
                 with self.assertRaisesRegex(StorageFull, collection):
                     handle_storage_full(task)
                 self.assertEqual([], task.clicked)
+                self.assertEqual([], task.keys)
         self.assertFalse(handle_storage_full(FakeTask(WARNING_DIALOG)))
+
+    def test_a_dialog_split_after_of_still_stops_and_other_collections_do_not(self):
+        """OCR can break the warning right after `of`, across two boxes on one line or wrapped onto the next."""
+        prefix = "You cannot enter as it exceeds the possession limit of"
+        for collection in ("Save Data", "Memory Fragments"):
+            same_line = [
+                FakeBox("Insufficient storage", 0.501, 0.360, width=340, units="fraction"),
+                FakeBox(prefix, 0.380, 0.470, width=760, units="fraction"),
+                FakeBox(f"{collection}. Please organize and try again.", 0.720, 0.470, width=540, units="fraction"),
+                FakeBox("Move", 0.347, 0.640, units="fraction"),
+                FakeBox("确认", 0.666, 0.640, units="fraction"),
+            ]
+            wrapped = storage_full(prefix, f"{collection}. Please organize and try again.")
+            for layout, boxes in (("same line", same_line), ("wrapped", wrapped)):
+                with self.subTest(collection=collection, layout=layout):
+                    task = FakeTask(boxes)
+                    with self.assertRaisesRegex(StorageFull, collection):
+                        handle_storage_full(task)
+                    self.assertEqual([], task.clicked)
+                    self.assertEqual([], task.keys)
+        for other in ("Aether", "Equipment"):
+            for layout, boxes in (("single", storage_full(f"{prefix} {other}. Please organize and try", "again.")),
+                                  ("split", storage_full(prefix, f"{other}. Please organize and try again."))):
+                with self.subTest(other=other, layout=layout):
+                    task = FakeTask(boxes)
+                    self.assertFalse(handle_storage_full(task))
+                    self.assertEqual([], task.clicked)
+                    self.assertEqual([], task.keys)
 
 
 class TestRunSummary(unittest.TestCase):
