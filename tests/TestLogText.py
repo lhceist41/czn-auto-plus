@@ -11,6 +11,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -18,8 +19,9 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from scan_log_strings import collect_shapes  # noqa: E402
 
-from src.en import dashboard, log_text, state  # noqa: E402
+from src.en import daily, dashboard, language_check, log_text, run_end, runs, sortie_cost, spend_guard, state, story_relay, stuck_stop  # noqa: E402
 from src.en.log_strings import MESSAGES, TEMPLATES, VALUES  # noqa: E402
+from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 
 CJK = re.compile(r"[一-鿿]")
 # A stand-in for one interpolated value, distinctive enough that a pattern cannot match it by accident.
@@ -349,11 +351,199 @@ class TestSeededTable(unittest.TestCase):
         disable(task)
         self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
 
+    def test_a_give_up_on_an_already_stopped_run_does_not_carry_into_the_next_run(self):
+        # Pressing Stop as a run gives up leaves `enabled` False when `give_up` calls `disable`, so `GAVE_UP` stays set until Start clears it.
+        task = self.Task()
+        task.enabled = False
+        task.start_time = 1000.0
+        task.name, task.log_info, task.notification = "StoryMode", lambda *_: None, lambda *_, **__: None
+        task.executor = types.SimpleNamespace(is_executor_thread=lambda: True)
+        disable = dashboard.stamping_elapsed(lambda running: setattr(running, "enabled", False), lambda seconds: "stamped")
+        task.disable = lambda: disable(task)
+        dashboard.give_up(task, "Old failure.")
+        dashboard.seeding_the_table(type(task).info_clear)(task)
+        task.enabled = True
+        task.start_time = 2000.0
+        disable(task)
+        self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
+
+    def test_a_crashed_run_replaces_done_with_failed_and_the_error(self):
+        # The executor disables a crashed task first (stamping Done on the run thread) and then writes `Error` through `info_set`.
+        task = self.Task()
+        task.enabled = True
+        task.executor = types.SimpleNamespace(is_executor_thread=lambda: True)
+        dashboard.seeding_the_table(type(task).info_clear)(task)
+        task.start_time = 1000.0
+        disable = dashboard.stamping_elapsed(lambda running: setattr(running, "enabled", False), lambda seconds: "stamped")
+        disable(task)
+        self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
+        TestReporting.report(task, [(dashboard.ERROR, "Save Data is full.")])
+        self.assertEqual(["Failed in stamped", "Save Data is full."], task.info[dashboard.RESULT].splitlines())
+        self.assertNotIn(dashboard.ERROR, task.info)
+
     def test_a_mode_that_fills_none_of_them_gets_only_the_log_and_result(self):
         # Story runs neither status handler, so seeded status rows there would stay blank for the whole run.
         story = self.Task()
         story.node_status = None
         self.assertEqual([dashboard.LOG, dashboard.RESULT], list(self.cleared(story)))
+
+
+class TestGuardResults(unittest.TestCase):
+    """The Result row after our guards stop a run versus when a mode reaches an expected end."""
+
+    LOBBY = [FakeBox("故事", 0.885, 0.160, units="fraction"), FakeBox("Combatants", 0.870, 0.620, units="fraction")]
+
+    class Task(TestReporting.Task):
+        """A running mode whose `disable` stamps the Result row on the run thread."""
+
+        def __init__(self, boxes=(), *, name="ChaosMode"):
+            super().__init__()
+            self.name = name
+            self.width, self.height = WIDTH, HEIGHT
+            self.all_texts = list(boxes)
+            self.config = {}
+            self.node_status = {}
+            self.enabled = True
+            self.start_time = 1000.0
+            self.notifications = []
+            self.logged = []
+            self.executor = types.SimpleNamespace(is_executor_thread=lambda: True, get_task_by_class_name=lambda _: None)
+            self._stamped = dashboard.stamping_elapsed(lambda running: setattr(running, "enabled", False), lambda _: "stamped")
+
+        def disable(self):
+            return self._stamped(self)
+
+        def enable(self):
+            self.enabled = True
+
+        def log_info(self, message):
+            self.logged.append(message)
+
+        def notification(self, message, title=None, tray=False):
+            self.notifications.append(message)
+
+        def sleep(self, seconds):
+            pass
+
+    def test_runs_stop_marks_failed_or_done_with_one_notification(self):
+        failed = self.Task()
+        self.assertTrue(runs.stop(failed, "Guard stopped.", failed=True))
+        self.assertEqual(["Failed in stamped", "Guard stopped."], failed.info[dashboard.RESULT].splitlines())
+        self.assertEqual(["Guard stopped."], failed.notifications)
+
+        done = self.Task()
+        self.assertTrue(runs.stop(done, "All done.", failed=False))
+        self.assertEqual("Done in stamped", done.info[dashboard.RESULT])
+        self.assertEqual(["All done."], done.notifications)
+
+    def test_announcing_and_silent_failure_sites_mark_failed_with_exact_notification_count(self):
+        # Announcing failure site: Rescue stop marks Failed with one notification.
+        rescue = self.Task([FakeBox("Selective Rescue", 0.500, 0.300, units="fraction")])
+        self.assertTrue(spend_guard.handle_rescue_screen(rescue))
+        self.assertEqual(1, len(rescue.notifications))
+        self.assertEqual(["Failed in stamped", rescue.notifications[0]], rescue.info[dashboard.RESULT].splitlines())
+
+        # Announcing first pass then silent repeat pass: stuck_stop marks Failed both times with one notification total.
+        utils = types.SimpleNamespace(is_frame_stuck=lambda task, stuck_threshold_seconds=0: True)
+        handler = stuck_stop.stopping(utils)
+        stuck_task = self.Task()
+        setattr(stuck_task, stuck_stop.CLOCK, 1234.0)
+        with mock.patch("time.time", return_value=2000.0):
+            setattr(stuck_task, stuck_stop.LAST_PASS, 1999.0)
+            self.assertTrue(handler(stuck_task))
+            self.assertEqual(1, len(stuck_task.notifications))
+            self.assertEqual(["Failed in stamped", stuck_stop.MESSAGE], stuck_task.info[dashboard.RESULT].splitlines())
+
+            # Repeat pass for the same clock if the task is still enabled must mark Failed without sending a second notification.
+            stuck_task.enabled = True
+            stuck_task.info.pop(dashboard.RESULT, None)
+            self.assertTrue(handler(stuck_task))
+            self.assertEqual(1, len(stuck_task.notifications))
+            self.assertEqual(["Failed in stamped", stuck_stop.MESSAGE], stuck_task.info[dashboard.RESULT].splitlines())
+
+        # Silent failure site: repeat pass on a language mismatch marks Failed without sending any notification.
+        lang_task = self.Task()
+        tally = language_check.Tally()
+        tally.stopped = True
+        tally.reason = "Wrong game language."
+        setattr(lang_task, language_check.TALLY, tally)
+        self.assertTrue(language_check.check_game_language(lang_task))
+        self.assertEqual([], lang_task.notifications)
+        self.assertEqual(["Failed in stamped", "Wrong game language."], lang_task.info[dashboard.RESULT].splitlines())
+
+    def test_expected_ends_read_done_and_guard_failures_through_runs_stop_read_failed(self):
+        # Daily finished stop reads Done.
+        daily_done = self.Task(self.LOBBY, name="DailyMode")
+        state_dict = daily.run_state(daily_done)
+        for name in state_dict["steps"]:
+            state_dict["steps"][name] = daily.DONE
+        self.assertTrue(daily.handle_daily_lobby(daily_done))
+        self.assertEqual(1, len(daily_done.notifications))
+        self.assertIn("Daily finished:", daily_done.notifications[0])
+        self.assertEqual("Done in stamped", daily_done.info[dashboard.RESULT])
+
+        # Daily failure stop reads Failed.
+        daily_fail = self.Task(name="DailyMode")
+        self.assertTrue(daily.stop(daily_fail, "Stopped: unexpected screen."))
+        self.assertEqual(["Failed in stamped", "Stopped: unexpected screen."], daily_fail.info[dashboard.RESULT].splitlines())
+        self.assertEqual(["Stopped: unexpected screen."], daily_fail.notifications)
+
+        # Chaos run-limit completion reads Done.
+        ChaosMode = type("ChaosMode", (self.Task,), {})
+        chaos = ChaosMode(self.LOBBY, name="ChaosMode")
+        chaos.config = {run_end.LIMIT: 1}
+        chaos.node_status = {run_end.ROUNDS: 1}
+        vars(chaos)[run_end.SEEN] = 0
+        fake_utils = types.SimpleNamespace(_get_config_value=lambda task, key, default: task.config.get(key, default))
+        with mock.patch.dict(sys.modules, utils=fake_utils):
+            with mock.patch.object(run_end, "clock", return_value=100.0):
+                self.assertTrue(run_end.finish_last_run(chaos))
+            with mock.patch.object(run_end, "clock", return_value=100.0 + run_end.LANDING_HOLD + 1.0):
+                self.assertTrue(run_end.finish_last_run(chaos))
+        self.assertEqual(1, len(chaos.notifications))
+        self.assertEqual("Done in stamped", chaos.info[dashboard.RESULT])
+
+        # Story relay: hand-back to Story reads Done; missing Story reads Failed.
+        chapter_map = [FakeBox("Chapter 1", 0.500, 0.050, units="fraction"), FakeBox("#05", 0.500, 0.500, units="fraction")]
+        story_mode = self.Task(name="StoryMode")
+        story_mode.enabled = False
+        relay_ok = self.Task(chapter_map, name="ChaosMode")
+        relay_ok.executor = types.SimpleNamespace(is_executor_thread=lambda: True, get_task_by_class_name=lambda _: story_mode)
+        setattr(relay_ok, story_relay.RELAYED, True)
+        self.assertTrue(story_relay.handle_story_chapter_map(relay_ok))
+        self.assertEqual("Done in stamped", relay_ok.info[dashboard.RESULT])
+        self.assertEqual([], relay_ok.notifications)
+
+        relay_missing = self.Task(chapter_map, name="ChaosMode")
+        setattr(relay_missing, story_relay.RELAYED, True)
+        self.assertTrue(story_relay.handle_story_chapter_map(relay_missing))
+        self.assertEqual(["Failed in stamped", story_relay.NO_STORY], relay_missing.info[dashboard.RESULT].splitlines())
+        self.assertEqual([story_relay.NO_STORY], relay_missing.notifications)
+
+    def test_sortie_cost_marks_aether_short_done_and_unread_failed(self):
+        title_box = FakeBox(sortie_cost.TITLE, *sortie_cost.TITLE_POINT, units="fraction")
+        member_box = FakeBox("Hugo", *sortie_cost.COMBATANT_POINT, units="fraction")
+        fake_sortie = types.SimpleNamespace(
+            find_box_at_point=lambda task, x, y: title_box if (x, y) == sortie_cost.TITLE_POINT else member_box,
+            _get_game_text=lambda task, key: key,
+        )
+        handler = sortie_cost.cost_handler(fake_sortie)
+
+        short = self.Task([FakeBox("10/240+", 0.810, 0.047, units="fraction"), FakeBox("60", 0.948, 0.914, units="fraction")],
+                          name="SortieMode")
+        self.assertTrue(handler(short))
+        self.assertEqual(1, len(short.notifications))
+        self.assertIn("costs 60 Aether and you have 10", short.notifications[0])
+        self.assertEqual("Done in stamped", short.info[dashboard.RESULT])
+
+        unread = self.Task([], name="SortieMode")
+        with mock.patch("time.monotonic", return_value=10.0):
+            self.assertTrue(handler(unread))
+            self.assertTrue(unread.enabled)
+        with mock.patch("time.monotonic", return_value=10.0 + sortie_cost.UNREAD_SECONDS + 1.0):
+            self.assertTrue(handler(unread))
+        self.assertEqual(1, len(unread.notifications))
+        self.assertEqual(["Failed in stamped", unread.notifications[0]], unread.info[dashboard.RESULT].splitlines())
 
 
 class TestTeamRows(unittest.TestCase):

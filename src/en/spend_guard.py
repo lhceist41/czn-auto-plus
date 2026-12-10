@@ -17,8 +17,9 @@ In-run Credits stay allowed: the shop, card removal, Meditation and Extract all 
 import re
 from typing import NamedTuple
 
+from src.en.dashboard import give_up
 from src.en.handlers import insert_before, loaded, register, wrap
-from src.en.notify import announce, stuck as reporting_stuck
+from src.en.notify import stuck as reporting_stuck
 from src.en.screen import centre_of, in_region
 from src.en.stuck import CLOCK
 
@@ -337,8 +338,7 @@ def handle_rescue_screen(task):
     if marker is None:
         return False
     task.log_info(f"on a Rescue screen (read {marker!r}), pressing nothing")
-    announce(task, "Stopped on the Rescue screen: pulls and their records are yours to choose. Close it, then press Start again.")
-    task.disable()
+    give_up(task, "Stopped on the Rescue screen: pulls and their records are yours to choose. Close it, then press Start again.")
     return True
 
 
@@ -457,8 +457,7 @@ def guarding_confirm(original):
         # The dialog would only come back from the screen under it, so the one Cancel is all the input there is.
         if cancel is not None:
             task.click_box(cancel)
-        announce(task, f"Stopped: a dialog would {group}. Check the game, then press Start again.")
-        task.disable()
+        give_up(task, f"Stopped: a dialog would {group}. Check the game, then press Start again.")
         return True
 
     return handle_center_confirm

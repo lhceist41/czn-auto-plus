@@ -5,7 +5,7 @@ so the run loops there for as long as it is left. Freeing space is the player's 
 """
 
 from src.en.handlers import insert_before, register
-from src.en.screen import text_in_region
+from src.en.screen import lines_in, text_in_region
 
 # The dialog's body, read in English off the Global client: "You cannot enter as it exceeds the possession limit of <collection>."
 WARNING = "possession limit of "
@@ -34,8 +34,10 @@ def handle_storage_full(task):
     Raises:
         StorageFull: The dialog is up, so the run has to stop.
     """
+    joined = lines_in(task, WARNING_REGION).casefold().replace(" ", "")
     for collection in COLLECTIONS:
-        if text_in_region(task, WARNING + collection, WARNING_REGION) is not None:
+        phrase = WARNING + collection
+        if text_in_region(task, phrase, WARNING_REGION) is not None or phrase.casefold().replace(" ", "") in joined:
             raise StorageFull(f"{collection} is full, so the game will not enter a run. Free some space, then start again.")
     return False
 

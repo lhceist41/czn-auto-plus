@@ -5597,7 +5597,8 @@ def handle_daily_lobby(task):
     later = "".join(f"; {words}" for words in (policies_summary(state), exploration_summary(state)) if words)
     skipped = {name for name, value in steps.items() if value == SKIPPED}
     return runs.stop(task, f"Daily finished: {mail}; {park}; {claims_summary(state['claims'], skipped)}"
-                           f"{'; ' + farmed if farmed else ''}{'; ' + invested if invested else ''}{later}{skipped_words(task)}.")
+                           f"{'; ' + farmed if farmed else ''}{'; ' + invested if invested else ''}{later}{skipped_words(task)}.",
+                     failed=False)
 
 
 def handle_daily_faded_lobby(task):

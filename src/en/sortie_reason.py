@@ -9,9 +9,9 @@ the player set it. With the setting off the player chose no claims, so the chain
 
 from ok import Logger
 
+from src.en.dashboard import give_up
 from src.en.dice import find_currency
 from src.en.handlers import insert_before, loaded, register
-from src.en.notify import announce
 from src.en.reason import CHARGE_REASON, CHARGE_REASON_REGION, CLAIMING, OUT_OF_REASON, charge_reason_handler
 from src.en.screen import text_in_region
 
@@ -39,8 +39,7 @@ def stop(task):
     Returns:
         True, so the handler claims the frame.
     """
-    announce(task, STOPPED)
-    task.disable()
+    give_up(task, STOPPED)
     return True
 
 

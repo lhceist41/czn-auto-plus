@@ -353,7 +353,7 @@ def handle_mission_list(task):
         if popup:
             return stop(task, f"Battle Missions: a window covers the list ({popup}), so no card could be read. Story stopped.")
         return stop(task, f"Battle Missions: no open mission is left on the list (cards read: {cards or 'none'}). The rest "
-                          "are cleared or locked. Story stopped.")
+                          "are cleared or locked. Story stopped.", failed=False)
     if reading[0] == "unknown":
         name = f"reads '{label.name.strip()}'" if label is not None else "has no label Story could read"
         return stop(task, f"Battle Missions: the next open card {name}, not B1 to B6, so it may be the Promotion Mission. "

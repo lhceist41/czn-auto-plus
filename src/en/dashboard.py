@@ -220,6 +220,17 @@ def failure(task, reason):
     return f"{ended(FAILED, task.info.get(ELAPSED, UNREAD))}\n{reason}"
 
 
+def mark_failed(task, reason):
+    """Stop a run with a Failed result without sending another notification.
+
+    Args:
+        task: The running mode.
+        reason: Why it cannot carry on.
+    """
+    setattr(task, GAVE_UP, reason)
+    task.disable()
+
+
 def give_up(task, reason):
     """Tell the user why a run cannot carry on, and stop it with a Failed result.
 
@@ -228,8 +239,7 @@ def give_up(task, reason):
         reason: Why it cannot carry on.
     """
     announce(task, reason)
-    setattr(task, GAVE_UP, reason)
-    task.disable()
+    mark_failed(task, reason)
 
 
 def present(task, key, value):
@@ -376,8 +386,9 @@ def seeding_the_table(original):
         original(self)
         # The last run's start, so a task stopped while still queued has no time to stamp. The header reads 0 as no run too.
         self.start_time = 0
-        # The last run's team, so its rows are not redrawn before this run reads its own.
+        # The last run's team and give-up reason, so neither leaks into the run that is starting.
         setattr(self, TEAM_NAMES, None)
+        setattr(self, GAVE_UP, None)
         for key in seeded(self):
             self.info[key] = UNREAD
 

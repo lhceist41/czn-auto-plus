@@ -649,7 +649,7 @@ class TestInstalling(unittest.TestCase):
         utils_chaos = types.SimpleNamespace(PAGE_HANDLERS=[handle_battle_auto_check])
         messages = []
         with upstream(hand(ATTACK)) as (utils_sortie, _), mock.patch.dict(sys.modules, utils_chaos=utils_chaos), \
-                mock.patch.object(battle, "announce", lambda task, message: messages.append(message)):
+                mock.patch.object(battle, "give_up", lambda task, message: (messages.append(message), task.disable())):
             utils_sortie._read_hand_count = lambda task: task.counter
             battle.install()
             battle.fight_chaos_battles()
@@ -1798,7 +1798,7 @@ class TestFightControlsLocked(unittest.TestCase):
             with self.subTest(mode=mode, fixture=fixture):
                 messages = []
                 with upstream(hand(ATTACK)) as (utils_sortie, task), \
-                        mock.patch.object(battle, "announce", lambda running, message: messages.append(message)):
+                        mock.patch.object(battle, "give_up", lambda running, message: (messages.append(message), running.disable())):
                     self._battle_setup(utils_sortie, task)
                     auto_check = lambda running: setattr(running, "auto_clicks", running.auto_clicks + 1) or True
                     auto_check.__name__ = "handle_battle_auto_check"
@@ -1831,7 +1831,7 @@ class TestFightControlsLocked(unittest.TestCase):
     def test_locked_for_20s_then_normal_resets_clock_and_plays_cards(self):
         messages = []
         with upstream(hand(ATTACK)) as (utils_sortie, task), \
-                mock.patch.object(battle, "announce", lambda running, message: messages.append(message)):
+                mock.patch.object(battle, "give_up", lambda running, message: (messages.append(message), running.disable())):
             self._battle_setup(utils_sortie, task)
             battle.install()
             page = handlers_of(utils_sortie)["handle_battle_page"]
@@ -1865,7 +1865,7 @@ class TestFightControlsLocked(unittest.TestCase):
                 messages = []
                 stall_handler = stall.recovering(lambda running: False)
                 with upstream(hand(ATTACK)) as (utils_sortie, task), \
-                        mock.patch.object(battle, "announce", lambda running, message: messages.append(message)), \
+                        mock.patch.object(battle, "give_up", lambda running, message: (messages.append(message), running.disable())), \
                         mock.patch.object(stall, "give_up", lambda running, message: (messages.append(message), running.disable())):
                     self._battle_setup(utils_sortie, task)
                     auto_check = lambda running: setattr(running, "auto_clicks", running.auto_clicks + 1) or True
@@ -1902,7 +1902,7 @@ class TestFightControlsLocked(unittest.TestCase):
         messages = []
         next_hits = [0]
         with upstream([]) as (utils_sortie, task), \
-                mock.patch.object(battle, "announce", lambda running, message: messages.append(message)):
+                mock.patch.object(battle, "give_up", lambda running, message: (messages.append(message), running.disable())):
             self._battle_setup(utils_sortie, task)
             utils_sortie._read_hand_count = real_sortie._read_hand_count
 

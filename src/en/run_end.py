@@ -310,7 +310,7 @@ def finish_last_run(task):
         return wait(task, f"{place}, which can still turn into the Team Formation" if place in PASSING else f"{place}, until it holds", count)
     vars(task).pop(LANDING_SINCE, None)
     if place is not None:
-        return stop(task, f"{runs_done(count)}, on {place}.")
+        return stop(task, f"{runs_done(count)}, on {place}.", failed=False)
     if text_in_region(task, RESULT_TITLE, RESULT_TITLE_REGION) is not None:
         box = next_box(task)
         if box is not None:

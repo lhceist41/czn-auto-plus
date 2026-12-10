@@ -11,6 +11,7 @@ import time
 
 from ok import Logger
 
+from src.en.dashboard import give_up
 from src.en.handlers import insert_before, loaded, register
 from src.en.notify import announce
 from src.en.runs import forgetting
@@ -116,15 +117,16 @@ def cost_handler(utils_sortie):
             # Claimed with nothing pressed, so upstream's Enter behind this waits too.
             if unread_for(task) < UNREAD_SECONDS:
                 return True
-            announce(task, "Stopped: Sortie could not read the run's Aether cost or your Aether on the formation, so it did not press "
-                           "Enter. Check the game, then press Start again.")
-        elif aether >= cost:
+            setattr(task, UNREAD, None)
+            give_up(task, "Stopped: Sortie could not read the run's Aether cost or your Aether on the formation, so it did not press "
+                          "Enter. Check the game, then press Start again.")
+            return True
+        if aether >= cost:
             setattr(task, UNREAD, None)
             return False
-        else:
-            announce(task, f"Stopped: a Sortie run costs {cost} Aether and you have {aether}, so Sortie did not press Enter. "
-                           "Press Start again once you have the Aether.")
         setattr(task, UNREAD, None)
+        announce(task, f"Stopped: a Sortie run costs {cost} Aether and you have {aether}, so Sortie did not press Enter. "
+                       "Press Start again once you have the Aether.")
         task.disable()
         return True
 

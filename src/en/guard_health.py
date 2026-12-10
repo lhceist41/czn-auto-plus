@@ -14,8 +14,8 @@ from ok.task.exceptions import TaskDisabledException
 
 from src.en import equipment, farm_restart, heal, language_check, memory_limit, reason, shop_price, sortie_cost, sortie_reason, spend_guard, stuck_stop, zero_system
 from src.en import handlers
+from src.en.dashboard import give_up
 from src.en.handlers import HANDLER_LIST, WRAPS, loaded
-from src.en.notify import announce
 
 logger = Logger.get_logger(__name__)
 
@@ -332,8 +332,7 @@ def check(task):
     if names:
         message = MESSAGE.format(names="; ".join(names))
         logger.error(f"{type(task).__name__}: {message}")
-        announce(task, message)
-        task.disable()
+        give_up(task, message)
         raise TaskDisabledException(message)
     if handlers.failed:
         listed = ", ".join(sorted(f"{install.__module__}.{install.__qualname__}" for install in handlers.failed))
