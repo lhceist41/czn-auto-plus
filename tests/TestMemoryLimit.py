@@ -184,7 +184,11 @@ class TestStorageFull(unittest.TestCase):
                 FakeBox("确认", 0.666, 0.640, units="fraction"),
             ]
             wrapped = storage_full(prefix, f"{collection}. Please organize and try again.")
-            for layout, boxes in (("same line", same_line), ("wrapped", wrapped)):
+            ocr_folded = storage_full(
+                "You cannot enter as it exceeds the possession limitof",
+                f"{collection[0].lower()}{collection[1:].replace(' ', '  ')}. Please organize and try again.",
+            )
+            for layout, boxes in (("same line", same_line), ("wrapped", wrapped), ("ocr folded", ocr_folded)):
                 with self.subTest(collection=collection, layout=layout):
                     task = FakeTask(boxes)
                     with self.assertRaisesRegex(StorageFull, collection):
