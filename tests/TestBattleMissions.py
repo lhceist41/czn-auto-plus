@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 import utils  # noqa: E402
 import utils_story  # noqa: E402
 
-from src.en import battle_missions, story  # noqa: E402
+from src.en import battle_missions, dashboard, story  # noqa: E402
 from src.en.runs import forgetting  # noqa: E402
 from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 
@@ -507,6 +507,30 @@ class TestList(Clocked):
         self.passes(battle_missions.handle_mission_list, texts, frame_with("mission_list_cleared"), 5)
         self.assertFalse(self.story.enabled)
         self.assertIn("no open mission is left on the list (cards read: none)", self.story.notifications[0])
+
+    def test_no_open_mission_reads_done_while_a_window_over_the_list_reads_failed(self):
+        def stamped(task):
+            task.info = {}
+            task.start_time = START
+            task.executor = types.SimpleNamespace(is_executor_thread=lambda: True)
+            task.info_set = lambda key, value: task.info.__setitem__(key, value)
+            orig = task.disable
+            wrapped = dashboard.stamping_elapsed(lambda running: orig(), lambda _: "stamped")
+            task.disable = lambda: wrapped(task)
+            return task
+
+        stamped(self.story)
+        self.passes(battle_missions.handle_mission_list, LIST_CLEARED, frame_with("mission_list_cleared"), 5)
+        self.assertFalse(self.story.enabled)
+        self.assertEqual(1, len(self.story.notifications))
+        self.assertEqual("Done in stamped", self.story.info[dashboard.RESULT])
+
+        self.story = stamped(StoryMode())
+        self.passes(battle_missions.handle_mission_list, LIST_POPUP, frame_with("mission_tabs_popup"), 5)
+        self.assertFalse(self.story.enabled)
+        self.assertEqual(1, len(self.story.notifications))
+        self.assertIn("a window covers the list", self.story.notifications[0])
+        self.assertEqual(["Failed in stamped", self.story.notifications[0]], self.story.info[dashboard.RESULT].splitlines())
 
 
 class TestTabs(Clocked):
