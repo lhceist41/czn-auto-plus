@@ -349,6 +349,36 @@ class TestSeededTable(unittest.TestCase):
         disable(task)
         self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
 
+    def test_a_give_up_on_an_already_stopped_run_does_not_carry_into_the_next_run(self):
+        # Pressing Stop as a run gives up leaves `enabled` False when `give_up` calls `disable`, so `GAVE_UP` stays set until Start clears it.
+        task = self.Task()
+        task.enabled = False
+        task.start_time = 1000.0
+        task.name, task.log_info, task.notification = "StoryMode", lambda *_: None, lambda *_, **__: None
+        task.executor = types.SimpleNamespace(is_executor_thread=lambda: True)
+        disable = dashboard.stamping_elapsed(lambda running: setattr(running, "enabled", False), lambda seconds: "stamped")
+        task.disable = lambda: disable(task)
+        dashboard.give_up(task, "Old failure.")
+        dashboard.seeding_the_table(type(task).info_clear)(task)
+        task.enabled = True
+        task.start_time = 2000.0
+        disable(task)
+        self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
+
+    def test_a_crashed_run_replaces_done_with_failed_and_the_error(self):
+        # The executor disables a crashed task first (stamping Done on the run thread) and then writes `Error` through `info_set`.
+        task = self.Task()
+        task.enabled = True
+        task.executor = types.SimpleNamespace(is_executor_thread=lambda: True)
+        dashboard.seeding_the_table(type(task).info_clear)(task)
+        task.start_time = 1000.0
+        disable = dashboard.stamping_elapsed(lambda running: setattr(running, "enabled", False), lambda seconds: "stamped")
+        disable(task)
+        self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
+        TestReporting.report(task, [(dashboard.ERROR, "Save Data is full.")])
+        self.assertEqual(["Failed in stamped", "Save Data is full."], task.info[dashboard.RESULT].splitlines())
+        self.assertNotIn(dashboard.ERROR, task.info)
+
     def test_a_mode_that_fills_none_of_them_gets_only_the_log_and_result(self):
         # Story runs neither status handler, so seeded status rows there would stay blank for the whole run.
         story = self.Task()

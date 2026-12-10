@@ -376,8 +376,9 @@ def seeding_the_table(original):
         original(self)
         # The last run's start, so a task stopped while still queued has no time to stamp. The header reads 0 as no run too.
         self.start_time = 0
-        # The last run's team, so its rows are not redrawn before this run reads its own.
+        # The last run's team and give-up reason, so neither leaks into the run that is starting.
         setattr(self, TEAM_NAMES, None)
+        setattr(self, GAVE_UP, None)
         for key in seeded(self):
             self.info[key] = UNREAD
 
