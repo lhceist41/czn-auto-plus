@@ -99,6 +99,8 @@ Pick a mode on the left. Its settings open on the right. Only one mode runs at a
 
 Every mode also stops once the screen has not changed for five minutes. Most stops send a Windows notification with the reason and what to do. [The few that do not](GUIDE.md#stops-and-notifications) are logged.
 
+Two stops want a restart of the game before you press Start again: Daily on the game's Content Download or Downloading Resources screen, and any mode on a fight whose Fast Forward icon is crossed out. After an in-game download, or while one of the game's tutorials is unfinished, the game can ignore fight input until it restarts. Finish any tutorial the game shows by its own steps first.
+
 **Leave the mouse alone over the game while it runs.** Each click borrows your cursor, so your own mouse movement can land a click somewhere else.
 
 ## What it never does

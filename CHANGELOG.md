@@ -30,6 +30,114 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 
 CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes), and runs on [ok-script](https://github.com/ok-oldking/ok-script) with the [pyappify](https://github.com/ok-oldking/pyappify) installer. Thanks to all of them.
 
+## 2026-12-09
+
+Chaos and Sortie events pick a curse-free Epiphany over a cursed one when the two tie, Daily's Simulation no longer stops over one regenerated Aether point, and a Sortie Risk Modifier saved under its old name stays on. From steve's version, Chaos, Sortie and Story stop when Save Data or Memory Fragments is full, and the Tasks page shows how each run ended.
+
+### What you need to do
+
+- **Full Save Data or Memory Fragments:** when Chaos, Sortie or Story stops because the game says you cannot enter as it exceeds the possession limit of Save Data or Memory Fragments, free some space in the game, then press Start again.
+
+### Changed
+
+- **Chaos Manifestation** and **Sortie:** when two event options tie as Epiphanies, the option that does not also force a Curse card now goes first, both in the order the bot ranks them and when it picks between tied options. Ties between other kinds of options are decided as before.
+- **Daily:** in Simulation, one point of Aether regenerating while Daily waits after pressing Enter no longer counts as a changed formation. Before, the stop for a changed formation fired on it. A formation that changed in any other way still stops Daily, and so does Aether that dropped by anything other than the fight's cost.
+
+### Fixed
+
+- **Sortie:** a Risk Modifier you saved under its old name, "On Ravage, unable to gain AP", is carried over to the game's new name, "On Ravage by allies, unable to gain AP", so it stays on. Before, the settings form could drop it and Sortie would not turn it on.
+
+### From steve's version
+
+- **Chaos Manifestation**, **Sortie** and **Story:** a full Save Data or Memory Fragments collection now stops the run with a Windows notification and a screenshot, saying which one is full and to free some space. Before, the bot pressed Confirm on the game's dialog, which only closed it, and the next Enter opened it again, so the run looped there.
+- **The Tasks page:** the Info table has a new Result row under Log that says how the run ended: **Done**, **Stopped** (you pressed Stop) or **Failed**, each with the run's time, in green, grey and red. A failed run gives its reason on its own line. A mode shows its Info rows before its first run, and each row grows to fit its text.
+- **The run bar:** it names the capture method in use for an emulator too, and for the PC window it names a method your Windows can run.
+
+### Known issues
+
+- **Result row:** when one of CZN Auto+'s own safety stops ends a run for a problem, the Result row can still say **Done**. The Windows notification and the log give the real reason. A fix is planned.
+
+## 2026-12-07
+
+The Card Epiphany screen no longer loops on a PC where one pass of the bot takes over 3 seconds, and it waits afresh for the variants after a re-roll.
+
+### Fixed
+
+- **Chaos Manifestation** and **Sortie:** on a slower PC, where the bot takes over 3 seconds to read the screen once, the Epiphany variant screen could be treated as a new screen on every read, so no variant was ever chosen. The bot now stops waiting for the variants at its first read once 8 seconds have passed since it first read the screen, and then picks from what it sees. The log says so when an Epiphany screen has been waiting for 30 seconds.
+- **Chaos Manifestation** and **Sortie:** after a re-roll, including Epiphany Again, the bot waits afresh for the new variants to deal in. Before, its first read could agree with the variants from before the re-roll, and it tapped one as the old variants left.
+
+## 2026-12-05
+
+Chaos, Story, Sortie and Daily's Simulation stop with a clear message when the game has locked a fight's controls, and Daily's policy approvals drag the stamp more slowly and settle before letting go. From steve's version, Chaos plays Dahlia, a frozen battle ends its turn by the button, garbled card names match by closeness and card rewards wait for the cards to land.
+
+### What you need to do
+
+- **Fights the game has locked:** if a fight shows Fast Forward crossed out and the bot stops on it, close the game and start it again. Finish any tutorial the game shows by its own steps before the next fight. The game locks fights this way while one of its tutorials is unfinished or after an in-game download.
+
+### Changed
+
+- **Daily:** the policy approvals now hold the stamp for half a second after picking it up, move it across the document in 20 small steps over about a second, and rest on the target for a third of a second before letting go. Before, the stamp was dragged in one quick motion, which the game could miss. Which options Daily stamps, and when it leaves a document pending, is unchanged.
+- **Chaos Manifestation**, **Story** and **Sortie:** a fight whose Fast Forward icon is crossed out and whose hand counter reads is a fight the game has locked. The bot now presses no card keys, Enter or E in it, and stops after 30 seconds with a Windows notification that says to close the game, start it again and finish any tutorial the game shows. Before, it kept pressing card keys, Enter and E into the locked fight.
+- **Daily:** in Simulation, the stop on a fight that shows no key hints (R, Ctrl, Q) for 30 seconds now says why. With Fast Forward crossed out the message says the game has locked the fight and tells you to close the game, start it again and finish any tutorial the game shows. With Fast Forward working it tells you to turn on Show Keybinds in the game's Keybinds settings, and no longer asks you to restart the game.
+
+### From steve's version
+
+- **Chaos Manifestation:** Dahlia now has her own play. The bot lays Rendez-vous before the attacks it raises, holds Promise LUV for a turn so the next Anticipation stacks Bind on it, and counts what each card adds to her end-of-turn Blooming Energy hit. The game data is also updated to the December 2 patch.
+- **Chaos Manifestation** and **Sortie:** a frozen battle now ends its turn by clicking the end-turn button. When a fight's screen has not changed for 90 seconds and the end-turn button shows, the bot clicks it once for that stretch instead of pressing E again and again. A fight whose Fast Forward icon is crossed out stops after 30 seconds instead, as above.
+- **Chaos Manifestation**, **Sortie** and **Story:** cards the bot could not read are handled better. A card whose name reads garbled is matched to the real card that its letters are overall closest to, when one is clearly closest. A hand row that reads blank is read again from the row alone, and again once after a play when a card was still rising. Raised cards are played before the turn ends, including one whose name never reads, found from the type label under it. A guessed turn end is taken back when the same hand returns. Cards that open with an Extra Attack now count as that much damage when the bot picks a play, and a Status Ailment that draws a card when played is cleared from the hand like the others.
+- **Chaos Manifestation** and **Sortie:** the Card Reward screen now waits for the cards to land before it picks, as Sortie's Obtain Card screen already did, so a reward is no longer skipped because only the first card had dealt in. Between two cards of the same rarity, a card of one of your team's members now goes first.
+
+## 2026-12-04
+
+Daily stops instead of pressing when a fight or an unlock banner appears where it should not, and stops at once on the game's Content Download. It also claims and closes the Emergency Rescue Protocol check-in popup, and leaves a Potential node 01 that is already at its top.
+
+### What you need to do
+
+- **After an in-game download:** when Daily stops on Content Download or Downloading Resources, finish the download, close the game and start it again before you press Start. After an in-game download the game can ignore fight input until it restarts.
+
+### New
+
+- **Daily:** the Emergency Rescue Protocol check-in popup, which the game shows on the first Lobby of a day with a countdown such as `18d 16h` under its title, is now claimed and closed like the attendance popup. Daily presses today's Claim Reward, takes the reward, and closes the popup with its X. The countdown reads with or without a space, as `18d16h`. When the game shows the other attendance popup after it, that one gets its own claim and its own close.
+- **Daily:** on the title screen, Daily now stops at once, with nothing pressed, when the game shows its Content Download dialog or the Downloading Resources screen. The message tells you to download in the game, then close and restart the game before pressing Start.
+- **Daily:** in Simulation, a fight that shows with none of the R, Ctrl and Q key hints, but with the party's HP and the hand counter at the bottom, now counts as a fight that has shown, whichever dialog or banner covers it. With nothing covering it, Daily presses nothing on it and stops after 30 seconds, saying what to check.
+
+### Changed
+
+- **Daily:** in Simulation, an unlock banner over a result no longer gets its caption pressed. Whenever an unlock banner shows outside the Lobby while a Simulation result (its Stage with Reward or a loss line, or both loss lines), `Retry` or `Next Difficulty` reads, Daily stops with nothing pressed and tells you to go back to the Lobby. This holds with the Simulation setting off and while an entry is under way, and it no longer depends on Stage reading. A banner caption that shows alone during an entry is waited out with nothing pressed, and stops Daily once the screen has stayed unknown for 30 seconds.
+- **Daily:** in Simulation, when the setting was off as a result showed, the Aether and Aether Cells check after the fight now starts counting its 30 seconds once Simulation is back in play. The 30 second wait on a Battle Prep, higher Difficulty or Content locked dialog over a fight now restarts on any plain fight frame, with the Simulation setting off too.
+
+### Fixed
+
+- **Daily:** in Daily's invest step, a Potential node 01 that is already active and shows a greyed `Max Level Reached` button is now treated as having nothing left to buy. Daily leaves it and goes on to the next node and the next Combatant.
+
+## 2026-12-03
+
+Daily's Simulation stops more reliably instead of pressing over a fight, and it still records an entry's result when you switch the setting off mid-entry.
+
+### Changed
+
+- **Daily:** in Simulation, a fight that reads under a dialog or banner is now counted as shown. Once it has shown, Daily presses neither Enter on Battle Prep or the higher Difficulty dialog, nor Auto for as long as the dialog covers the fight. A fight frame that also reads one of those dialog titles no longer leads to an Auto press, and the 5 second wait before Daily presses Auto restarts after any dialog or held screen.
+- **Daily:** in Simulation, a Battle Prep, higher Difficulty or Content locked dialog that stays over a fight for 30 seconds now stops Daily, saves a screenshot of the screen in the app's `logs\unknown` folder and says which dialog it was.
+- **Daily:** in Simulation, the 5 minute limit on a fight now also applies while a dialog or banner caption reads over the fight, unless a result reads on that same frame while Simulation is in play and no unlock banner caption shows, in which case the result is recorded first and the fight is not stopped. The limit stops Daily with a message to check that game Auto is on.
+- **Daily:** in Simulation, a fight that reads under a dialog or banner outside an entry Daily made, or after an entry's result, now stops Daily at once with the fight words, with nothing pressed and with a screenshot saved.
+
+### Fixed
+
+- **Daily:** in Simulation, when you switch the setting off partway through an entry, Daily still records that entry's win or loss when its result shows, still starts the check of Aether and Aether Cells after the fight, and still stops at once, pressing nothing, on a win at a different Stage than the Difficulty it chose. Before, the result of such an entry went unrecorded.
+
+## 2026-12-02
+
+Daily's Simulation stops with the fight's own words, and saves a screenshot, when a fight shows where it should not, and it no longer turns the game's Auto off by pressing it after a dialog covered the lit icon.
+
+### Changed
+
+- **Daily:** in Simulation, a fight that shows outside an entry Daily made, or after an entry's result, now stops Daily with nothing pressed. The message says a fight showed, where the game is and what to do, and a screenshot of the screen is saved in the app's `logs\unknown` folder. This includes a fight that shows on the same frame as Battle Prep or the higher Difficulty dialog.
+- **Daily:** in Simulation, Battle Prep that shows after an entry's result now says so, instead of saying it showed outside an entry.
+
+### Fixed
+
+- **Daily:** in Simulation, a dialog that covers the fight no longer hides its lit Auto icon from Daily. A lit Auto read on any frame of an entry that carries the fight's marks is remembered, so a later frame where the icon looks white no longer leads Daily to press Auto and turn it off. A Battle Prep or higher Difficulty dialog is recognised from its title and Enter alone when the fight's marks read on the same frame, so neither Auto nor Enter is pressed over it.
+
 ## 2026-11-29
 
 Daily's Simulation step no longer stops on its own fight once the game has taken the Aether, the policy approvals now stamp Special Grade documents, and when a run reaches **Stop After This Many Runs**, Chaos waits for the screen the game settles on, so the stop line names it.

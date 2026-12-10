@@ -41,7 +41,7 @@ The **Settings** page holds the settings shared by every mode:
 
 Daily starts on the Lobby and works through the steps below in order. It stops on the Lobby and presses nothing else, apart from the exceptions listed under [When a screen is unknown](#when-a-screen-is-unknown).
 
-1. **Entry popups, attendance and mail.** It closes the Lobby's entry popups, then claims the daily attendance reward and all mail.
+1. **Entry popups, attendance and mail.** It closes the Lobby's entry popups, then claims the daily attendance reward (on the Emergency Rescue Protocol check-in popup too, while the game shows it) and all mail.
 2. **Activity window and Achievements.** It claims the rewards that read ready in two places:
    - the Activity window: Growth Guide, the daily and weekly schedules, and Achievement Log;
    - the Achievement screen: Claim All in each category.
@@ -95,6 +95,7 @@ Daily stops with nothing more pressed:
 - on a dialog;
 - while a spend awaits its outcome;
 - when the screen stays unknown after that press.
+- on the game's Content Download dialog or its Downloading Resources screen, at once. Download in the game, then close and restart the game before you press Start again.
 
 </details>
 
@@ -131,6 +132,7 @@ Limits:
 - A stop before Daily first writes it leaves the file from the run before.
 - A Promotion panel whose button does not read Promotions is left by its back arrow, even when its counter does not read.
 - A Potential node panel whose button does not read Activate is left the same way.
+- A Potential node 01 that is already active, with a greyed Max Level Reached button, counts as done: Daily goes on to the next node and the next Combatant.
 - When the counter does not read, the shortfall is written only once the panel has read the same way for 3 seconds. The finish message says "counter unread" for it.
 
 </details>
@@ -348,6 +350,8 @@ Examples of stops with a message:
 - Skip Tutorial;
 - an unlock banner with Proceed with Tutorial or Go Now;
 - the five-minute stop below;
+- a fight whose Fast Forward icon is crossed out for 30 seconds, in Chaos, Sortie, Story or Daily's Simulation: the game has locked it, so close the game and start it again;
+- the game's dialog saying you cannot enter as it exceeds the possession limit of Save Data or Memory Fragments, in Chaos, Sortie or Story: free some space in the game, then press Start again;
 - Daily's stops;
 - Sortie started on the Lobby;
 - Chaos started where it cannot walk from.
