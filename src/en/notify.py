@@ -158,9 +158,21 @@ def lobby_stop(utils):
         def handle_non_battle_page(task):
             message = LOBBY_STOPS.get(type(task).__name__)
             story = utils.find_box_at_point(task, *LOBBY_STORY_POINT) if message else None
-            handled = original(task)
-            if handled and story is not None and story.name == LOBBY_STORY:
+            lobby = story is not None and story.name == LOBBY_STORY
+            if lobby:
+                # Imported lazily: `dashboard` imports `announce` from here.
+                from src.en.dashboard import GAVE_UP
+                setattr(task, GAVE_UP, message)
+            try:
+                handled = original(task)
+            except BaseException:
+                if lobby:
+                    setattr(task, GAVE_UP, None)
+                raise
+            if handled and lobby:
                 announce(task, message)
+            elif lobby:
+                setattr(task, GAVE_UP, None)
             return handled
 
         return handle_non_battle_page

@@ -13,7 +13,7 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 
 import utils  # noqa: E402
 
-from src.en import handlers, notify  # noqa: E402
+from src.en import dashboard, handlers, notify  # noqa: E402
 from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 
 INSTALLS = 3
@@ -301,6 +301,42 @@ class TestLobbyStop(unittest.TestCase):
               mock.patch.dict(sys.modules, {"ok.task.task": None})):
             notify.apply()
         self.assertIn(notify.install_lobby_stop, registered)
+
+    def test_chaos_and_sortie_lobby_stops_stamp_failed_and_clear_mark_when_unhandled(self):
+        def stamped(class_name, texts):
+            task = mode(class_name, texts)
+            task.info = {}
+            task.enabled = True
+            task.start_time = 1000.0
+            task.executor = types.SimpleNamespace(is_executor_thread=lambda: True)
+            task.info_set = lambda key, value: task.info.__setitem__(key, value)
+            orig_disable = task.disable
+            wrapped_disable = dashboard.stamping_elapsed(
+                lambda running: (setattr(running, "enabled", False), orig_disable()),
+                lambda _: "stamped",
+            )
+            task.disable = lambda: wrapped_disable(task)
+            return task
+
+        for class_name in ("ChaosMode", "SortieMode"):
+            with self.subTest(mode=class_name):
+                task = stamped(class_name, LOBBY)
+                self.assertTrue(self.handler()(task))
+                self.assertEqual(1, task.stops)
+                self.assertEqual([notify.LOBBY_STOPS[class_name]], task.notifications)
+                self.assertEqual(["Failed in stamped", notify.LOBBY_STOPS[class_name]], task.info[dashboard.RESULT].splitlines())
+
+        unhandled = stamped("ChaosMode", LOBBY)
+        self.assertFalse(notify.lobby_stop(utils)(lambda task_: False)(unhandled))
+        self.assertIsNone(getattr(unhandled, dashboard.GAVE_UP, None))
+        self.assertEqual([], unhandled.notifications)
+        self.assertEqual(0, unhandled.stops)
+
+        non_lobby = stamped("ChaosMode", [("Story", 0.884, 0.156) if text == "故事" else (text, x, y) for text, x, y in LOBBY])
+        self.assertTrue(notify.lobby_stop(utils)(lambda task_: (task_.disable(), True)[1])(non_lobby))
+        self.assertIsNone(getattr(non_lobby, dashboard.GAVE_UP, None))
+        self.assertEqual([], non_lobby.notifications)
+        self.assertEqual("Done in stamped", non_lobby.info[dashboard.RESULT])
 
 
 if __name__ == "__main__":
