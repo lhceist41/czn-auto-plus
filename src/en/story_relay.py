@@ -11,9 +11,9 @@ import re
 
 from ok import Logger
 
+from src.en.dashboard import give_up
 from src.en.etched_memory import ENTER_MEMORY_END
 from src.en.handlers import insert_before, loaded, register, wrap
-from src.en.notify import announce
 from src.en.reobserve import REOBSERVE, SAVE_LIMIT_KEY
 from src.en.runs import forgetting, stop
 from src.en.screen import in_region, text_in_region
@@ -205,11 +205,11 @@ def handle_story_chapter_map(task):
         return False
     task.log_info("back on the chapter map, handing it to Story mode")
     stage = vars(task).get(STAGE)
-    task.disable()
     story = mode_named(task, STORY_MODE)
     if story is None:
-        announce(task, NO_STORY)
+        give_up(task, NO_STORY)
         return True
+    task.disable()
     story.enable()
     setattr(story, RETURNED, stage)
     carry_stuck_clock(task, story)

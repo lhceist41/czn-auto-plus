@@ -13,9 +13,9 @@ and the picture changes too much each cycle for the stuck stop to see it. So a s
 
 import re
 
+from src.en.dashboard import give_up
 from src.en.dice import parse_currency
 from src.en.handlers import answering, insert_before, loaded, register, wrap
-from src.en.notify import announce
 from src.en.screen import in_region
 from src.en.spend_guard import cancel_button, folded
 
@@ -88,8 +88,7 @@ def cancelling(task, press):
     press()
     task.sleep(1)
     if cancels >= MAX_CANCELS:
-        announce(task, STOP_MESSAGE)
-        task.disable()
+        give_up(task, STOP_MESSAGE)
 
 
 def no_cards_handler(utils_chaos):

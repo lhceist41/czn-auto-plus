@@ -220,6 +220,17 @@ def failure(task, reason):
     return f"{ended(FAILED, task.info.get(ELAPSED, UNREAD))}\n{reason}"
 
 
+def mark_failed(task, reason):
+    """Stop a run with a Failed result without sending another notification.
+
+    Args:
+        task: The running mode.
+        reason: Why it cannot carry on.
+    """
+    setattr(task, GAVE_UP, reason)
+    task.disable()
+
+
 def give_up(task, reason):
     """Tell the user why a run cannot carry on, and stop it with a Failed result.
 
@@ -228,8 +239,7 @@ def give_up(task, reason):
         reason: Why it cannot carry on.
     """
     announce(task, reason)
-    setattr(task, GAVE_UP, reason)
-    task.disable()
+    mark_failed(task, reason)
 
 
 def present(task, key, value):

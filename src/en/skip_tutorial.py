@@ -16,8 +16,8 @@ from ok import Logger
 from ok.feature.Box import Box
 from ok.task.exceptions import TaskDisabledException
 
+from src.en.dashboard import give_up
 from src.en.handlers import WRAPS
-from src.en.notify import announce
 from src.en.screen import text_in_region
 
 logger = Logger.get_logger(__name__)
@@ -156,9 +156,8 @@ def check(task, points, what):
         return
     x, y = inside[0]
     task.log_info(f"refusing a {what} at ({x / task.width:.3f}, {y / task.height:.3f}): Skip Tutorial shows there")
-    announce(task, STOP_MESSAGE)
     setattr(task, STOPPED, True)
-    task.disable()
+    give_up(task, STOP_MESSAGE)
     raise TaskDisabledException()
 
 

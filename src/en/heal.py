@@ -12,7 +12,6 @@ outside the English tap that would press it.
 from ok import Logger
 
 from src.en.handlers import answering, insert_before, loaded, register, wrap
-from src.en.notify import announce
 from src.en.screen import text_in_region
 
 logger = Logger.get_logger(__name__)
@@ -98,8 +97,9 @@ def paying_credits(handler, utils_chaos):
     """
     def wrapped(task):
         if at_the_trauma_center(task, utils_chaos) and someone_to_treat(task, utils_chaos):
-            announce(task, TREATMENT_MESSAGE if utils_chaos._get_config_value(task, TREAT, True) else HEALING_OFF_MESSAGE)
-            task.disable()
+            # Imported lazily: `dashboard` imports `overrides`, which imports `PAY_CREDITS` from here.
+            from src.en.dashboard import give_up
+            give_up(task, TREATMENT_MESSAGE if utils_chaos._get_config_value(task, TREAT, True) else HEALING_OFF_MESSAGE)
             return True
         with answering(utils_chaos, PAY_CREDITS, lambda task_, setting: True):
             return handler(task)
@@ -210,8 +210,8 @@ def stopping_at_delete(handler, utils_chaos):
     def wrapped(task):
         if not at_delete_memories(task, utils_chaos):
             return handler(task)
-        announce(task, STOP_MESSAGE)
-        task.disable()
+        from src.en.dashboard import give_up
+        give_up(task, STOP_MESSAGE)
         return True
 
     return wrapped

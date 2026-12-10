@@ -3,18 +3,23 @@
 from src.en.notify import announce
 
 
-def stop(task, message):
+def stop(task, message, failed=True):
     """Announce why a mode stops and stop it, pressing nothing more.
 
     Args:
         task: The running mode.
         message: The line to show.
+        failed: False for an expected end, which leaves the Result row at Done.
 
     Returns:
         True, which claims the frame.
     """
-    announce(task, message)
-    task.disable()
+    if failed:
+        from src.en.dashboard import give_up
+        give_up(task, message)
+    else:
+        announce(task, message)
+        task.disable()
     return True
 
 

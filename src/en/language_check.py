@@ -12,6 +12,7 @@ import re
 from ok import Logger
 
 from src.en import game_language
+from src.en.dashboard import mark_failed
 from src.en.handlers import HANDLER_LIST, insert_before, loaded, register, standing_in
 from src.en.runs import forgetting, stop
 
@@ -75,6 +76,7 @@ class Tally:
         # Set once the check has nothing more to do this run, with or without a verdict.
         self.done = False
         self.stopped = False
+        self.reason = None
 
     def add(self, texts):
         """Count one frame's boxes by script, unless this run has counted the same texts before.
@@ -161,7 +163,7 @@ def check_game_language(task):
     tally = vars(task).setdefault(TALLY, Tally())
     if tally.stopped:
         # The loop can come round again before it sees the task disabled.
-        task.disable()
+        mark_failed(task, tally.reason)
         return True
     if tally.done:
         return False
@@ -189,6 +191,7 @@ def check_game_language(task):
         logger.info(f"the game shows {client}, which Game Language {setting} reads")
         return False
     tally.stopped = True
+    tally.reason = message
     return stop(task, message)
 
 

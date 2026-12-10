@@ -8,8 +8,8 @@ ends the run with one last notification instead.
 
 import time
 
+from src.en.dashboard import give_up, mark_failed
 from src.en.handlers import insert_before, loaded, register
-from src.en.notify import announce
 from src.en.stuck import CLOCK, forget
 
 # Past notify's first toast at 60s and short of its repeat at 360s, so the stop is the one notification after it.
@@ -63,8 +63,9 @@ def stopping(utils):
         clock = getattr(task, CLOCK, None)
         if getattr(task, ANNOUNCED, None) != clock:
             setattr(task, ANNOUNCED, clock)
-            announce(task, MESSAGE)
-        task.disable()
+            give_up(task, MESSAGE)
+        else:
+            mark_failed(task, MESSAGE)
         return True
 
     return stop_when_stuck

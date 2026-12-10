@@ -20,8 +20,8 @@ import numpy as np
 from ok import Logger
 
 from src.en import board, cards, ego, fight_log, kits, observe, story, tested
+from src.en.dashboard import give_up
 from src.en.handlers import StandIn, insert_before, loaded, register, replace, standing_in
-from src.en.notify import announce
 from src.en.overrides import SMART_CARD_PLAY
 from src.en.quality import fold, one_edit_apart
 from src.en.screen import centre_of, frame_of, hsv_of, in_region, patch_of, text_in_region
@@ -2097,8 +2097,7 @@ def controls_locked_wait(task, utils_sortie):
     if now - since < LOCKED_CONTROLS_SECONDS:
         return True
     setattr(task, LOCKED_CONTROLS, None)
-    announce(task, LOCKED_CONTROLS_STOP)
-    task.disable()
+    give_up(task, LOCKED_CONTROLS_STOP)
     return True
 
 
@@ -2189,8 +2188,7 @@ def stalling(utils_sortie):
         setattr(task, STALL, (seen, since, now))
         if now - since < STALL_SECONDS:
             return False
-        announce(task, STALL_MESSAGE)
-        task.disable()
+        give_up(task, STALL_MESSAGE)
         return True
 
     return stalled
