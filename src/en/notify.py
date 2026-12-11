@@ -151,8 +151,8 @@ def lobby_stop(utils):
 
     Returns:
         A factory taking `handle_non_battle_page` as installed and returning the handler to run in its place. It stops
-        exactly when upstream's does, and only adds the notice; the Ark City stop and Story's stop stay silent, and
-        Rescue is announced by `spend_guard`, which stops ahead of this.
+        exactly when upstream's does, adding the notice and marking the Result row as failed; the Ark City stop and
+        Story's stop stay silent, and Rescue is announced by `spend_guard`, which stops ahead of this.
     """
     def factory(original):
         def handle_non_battle_page(task):

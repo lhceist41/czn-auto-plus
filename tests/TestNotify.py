@@ -399,6 +399,34 @@ class TestLobbyStop(unittest.TestCase):
             self.assertTrue(self.handler()(already_stopped))
             self.assertIsNone(getattr(already_stopped, dashboard.GAVE_UP, None))
 
+    def test_an_exception_inside_the_lobby_stop_clears_the_mark_and_announces_nothing(self):
+        task = mode("ChaosMode", LOBBY)
+        task.info = {}
+        task.enabled = True
+        task.start_time = 1000.0
+        task.executor = types.SimpleNamespace(is_executor_thread=lambda: True)
+        task.info_set = lambda key, value: task.info.__setitem__(key, value)
+        orig_disable = task.disable
+        wrapped_disable = dashboard.stamping_elapsed(
+            lambda running: (setattr(running, "enabled", False), orig_disable()),
+            lambda _: "stamped",
+        )
+        task.disable = lambda: wrapped_disable(task)
+
+        boom = RuntimeError("ocr failed")
+
+        def failing(running):
+            raise boom
+
+        with self.assertRaises(RuntimeError) as raised:
+            notify.lobby_stop(utils)(failing)(task)
+        self.assertIs(boom, raised.exception)
+        self.assertIsNone(getattr(task, dashboard.GAVE_UP, None))
+        self.assertEqual([], task.notifications)
+        self.assertEqual(0, task.stops)
+        task.disable()
+        self.assertEqual("Done in stamped", task.info[dashboard.RESULT])
+
 
 if __name__ == "__main__":
     unittest.main()
