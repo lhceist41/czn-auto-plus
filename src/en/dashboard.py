@@ -412,13 +412,15 @@ def stamping_elapsed(original, format_elapsed):
         if self.enabled and started:
             clock = format_elapsed(time.time() - started)
             self.info_set(ELAPSED, clock)
+            on_run = self.executor.is_executor_thread()
             reason = getattr(self, GAVE_UP, None)
             if reason:
                 setattr(self, GAVE_UP, None)
+            if on_run and reason:
                 self.info_set(RESULT, failure(self, reason))
             else:
                 # A mode stops itself on the run's own thread, and the Stop buttons come from another.
-                self.info_set(RESULT, ended(DONE if self.executor.is_executor_thread() else STOPPED, clock))
+                self.info_set(RESULT, ended(DONE if on_run else STOPPED, clock))
         return original(self)
 
     return disable_stamped

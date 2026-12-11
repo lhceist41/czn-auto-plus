@@ -1,6 +1,7 @@
 """Check that a run speaks up when it starts, when it finishes, and when it is stuck."""
 
 import sys
+import threading
 import time
 import types
 import unittest
@@ -337,6 +338,66 @@ class TestLobbyStop(unittest.TestCase):
         self.assertIsNone(getattr(non_lobby, dashboard.GAVE_UP, None))
         self.assertEqual([], non_lobby.notifications)
         self.assertEqual("Done in stamped", non_lobby.info[dashboard.RESULT])
+
+    def test_manual_stop_on_another_thread_reads_stopped_and_leaves_no_mark(self):
+        run_thread = threading.current_thread()
+
+        def stamped(class_name, texts):
+            task = mode(class_name, texts)
+            task.info = {}
+            task.enabled = True
+            task.start_time = 1000.0
+            task.executor = types.SimpleNamespace(is_executor_thread=lambda: threading.current_thread() is run_thread)
+            task.info_set = lambda key, value: task.info.__setitem__(key, value)
+            orig_disable = task.disable
+            wrapped_disable = dashboard.stamping_elapsed(
+                lambda running: (setattr(running, "enabled", False), orig_disable()),
+                lambda _: "stamped",
+            )
+            task.disable = lambda: wrapped_disable(task)
+            return task
+
+        # (a) A real second thread stops the task during upstream's log_info inside a Chaos or Sortie Lobby stop.
+        for class_name in ("ChaosMode", "SortieMode"):
+            with self.subTest(stop_during_lobby=class_name):
+                task = stamped(class_name, LOBBY)
+                orig_log = task.log_info
+
+                def stop_from_other_thread(message, notify=False, _task=task, _orig_log=orig_log):
+                    _orig_log(message, notify=notify)
+                    if _task.enabled:
+                        stopper = threading.Thread(target=_task.disable)
+                        stopper.start()
+                        stopper.join()
+
+                task.log_info = stop_from_other_thread
+                self.assertTrue(self.handler()(task))
+                self.assertEqual("Stopped in stamped", task.info[dashboard.RESULT])
+                self.assertIsNone(getattr(task, dashboard.GAVE_UP, None))
+                self.assertEqual([notify.LOBBY_STOPS[class_name]], task.notifications)
+
+        # (b) Another thread disables the task after mark_failed sets the mark.
+        with self.subTest(case="mark_failed raced by another thread"):
+            raced = stamped("ChaosMode", LOBBY)
+            orig_disable = raced.disable
+
+            def disable_on_other_thread():
+                stopper = threading.Thread(target=orig_disable)
+                stopper.start()
+                stopper.join()
+                orig_disable()
+
+            raced.disable = disable_on_other_thread
+            dashboard.mark_failed(raced, "Guard stopped.")
+            self.assertEqual("Stopped in stamped", raced.info[dashboard.RESULT])
+            self.assertIsNone(getattr(raced, dashboard.GAVE_UP, None))
+
+        # (c) Task already disabled before the Lobby handler runs leaves no mark afterwards.
+        with self.subTest(case="already disabled before Lobby handler"):
+            already_stopped = stamped("ChaosMode", LOBBY)
+            already_stopped.enabled = False
+            self.assertTrue(self.handler()(already_stopped))
+            self.assertIsNone(getattr(already_stopped, dashboard.GAVE_UP, None))
 
 
 if __name__ == "__main__":

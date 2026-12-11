@@ -165,14 +165,11 @@ def lobby_stop(utils):
                 setattr(task, GAVE_UP, message)
             try:
                 handled = original(task)
-            except BaseException:
+            finally:
                 if lobby:
                     setattr(task, GAVE_UP, None)
-                raise
             if handled and lobby:
                 announce(task, message)
-            elif lobby:
-                setattr(task, GAVE_UP, None)
             return handled
 
         return handle_non_battle_page
