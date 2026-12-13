@@ -569,6 +569,46 @@ class TestTargetGuardCheck(Relay):
             self.assertEqual("Done in stamped", self.story.info[dashboard.RESULT])
             self.assertEqual([], self.story.notifications)
 
+        with self.subTest(unwrapped="both"):
+            self.reset_modes()
+            self.stamped(self.story)
+            self.stamped(self.chaos)
+            with Modules(
+                utils_story=module("utils_story", [named("handle_enter")]),
+                utils_chaos=module("utils_chaos", [named("handle_auto_stop")], _get_config_value=utils._get_config_value),
+                utils=module("utils", [], _get_config_value=utils._get_config_value),
+            ) as loaded:
+                story_relay.install()
+                for name in story_relay.READERS:
+                    loaded[name]._get_config_value = utils._get_config_value
+                self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+                self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+            expected = guard_health.MESSAGE.format(names="; ".join(f"{story_relay.TAG} ({name})" for name in story_relay.READERS))
+            self.assertEqual([("disable", "StoryMode")], self.journal)
+            self.assertFalse(self.story.enabled)
+            self.assertFalse(self.chaos.enabled)
+            self.assertEqual([expected], self.story.notifications)
+            self.assertEqual([], self.chaos.notifications)
+            self.assertEqual(["Failed in stamped", expected], self.story.info[dashboard.RESULT].splitlines())
+
+        with self.subTest(unwrapped="guard and reader"):
+            self._guards_patch.stop()
+            self.reset_modes()
+            self.stamped(self.story)
+            self.stamped(self.chaos)
+            with mock.patch.object(handlers, "failed", set()), modules_from_guards(omit=(guard_health.CHAOS, guard_health.RESCUE)) as loaded:
+                story_relay.install()
+                loaded["utils_chaos"]._get_config_value = utils._get_config_value
+                self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+                self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+            expected = guard_health.MESSAGE.format(names="; ".join((guard_health.RESCUE.label, f"{story_relay.TAG} (utils_chaos)")))
+            self.assertEqual([("disable", "StoryMode")], self.journal)
+            self.assertFalse(self.story.enabled)
+            self.assertFalse(self.chaos.enabled)
+            self.assertEqual([expected], self.story.notifications)
+            self.assertEqual([], self.chaos.notifications)
+            self.assertEqual(["Failed in stamped", expected], self.story.info[dashboard.RESULT].splitlines())
+
     def test_story_to_chaos_checks_real_guard_list_from_guards(self):
         self._guards_patch.stop()
         self._settings_patch.stop()
