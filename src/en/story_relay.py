@@ -183,7 +183,7 @@ def handle_story_chaos_stage(task):
     chaos = mode_named(task, CHAOS_MODE)
     if chaos is None:
         return stop(task, NO_CHAOS)
-    missing = guard_health.missing(chaos)
+    missing = guard_health.missing(chaos) + missing_settings()
     if missing:
         give_up(task, guard_health.MESSAGE.format(names="; ".join(missing)))
         return True
@@ -240,6 +240,16 @@ def relayed_settings(read):
         return read(task, key, default)
 
     return _get_config_value
+
+
+def missing_settings():
+    """Name any reader whose `_get_config_value` does not carry the relayed-settings wrap.
+
+    Returns:
+        A list of labels, empty when every reader carries `TAG`.
+    """
+    needs = (guard_health.Need(f"{TAG} ({name})", "_get_config_value", tag=TAG, on=name) for name in READERS)
+    return [need.label for need in needs if not guard_health.met(need, [])]
 
 
 def install():

@@ -276,6 +276,12 @@ class Relay(unittest.TestCase):
         self._guards_patch = mock.patch.object(guard_health, "missing", lambda task: [])
         self._guards_patch.start()
         self.addCleanup(self._guards_patch.stop)
+        self._settings_patch = mock.patch.object(story_relay, "missing_settings", lambda: [])
+        self._settings_patch.start()
+        self.addCleanup(self._settings_patch.stop)
+        self.reset_modes()
+
+    def reset_modes(self):
         self.journal = []
         executor = Executor()
         self.story = StoryMode(self.journal, executor)
@@ -425,7 +431,7 @@ class TestTargetGuardCheck(Relay):
 
         # Chaos -> Story with Story missing a safety guard.
         with self.subTest(direction="chaos to story"):
-            self.setUp()
+            self.reset_modes()
             self.relayed()
             self.stamped(self.story)
             self.stamped(self.chaos)
@@ -453,6 +459,46 @@ class TestTargetGuardCheck(Relay):
         self.assertEqual([("disable", "ChaosMode"), ("enable", "StoryMode")], self.journal)
         self.assertEqual("Done in stamped", self.chaos.info[dashboard.RESULT])
         self.assertEqual([], self.chaos.notifications)
+
+    def test_missing_relay_settings_wrap_fails_story_and_never_enables_chaos(self):
+        self._settings_patch.stop()
+        for unwrapped in story_relay.READERS:
+            with self.subTest(unwrapped=unwrapped):
+                self.reset_modes()
+                self.stamped(self.story)
+                self.stamped(self.chaos)
+                with Modules(
+                    utils_story=module("utils_story", [named("handle_enter")]),
+                    utils_chaos=module("utils_chaos", [named("handle_auto_stop")], _get_config_value=utils._get_config_value),
+                    utils=module("utils", [], _get_config_value=utils._get_config_value),
+                ) as loaded:
+                    story_relay.install()
+                    loaded[unwrapped]._get_config_value = utils._get_config_value
+                    self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+                    self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+                expected = guard_health.MESSAGE.format(names=f"{story_relay.TAG} ({unwrapped})")
+                self.assertEqual([("disable", "StoryMode")], self.journal)
+                self.assertFalse(self.story.enabled)
+                self.assertFalse(self.chaos.enabled)
+                self.assertEqual([expected], self.story.notifications)
+                self.assertEqual([], self.chaos.notifications)
+                self.assertEqual(["Failed in stamped", expected], self.story.info[dashboard.RESULT].splitlines())
+
+        with self.subTest(unwrapped="none"):
+            self.reset_modes()
+            self.stamped(self.story)
+            self.stamped(self.chaos)
+            with Modules(
+                utils_story=module("utils_story", [named("handle_enter")]),
+                utils_chaos=module("utils_chaos", [named("handle_auto_stop")], _get_config_value=utils._get_config_value),
+                utils=module("utils", [], _get_config_value=utils._get_config_value),
+            ):
+                story_relay.install()
+                self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+                self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+            self.assertEqual([("disable", "StoryMode"), ("enable", "ChaosMode")], self.journal)
+            self.assertEqual("Done in stamped", self.story.info[dashboard.RESULT])
+            self.assertEqual([], self.story.notifications)
 
 
 class TestStuckClockAcrossTheSwitch(Relay):
