@@ -545,6 +545,35 @@ class TestGuardResults(unittest.TestCase):
         self.assertEqual(1, len(unread.notifications))
         self.assertEqual(["Failed in stamped", unread.notifications[0]], unread.info[dashboard.RESULT].splitlines())
 
+    def test_relay_start_clears_a_stale_give_up_mark_through_info_clear(self):
+        # ok-script's `BaseTask.enable` calls `self.info_clear()`, which runs `dashboard.seeding_the_table`'s `info_clear_seeded`.
+        class RelayTarget(self.Task):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self._clear = dashboard.seeding_the_table(lambda running: running.info.clear())
+
+            def info_clear(self):
+                self._clear(self)
+
+            def enable(self):
+                if not self.enabled:
+                    self.enabled = True
+                    self.info_clear()
+
+        chapter_map = [FakeBox("Chapter 1", 0.500, 0.050, units="fraction"), FakeBox("#05", 0.500, 0.500, units="fraction")]
+        target = RelayTarget(name="StoryMode")
+        target.enabled = False
+        setattr(target, dashboard.GAVE_UP, "Old failure.")
+        source = self.Task(chapter_map, name="ChaosMode")
+        source.executor = types.SimpleNamespace(is_executor_thread=lambda: True, get_task_by_class_name=lambda _: target)
+        setattr(source, story_relay.RELAYED, True)
+        self.assertTrue(story_relay.handle_story_chapter_map(source))
+        self.assertTrue(target.enabled)
+        self.assertIsNone(getattr(target, dashboard.GAVE_UP, None))
+        target.start_time = 2000.0
+        target.disable()
+        self.assertEqual("Done in stamped", target.info[dashboard.RESULT])
+
 
 class TestTeamRows(unittest.TestCase):
     """One row per combatant with their gear, in place of upstream's team and equipment rows.

@@ -357,7 +357,7 @@ class TestLobbyStop(unittest.TestCase):
             task.disable = lambda: wrapped_disable(task)
             return task
 
-        # (a) A real second thread stops the task during upstream's log_info inside a Chaos or Sortie Lobby stop.
+        # A real second thread stops the task during upstream's log_info inside a Chaos or Sortie Lobby stop.
         for class_name in ("ChaosMode", "SortieMode"):
             with self.subTest(stop_during_lobby=class_name):
                 task = stamped(class_name, LOBBY)
@@ -368,7 +368,8 @@ class TestLobbyStop(unittest.TestCase):
                     if _task.enabled:
                         stopper = threading.Thread(target=_task.disable)
                         stopper.start()
-                        stopper.join()
+                        stopper.join(timeout=5)
+                        self.assertFalse(stopper.is_alive())
 
                 task.log_info = stop_from_other_thread
                 self.assertTrue(self.handler()(task))
@@ -376,7 +377,7 @@ class TestLobbyStop(unittest.TestCase):
                 self.assertIsNone(getattr(task, dashboard.GAVE_UP, None))
                 self.assertEqual([notify.LOBBY_STOPS[class_name]], task.notifications)
 
-        # (b) Another thread disables the task after mark_failed sets the mark.
+        # Another thread disables the task after mark_failed sets the mark.
         with self.subTest(case="mark_failed raced by another thread"):
             raced = stamped("ChaosMode", LOBBY)
             orig_disable = raced.disable
@@ -384,7 +385,8 @@ class TestLobbyStop(unittest.TestCase):
             def disable_on_other_thread():
                 stopper = threading.Thread(target=orig_disable)
                 stopper.start()
-                stopper.join()
+                stopper.join(timeout=5)
+                self.assertFalse(stopper.is_alive())
                 orig_disable()
 
             raced.disable = disable_on_other_thread
@@ -392,7 +394,7 @@ class TestLobbyStop(unittest.TestCase):
             self.assertEqual("Stopped in stamped", raced.info[dashboard.RESULT])
             self.assertIsNone(getattr(raced, dashboard.GAVE_UP, None))
 
-        # (c) Task already disabled before the Lobby handler runs leaves no mark afterwards.
+        # Task already disabled before the Lobby handler runs leaves no mark afterwards.
         with self.subTest(case="already disabled before Lobby handler"):
             already_stopped = stamped("ChaosMode", LOBBY)
             already_stopped.enabled = False
