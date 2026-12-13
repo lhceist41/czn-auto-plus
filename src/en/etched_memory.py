@@ -39,7 +39,7 @@ PROCESS_TITLE = "加工记忆"
 REFINE_TITLE = "精密加工记忆"
 # The three rerolled copies of the etched card across Memory Processing, left to right.
 PROCESS_COLUMNS = ((0.140, 0.240, 0.360, 0.840), (0.390, 0.240, 0.610, 0.840), (0.640, 0.240, 0.860, 0.840))
-# Memory Processing's Confirm button, which spends one crystal.
+# Memory Processing's Confirm button, which spends one Shard of Memory.
 CONFIRM = "确认"
 CONFIRM_REGION = (0.780, 0.880, 0.940, 0.980)
 # The etched card in the middle of Memory Refinement, where upstream reads it.
