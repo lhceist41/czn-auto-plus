@@ -12,7 +12,7 @@ from typing import Callable, NamedTuple
 from ok import Logger
 from ok.task.exceptions import TaskDisabledException
 
-from src.en import equipment, farm_restart, heal, language_check, memory_limit, reason, shop_price, sortie_cost, sortie_reason, spend_guard, stuck_stop, zero_system
+from src.en import equipment, etched_memory, farm_restart, heal, language_check, memory_limit, reason, shop_price, sortie_cost, sortie_reason, spend_guard, stuck_stop, zero_system
 from src.en import handlers
 from src.en.dashboard import give_up
 from src.en.handlers import HANDLER_LIST, WRAPS, loaded
@@ -187,6 +187,9 @@ GUARDS = (
         *(tagged(name, farm_restart.TAG) for name in farm_restart.RESTART_BRANCHES),
         tagged("handle_disable_adaptation_distortion", farm_restart.TAG),
     )}, when=farm_restart_on),
+    Guard("End of Memory switch", etched_memory.__name__, (CHAOS,), {CHAOS: (
+        tagged("handle_go_to_memory_end", etched_memory.END_TAG),
+    )}),
     # Named, not imported: `story_relay` imports this module.
     Guard("story relay hand-over", "src.en.story_relay", (STORY,), {STORY: (
         Need("story relay hand-over (handle_story_chaos_stage ahead of handle_enter)", "handle_story_chaos_stage",

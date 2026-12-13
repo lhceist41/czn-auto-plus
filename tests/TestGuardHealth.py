@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from ok.task.exceptions import TaskDisabledException  # noqa: E402
 
-from src.en import claims, equipment, farm_restart, guard_health, handlers, heal, reason, shell, shop_price, sortie_cost, sortie_reason, spend_guard  # noqa: E402
+from src.en import claims, equipment, etched_memory, farm_restart, guard_health, handlers, heal, reason, shell, shop_price, sortie_cost, sortie_reason, spend_guard  # noqa: E402
 from src.en.handlers import WRAPS  # noqa: E402
 
 CHAOS, SORTIE, STORY, DAILY = guard_health.CHAOS, guard_health.SORTIE, guard_health.STORY, guard_health.DAILY
@@ -87,6 +87,7 @@ PINS = {
         *FAINT_MEMORY, *EQUIPMENT, *SHOP_PRICE, *ZERO_SYSTEM,
         *(carrying(name, farm_restart.TAG)
           for name in ("handle_event_task", "handle_card_reward", "handle_disable_adaptation_distortion")),
+        carrying("handle_go_to_memory_end", etched_memory.END_TAG),
         STUCK_STOP, LANGUAGE_CHECK])),
     "SortieMode": ("utils_sortie", dict([
         *spend_pins(CAPTIONS),
@@ -122,6 +123,7 @@ RAISED = {
     "src.en.shop_price": (("shop price check", ("ChaosMode", "SortieMode")),),
     "src.en.zero_system": (("Zero System Codex rules", ("ChaosMode",)),),
     "src.en.farm_restart": (("farm restart off", ("ChaosMode",)),),
+    "src.en.etched_memory": (("End of Memory switch", ("ChaosMode",)),),
     "src.en.story_relay": (("story relay hand-over", ("StoryMode",)),),
     "src.en.stuck_stop": (("stuck stop", ("ChaosMode", "SortieMode", "StoryMode", "DailyMode")),),
     "src.en.language_check": (("Game Language check", ("ChaosMode", "SortieMode", "StoryMode")),),
@@ -603,6 +605,7 @@ class TestGuardHealth(unittest.TestCase):
             "src.en.equipment": ("ChaosMode", "SortieMode"),
             "src.en.shop_price": ("ChaosMode", "SortieMode"),
             "src.en.zero_system": ("ChaosMode",),
+            "src.en.etched_memory": ("ChaosMode",),
             "src.en.story_relay": ("StoryMode",),
             "src.en.stuck_stop": ("ChaosMode", "DailyMode", "SortieMode", "StoryMode"),
             "src.en.language_check": ("ChaosMode", "SortieMode", "StoryMode"),
@@ -616,7 +619,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 37, "SortieMode": 33, "StoryMode": 9, "DailyMode": 3},
+        self.assertEqual({"ChaosMode": 38, "SortieMode": 33, "StoryMode": 9, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):
@@ -705,6 +708,32 @@ class TestGuardHealth(unittest.TestCase):
 
         entries[:] = whole
         self.assert_started(STORY)
+
+    def test_chaos_without_end_of_memory_switch_refuses(self):
+        label = f"{etched_memory.END_TAG} (handle_go_to_memory_end)"
+        entries = self.modules[CHAOS].PAGE_HANDLERS
+        whole = list(entries)
+        self.assert_started(CHAOS)
+
+        with self.subTest(case="wrap removed"):
+            entries[:] = [handler("handle_go_to_memory_end", self.called) if entry.__name__ == "handle_go_to_memory_end" else entry
+                          for entry in whole]
+            self.assert_refused(CHAOS, label)
+            self.assert_started(SORTIE)
+
+        with self.subTest(case="install raised"):
+            entries[:] = [handler("handle_go_to_memory_end", self.called) if entry.__name__ == "handle_go_to_memory_end" else entry
+                          for entry in whole]
+
+            def failing():
+                raise RuntimeError("etched memory install failed")
+
+            handlers.run_installs([from_module(etched_memory.__name__, failing)])
+            self.assert_refused(CHAOS, "End of Memory switch (its install raised)", label)
+            handlers.failed.clear()
+
+        entries[:] = whole
+        self.assert_started(CHAOS)
 
     def test_daily_without_its_rescue_stop_refuses(self):
         entries = self.modules[DAILY].PAGE_HANDLERS
