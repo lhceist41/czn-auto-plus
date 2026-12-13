@@ -383,9 +383,6 @@ msgstr "Randomly disable 1 selection option when acquiring Fates or cards (+5 St
 msgid "Decrease equipment stats by 80%"
 msgstr "Decrease equipment stats by 80% (+4 Stages)"
 
-msgid "刷梦边"
-msgstr "刷梦边"
-
 msgid "半自动剧情模式"
 msgstr "半自动剧情模式"
 
@@ -425,23 +422,11 @@ msgstr "指定记忆卡牌"
 msgid "日文"
 msgstr ""
 
-msgid "是否上传配置"
-msgstr "是否上传配置"
-
-msgid "梦边"
-msgstr "梦边"
-
 msgid "治疗崩溃"
 msgstr "治疗崩溃"
 
-msgid "测试trigger"
-msgstr "测试trigger"
-
 msgid "游戏语言"
 msgstr "游戏语言"
-
-msgid "热门配置"
-msgstr "热门配置"
 
 msgid "生命值大于多少优先闪光(百分比)"
 msgstr "生命值大于多少优先闪光(百分比)"
@@ -478,9 +463,6 @@ msgstr "进入商店"
 
 msgid "选择游戏客户端语言，影响OCR文本匹配"
 msgstr ""
-
-msgid "配置上传"
-msgstr "配置上传"
 
 msgid "闪光优先级"
 msgstr "闪光优先级"

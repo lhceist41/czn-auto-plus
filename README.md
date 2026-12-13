@@ -31,9 +31,9 @@ CZN Auto+ does your daily chores and plays Chaos Manifestation, Sortie and Story
 
 > [!NOTE]
 > CZN Auto+ by lhceist41 is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which
-> started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes). It is built and tested for the
+> started as a fork of ok-kes by [baoxin1100](https://github.com/baoxin1100). It is built and tested for the
 > **Global PC client** only. It has drifted far enough from ok-kes that the Chinese clients will likely run into
-> trouble, so use ok-kes for those.
+> trouble. They are not supported.
 
 ## Disclaimer
 
@@ -159,8 +159,9 @@ Export the logs before you restart the app: it empties its screenshots folder at
 ## Credits
 
 * [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english) - the project CZN Auto+ is built on
-* [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes) - the original project
+* ok-kes by [baoxin1100](https://github.com/baoxin1100) - the original project
 * [ok-script](https://github.com/ok-oldking/ok-script)
+* [ok-script-app](https://github.com/ok-oldking/ok-script-app) - the app template ok-kes started from
 * [OnnxOCR](https://github.com/ok-oldking/OnnxOCR)
 * [pyappify](https://github.com/ok-oldking/pyappify) - the installer, launcher and updater
 

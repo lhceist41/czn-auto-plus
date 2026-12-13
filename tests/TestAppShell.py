@@ -121,14 +121,6 @@ class StoryMode(FakeTask):
     pass
 
 
-class TestTrigger(FakeTask):
-    pass
-
-
-class GetMengbian(FakeTask):
-    pass
-
-
 class FakeTaskManager:
     """The task manager, holding only the flag that decides whether the Script tab is built."""
 
@@ -161,13 +153,6 @@ class TestAppShell(unittest.TestCase):
         executor, _, tasks = moved(ChaosMode, SortieMode, StoryMode)
         self.assertEqual([], executor.trigger_tasks)
         self.assertEqual(tasks, executor.onetime_tasks)
-
-    def test_the_untranslated_upstream_tasks_are_hidden_where_they_stand(self):
-        """`ok_tasks/` stays byte-identical to upstream, so they are hidden rather than removed."""
-        executor, _, tasks = moved(TestTrigger, GetMengbian)
-        for task in tasks:
-            self.assertFalse(task.visible)
-        self.assertEqual(tasks, executor.trigger_tasks)
 
     def test_a_mode_upstream_renames_is_still_promoted(self):
         """Selecting by list membership rather than by name is what keeps a rename from stranding a mode."""
@@ -466,6 +451,21 @@ class TestAboutPage(unittest.TestCase):
             self.assertNotIn("sponsor", links)
         about_tab = import_ui("about.AboutTab", "AboutTab")(config, pyappify_module=types.SimpleNamespace())
         self.assertEqual(["github", "faq", "share"], list(about_tab.link_buttons))
+
+    def test_the_chaos_zero_nightmare_card_opens_this_fork(self):
+        """The framework hardcodes that card with a repository that no longer exists, and every other card stays as it is."""
+        built = []
+        init = shell.to_the_fork(lambda card, name, url, website, parent: built.append((name, url, website)))
+        with mock.patch.object(shell, "og", types.SimpleNamespace(config=config)):
+            init(None, "Chaos Zero Nightmare", shell.FRAMEWORK_CARD_URL, "https://ok-script.com/ok-kes/")
+            init(None, "ok-script", "https://github.com/ok-oldking/ok-script", "https://ok-script.com/")
+        self.assertEqual(
+            [
+                ("Chaos Zero Nightmare", "https://github.com/lhceist41/czn-auto-plus", None),
+                ("ok-script", "https://github.com/ok-oldking/ok-script", "https://ok-script.com/"),
+            ],
+            built,
+        )
 
     def test_the_app_installs_no_sponsor_hook(self):
         source = (REPO_ROOT / "src" / "globals.py").read_text(encoding="utf-8")

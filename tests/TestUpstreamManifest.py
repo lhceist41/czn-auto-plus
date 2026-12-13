@@ -218,5 +218,5 @@ class TestUpstreamManifest(unittest.TestCase):
                 self.assertTrue(hasattr(import_ui(module, owner), name), f"{owner}.{name} is gone")
 
     def test_the_about_tab_still_lists_upstream_by_its_url(self):
-        # shell.py swaps the Chaos Zero Nightmare card by this exact URL. A moved repo puts upstream's link back in silence.
-        self.assertIn(f'"url": "{shell.UPSTREAM_REPO}"', inspect.getsource(import_ui("about.AboutTab", "AboutTab")))
+        # shell.py swaps the Chaos Zero Nightmare card by this exact URL. A changed URL puts the dead link back in silence.
+        self.assertIn(f'"url": "{shell.FRAMEWORK_CARD_URL}"', inspect.getsource(import_ui("about.AboutTab", "AboutTab")))

@@ -8,7 +8,6 @@ from config_io import (
     make_switch_local_config_callback,
     migrate_game_language_config_file,
 )
-from config_sync import check_upload_if_needed, show_hot_configs_dialog
 from utils import (
     reset_all_status,
     _migrate_route_boss_to_elite,
@@ -66,7 +65,6 @@ class SortieMode(TriggerTask):
             "deck": {},
         }
 
-        self._last_upload_time = 0
         self.config_type = {
             '游戏语言': {'type': 'drop_down', 'options': ['简体中文', '繁体中文']},
             '配置操作': {
@@ -74,7 +72,6 @@ class SortieMode(TriggerTask):
                 'buttons': [
                     {'text': '导入配置码', 'callback': make_import_callback(self)},
                     {'text': '导出配置码', 'callback': make_export_callback(self)},
-                    {'text': '热门配置', 'callback': self._show_hot_configs},
                     {'text': '保存配置', 'callback': make_save_local_config_callback(self, 'sortie')},
                     {'text': '切换配置', 'callback': make_switch_local_config_callback(self, 'sortie')},
                 ],
@@ -100,16 +97,8 @@ class SortieMode(TriggerTask):
         _migrate_route_boss_to_elite(self)
         super().enable()
 
-    def _check_upload_if_needed(self):
-        check_upload_if_needed(self, "sortie")
-
-    def _show_hot_configs(self):
-        show_hot_configs_dialog(self, "sortie")
-
     def run(self):
         self.all_texts = _simplify_texts(self.ocr())
         for handle_page in utils_sortie.PAGE_HANDLERS:
             if handle_page(self):
                 return
-        # 帧末尾检查是否需要上传配置
-        self._check_upload_if_needed()

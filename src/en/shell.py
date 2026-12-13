@@ -12,12 +12,9 @@ from src.en.framework import import_ui
 
 logger = Logger.get_logger(__name__)
 
-# Upstream trigger tasks that are scaffolding or were never translated, hidden rather than deleted so that
-# `ok_tasks/` stays byte-identical to upstream. Every other trigger task becomes a mode with a Start button,
-# so a mode upstream renames or adds is picked up without editing a list here.
-HIDDEN = ("TestTrigger", "GetMengbian")
-# Upstream's entry in the About page's Other Projects grid, which the framework hardcodes rather than reading from `links`.
-UPSTREAM_REPO = "https://github.com/baoxin1100/ok-kes"
+# The Chaos Zero Nightmare entry in the About page's Other Projects grid, which the framework hardcodes rather than
+# reading from `links`. It is found by this URL, which is never shown, and opens this fork instead.
+FRAMEWORK_CARD_URL = "https://github.com/baoxin1100/ok-kes"
 
 _patched = False
 
@@ -180,7 +177,7 @@ def to_the_fork(original):
         The replacement.
     """
     def __init__(self, name, url, website=None, parent=None):
-        if url == UPSTREAM_REPO:
+        if url == FRAMEWORK_CARD_URL:
             url, website = og.config["links"]["default"]["github"], None
         original(self, name, url, website, parent)
 
@@ -202,9 +199,7 @@ def restructure(executor, task_manager, communicate):
 
     # `get_all_tasks` hands back a fresh list, so moving tasks between the two underlying lists is safe.
     for task in executor.get_all_tasks():
-        if task.__class__.__name__ in HIDDEN:
-            task.visible = False
-        elif task in executor.trigger_tasks:
+        if task in executor.trigger_tasks:
             to_task(task, executor)
     # The page redraws on a task event and the executor only sends its own, so a pause would otherwise show late.
     communicate.executor_paused.connect(lambda paused: communicate.task.emit(None))

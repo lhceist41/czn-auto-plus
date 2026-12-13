@@ -9,7 +9,6 @@ from config_io import (
     migrate_flash_priority_config_file,
     migrate_game_language_config_file,
 )
-from config_sync import check_upload_if_needed, show_hot_configs_dialog
 from utils import (
     reset_all_status,
     _migrate_route_boss_to_elite,
@@ -89,7 +88,6 @@ class ChaosMode(TriggerTask):
             "deck": {},
         }
 
-        self._last_upload_time = 0
         self.config_type = {
             '游戏语言': {'type': 'drop_down', 'options': ['简体中文', '繁体中文']},
             '配置操作': {
@@ -97,7 +95,6 @@ class ChaosMode(TriggerTask):
                 'buttons': [
                     {'text': '导入配置码', 'callback': make_import_callback(self)},
                     {'text': '导出配置码', 'callback': make_export_callback(self)},
-                    {'text': '热门配置', 'callback': self._show_hot_configs},
                     {'text': '保存配置', 'callback': make_save_local_config_callback(self, 'chaos')},
                     {'text': '切换配置', 'callback': make_switch_local_config_callback(self, 'chaos')},
                 ],
@@ -137,12 +134,6 @@ class ChaosMode(TriggerTask):
         _migrate_route_boss_to_elite(self)
         super().enable()
 
-    def _check_upload_if_needed(self):
-        check_upload_if_needed(self, "chaos")
-
-    def _show_hot_configs(self):
-        show_hot_configs_dialog(self, "chaos")
-
     def run(self):
         # 每帧执行一次 OCR 并转简体, 供各页面处理函数复用
         self.all_texts = _simplify_texts(self.ocr())
@@ -150,5 +141,3 @@ class ChaosMode(TriggerTask):
         for handle_page in utils_chaos.PAGE_HANDLERS:
             if handle_page(self):
                 return
-        # 帧末尾检查是否需要上传配置
-        self._check_upload_if_needed()

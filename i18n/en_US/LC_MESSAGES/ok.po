@@ -280,17 +280,8 @@ msgstr "Sortie"
 msgid "半自动剧情模式"
 msgstr "Story"
 
-msgid "刷梦边"
-msgstr "Farm Dream's Edge"
-
-msgid "梦边"
-msgstr "Dream's Edge"
-
 msgid "梦之边境"
 msgstr "Dream's Edge"
-
-msgid "测试trigger"
-msgstr "Trigger Test"
 
 msgid "配置操作"
 msgstr "Configuration"
@@ -301,20 +292,11 @@ msgstr "Import Config Code"
 msgid "导出配置码"
 msgstr "Export Config Code"
 
-msgid "热门配置"
-msgstr "Popular Configs"
-
 msgid "保存配置"
 msgstr "Save Config"
 
 msgid "切换配置"
 msgstr "Switch Config"
-
-msgid "配置上传"
-msgstr "Config Upload"
-
-msgid "是否上传配置"
-msgstr "Upload Config"
 
 msgid "OCR设置"
 msgstr "OCR Settings"
