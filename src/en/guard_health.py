@@ -187,6 +187,11 @@ GUARDS = (
         *(tagged(name, farm_restart.TAG) for name in farm_restart.RESTART_BRANCHES),
         tagged("handle_disable_adaptation_distortion", farm_restart.TAG),
     )}, when=farm_restart_on),
+    # Named, not imported: `story_relay` imports this module.
+    Guard("story relay hand-over", "src.en.story_relay", (STORY,), {STORY: (
+        Need("story relay hand-over (handle_story_chaos_stage ahead of handle_enter)", "handle_story_chaos_stage",
+             before="handle_enter"),
+    )}),
     Guard("stuck stop", stuck_stop.__name__, (CHAOS, SORTIE, STORY, DAILY),
           {mode: (STUCK_STOP,) for mode in (CHAOS, SORTIE, STORY, DAILY)}),
     Guard("Game Language check", language_check.__name__, (CHAOS, SORTIE, STORY),

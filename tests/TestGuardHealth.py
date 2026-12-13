@@ -101,7 +101,9 @@ PINS = {
          ("before", "handle_sortie_settlement_out_of_reason", "handle_sortie_reward_settlement")),
         *FAINT_MEMORY, *EQUIPMENT, *SHOP_PRICE, STUCK_STOP, LANGUAGE_CHECK])),
     "StoryMode": ("utils_story", dict([
-        *spend_pins(("handle_next_step", "handle_close_page"), taps_and_escape=False), STUCK_STOP, LANGUAGE_CHECK])),
+        *spend_pins(("handle_next_step", "handle_close_page"), taps_and_escape=False),
+        ("story relay hand-over (handle_story_chaos_stage ahead of handle_enter)", ("before", "handle_story_chaos_stage", "handle_enter")),
+        STUCK_STOP, LANGUAGE_CHECK])),
     "DailyMode": ("src.en.daily", dict([("Rescue stop (handle_rescue_screen)", ("name", "handle_rescue_screen", None)),
                                          ("Recharge Aether stop (handle_daily_sim_recharge ahead of handle_daily_sim_formation)", ("before", "handle_daily_sim_recharge", "handle_daily_sim_formation")),
                                          STUCK_STOP])),
@@ -120,6 +122,7 @@ RAISED = {
     "src.en.shop_price": (("shop price check", ("ChaosMode", "SortieMode")),),
     "src.en.zero_system": (("Zero System Codex rules", ("ChaosMode",)),),
     "src.en.farm_restart": (("farm restart off", ("ChaosMode",)),),
+    "src.en.story_relay": (("story relay hand-over", ("StoryMode",)),),
     "src.en.stuck_stop": (("stuck stop", ("ChaosMode", "SortieMode", "StoryMode", "DailyMode")),),
     "src.en.language_check": (("Game Language check", ("ChaosMode", "SortieMode", "StoryMode")),),
 }
@@ -600,6 +603,7 @@ class TestGuardHealth(unittest.TestCase):
             "src.en.equipment": ("ChaosMode", "SortieMode"),
             "src.en.shop_price": ("ChaosMode", "SortieMode"),
             "src.en.zero_system": ("ChaosMode",),
+            "src.en.story_relay": ("StoryMode",),
             "src.en.stuck_stop": ("ChaosMode", "DailyMode", "SortieMode", "StoryMode"),
             "src.en.language_check": ("ChaosMode", "SortieMode", "StoryMode"),
             "src.en.dice": (),
@@ -612,7 +616,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 37, "SortieMode": 33, "StoryMode": 8, "DailyMode": 3},
+        self.assertEqual({"ChaosMode": 37, "SortieMode": 33, "StoryMode": 9, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):
@@ -670,6 +674,37 @@ class TestGuardHealth(unittest.TestCase):
         entries.remove(rescue)
         entries.append(rescue)
         self.assert_refused(STORY, guard_health.RESCUE.label)
+
+    def test_story_without_relay_hand_over_ahead_of_enter_refuses(self):
+        label = "story relay hand-over (handle_story_chaos_stage ahead of handle_enter)"
+        entries = self.modules[STORY].PAGE_HANDLERS
+        whole = list(entries)
+        self.assert_started(STORY)
+
+        with self.subTest(case="removed"):
+            entries[:] = [entry for entry in whole if entry.__name__ != "handle_story_chaos_stage"]
+            self.assert_refused(STORY, label)
+            self.assert_started(CHAOS)
+
+        with self.subTest(case="behind handle_enter"):
+            relay = next((entry for entry in whole if entry.__name__ == "handle_story_chaos_stage"),
+                         handler("handle_story_chaos_stage", self.called))
+            entries[:] = [entry for entry in whole if entry.__name__ != "handle_story_chaos_stage"]
+            entries.append(relay)
+            self.assert_refused(STORY, label)
+
+        with self.subTest(case="install raised"):
+            entries[:] = [entry for entry in whole if entry.__name__ != "handle_story_chaos_stage"]
+
+            def failing():
+                raise RuntimeError("relay install failed")
+
+            handlers.run_installs([from_module("src.en.story_relay", failing)])
+            self.assert_refused(STORY, "story relay hand-over (its install raised)", label)
+            handlers.failed.clear()
+
+        entries[:] = whole
+        self.assert_started(STORY)
 
     def test_daily_without_its_rescue_stop_refuses(self):
         entries = self.modules[DAILY].PAGE_HANDLERS
