@@ -270,6 +270,75 @@ def module(name, handler_list, **attributes):
     return stand_in
 
 
+def modules_from_guards(omit=None):
+    """Build stand-in `utils`, `utils_chaos` and `utils_story` holding every need `guard_health.GUARDS` lists.
+
+    Args:
+        omit: Optional `(mode_module, need)` pair to leave out so `guard_health.missing` reports it.
+
+    Returns:
+        A `Modules` context manager for `utils`, `utils_chaos` and `utils_story`.
+    """
+    attrs = {
+        "utils": {"_get_config_value": utils._get_config_value},
+        guard_health.CHAOS: {"_get_config_value": utils._get_config_value},
+        guard_health.STORY: {},
+    }
+    lists = {}
+    for mode in (guard_health.CHAOS, guard_health.STORY):
+        tags = {}
+        functions = {}
+        before = []
+        order = []
+        for guard in guard_health.GUARDS:
+            if mode not in guard.modes:
+                continue
+            for need in guard.needs.get(mode, ()):
+                if omit == (mode, need):
+                    continue
+                if need.on is not None:
+                    on_attrs = attrs.setdefault(need.on, {})
+                    target = on_attrs.get(need.handler) or named(need.handler)
+                    if need.tag is not None:
+                        setattr(target, handlers.WRAPS, (*getattr(target, handlers.WRAPS, ()), need.tag))
+                    on_attrs[need.handler] = target
+                    continue
+                if need.handler not in order:
+                    order.append(need.handler)
+                if need.function is not None:
+                    functions[need.handler] = need.function
+                if need.tag is not None:
+                    tags.setdefault(need.handler, []).append(need.tag)
+                if need.before is not None:
+                    if need.before not in order:
+                        order.append(need.before)
+                    before.append((need.handler, need.before))
+        for anchor in ("handle_enter", "handle_auto_stop") if mode == guard_health.CHAOS else ("handle_enter",):
+            if anchor not in order:
+                order.append(anchor)
+        for _ in range(len(order)):
+            moved = False
+            for first, second in before:
+                if order.index(first) > order.index(second):
+                    order.remove(first)
+                    order.insert(order.index(second), first)
+                    moved = True
+            if not moved:
+                break
+        entries = []
+        for name in order:
+            entry = functions.get(name) or named(name)
+            if name in tags:
+                setattr(entry, handlers.WRAPS, tuple(tags[name]))
+            entries.append(entry)
+        lists[mode] = entries
+    return Modules(
+        utils=module("utils", [], **attrs["utils"]),
+        utils_chaos=module(guard_health.CHAOS, lists[guard_health.CHAOS], **attrs[guard_health.CHAOS]),
+        utils_story=module(guard_health.STORY, lists[guard_health.STORY], **attrs[guard_health.STORY]),
+    )
+
+
 class Relay(unittest.TestCase):
 
     def setUp(self):
@@ -499,6 +568,72 @@ class TestTargetGuardCheck(Relay):
             self.assertEqual([("disable", "StoryMode"), ("enable", "ChaosMode")], self.journal)
             self.assertEqual("Done in stamped", self.story.info[dashboard.RESULT])
             self.assertEqual([], self.story.notifications)
+
+    def test_story_to_chaos_checks_real_guard_list_from_guards(self):
+        self._guards_patch.stop()
+        self._settings_patch.stop()
+        with mock.patch.object(handlers, "failed", set()):
+            with self.subTest(state="all present"):
+                self.reset_modes()
+                self.stamped(self.story)
+                self.stamped(self.chaos)
+                with modules_from_guards():
+                    story_relay.install()
+                    self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+                    self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+                self.assertEqual([("disable", "StoryMode"), ("enable", "ChaosMode")], self.journal)
+                self.assertEqual("Done in stamped", self.story.info[dashboard.RESULT])
+                self.assertEqual([], self.story.notifications)
+
+            with self.subTest(state="one need removed"):
+                self.reset_modes()
+                self.stamped(self.story)
+                self.stamped(self.chaos)
+                with modules_from_guards(omit=(guard_health.CHAOS, guard_health.RESCUE)):
+                    story_relay.install()
+                    self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+                    self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+                expected = guard_health.MESSAGE.format(names=guard_health.RESCUE.label)
+                self.assertEqual([("disable", "StoryMode")], self.journal)
+                self.assertFalse(self.story.enabled)
+                self.assertFalse(self.chaos.enabled)
+                self.assertEqual([expected], self.story.notifications)
+                self.assertEqual([], self.chaos.notifications)
+                self.assertEqual(["Failed in stamped", expected], self.story.info[dashboard.RESULT].splitlines())
+
+    def test_chaos_to_story_checks_real_guard_list_from_guards(self):
+        self._guards_patch.stop()
+        self._settings_patch.stop()
+        with mock.patch.object(handlers, "failed", set()):
+            with self.subTest(state="all present"):
+                self.reset_modes()
+                self.story.enabled, self.chaos.enabled = False, True
+                setattr(self.chaos, story_relay.RELAYED, True)
+                self.stamped(self.story)
+                self.stamped(self.chaos)
+                with modules_from_guards():
+                    story_relay.install()
+                    self.assertTrue(story_relay.handle_story_chapter_map(self.chaos.show(MAP_AFTER_CHAOS)))
+                self.assertEqual([("disable", "ChaosMode"), ("enable", "StoryMode")], self.journal)
+                self.assertEqual("Done in stamped", self.chaos.info[dashboard.RESULT])
+                self.assertEqual([], self.chaos.notifications)
+
+            with self.subTest(state="one need removed"):
+                self.reset_modes()
+                self.story.enabled, self.chaos.enabled = False, True
+                setattr(self.chaos, story_relay.RELAYED, True)
+                self.stamped(self.story)
+                self.stamped(self.chaos)
+                with modules_from_guards(omit=(guard_health.STORY, guard_health.RESCUE)):
+                    story_relay.install()
+                    self.assertTrue(story_relay.handle_story_chapter_map(self.chaos.show(MAP_AFTER_CHAOS)))
+                expected = guard_health.MESSAGE.format(names=guard_health.RESCUE.label)
+                self.assertEqual([("disable", "ChaosMode")], self.journal)
+                self.assertFalse(self.chaos.enabled)
+                self.assertFalse(self.story.enabled)
+                self.assertEqual([expected], self.chaos.notifications)
+                self.assertEqual([], self.story.notifications)
+                self.assertEqual(["Failed in stamped", expected], self.chaos.info[dashboard.RESULT].splitlines())
 
 
 class TestStuckClockAcrossTheSwitch(Relay):
