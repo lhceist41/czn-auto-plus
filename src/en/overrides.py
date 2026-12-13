@@ -406,7 +406,8 @@ def apply():
     That is the seam upstream itself uses, since `ChaosMode` overrides `load_config` to run its migrations and
     then calls `super()`. It is the one call that happens exactly once per task, and it happens before `Config`
     is built, so a fresh install is seeded with English defaults rather than written in Chinese and corrected
-    afterwards. `ChaosMode.py` and `SortieMode.py` stay byte-identical to upstream, so a merge never conflicts.
+    afterwards. It also keeps the English defaults out of `ChaosMode.py` and `SortieMode.py`, which differ from
+    upstream only by the uploader wiring this fork leaves out, so an upstream edit there conflicts only near it.
     """
     global _applied
     if _applied:

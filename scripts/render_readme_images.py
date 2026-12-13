@@ -111,7 +111,7 @@ def apply_ui_patches():
     """Apply the fork's patches that change how the Tasks page and its forms look, as `src/globals.py` does."""
     from src.en import dashboard, forms, game_language, kept_forms, overrides, picker, sections, task_list, upload
 
-    # `upload` also takes the Configuration row off every mode, and refuses the config upload that row offered.
+    # `upload` also takes the Configuration row off every mode.
     for module in (sections, forms, task_list, kept_forms, picker, dashboard, overrides, game_language, upload):
         module.apply()
 

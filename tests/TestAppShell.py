@@ -250,6 +250,15 @@ class TestAppShell(unittest.TestCase):
         """Configuration Demo Task and Diagnosis Performance Test are gone from the Tasks page."""
         self.assertEqual([], config["onetime_tasks"])
 
+    def test_the_dropped_upstream_tasks_stay_out_of_the_task_folder(self):
+        # The framework loads every ok_tasks/*.py, so either one coming back in a merge would show up as a task that clicks.
+        folder = REPO_ROOT / "ok_tasks"
+        for name in ("GetMengbian", "TestTrigger"):
+            with self.subTest(name=name):
+                self.assertFalse((folder / f"{name}.py").exists())
+                for path in folder.glob("*.py"):
+                    self.assertNotIn(f"class {name}(", path.read_text(encoding="utf-8"))
+
     def test_the_demo_hotkey_setting_is_gone_from_the_settings_page(self):
         names = [option.name for option in config["global_configs"]]
         self.assertNotIn("Game Hotkey Config", names)

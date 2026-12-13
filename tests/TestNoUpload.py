@@ -23,12 +23,15 @@ class TestNoUpload(unittest.TestCase):
 
     def test_no_shipped_code_reaches_the_pool(self):
         """Upstream's uploader posted the config, the win rate and a machine id to a Supabase database."""
+        # The installer packs both entry points beside the two folders (deploy.txt).
+        paths = [REPO_ROOT / "main.py", REPO_ROOT / "main_debug.py"]
         for folder in ("ok_tasks", "src"):
-            for path in (REPO_ROOT / folder).rglob("*.py"):
-                with self.subTest(path=path.relative_to(REPO_ROOT).as_posix()):
-                    source = path.read_text(encoding="utf-8").lower()
-                    self.assertNotIn("supabase", source)
-                    self.assertNotIn("config_sync", source)
+            paths.extend((REPO_ROOT / folder).rglob("*.py"))
+        for path in paths:
+            with self.subTest(path=path.relative_to(REPO_ROOT).as_posix()):
+                source = path.read_text(encoding="utf-8").lower()
+                self.assertNotIn("supabase", source)
+                self.assertNotIn("config_sync", source)
 
     def test_the_configuration_row_is_removed(self):
         # Popping only the form's half would leave the key in every saved config, and only the default's half would leave the buttons.

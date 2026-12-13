@@ -2,7 +2,7 @@
 
 All notable changes to **CZN Auto+** are documented in this file.
 
-CZN Auto+ is automation for the Global PC client of Chaos Zero Nightmare. It is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes). Thanks to both.
+CZN Auto+ is automation for the Global PC client of Chaos Zero Nightmare. It is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of baoxin1100's ok-kes. Thanks to both.
 
 The newest changes come first. Releases are numbered `vMAJOR.MINOR.PATCH` from `v1.0.0` on, and each release has a section headed with its version, for example `## v1.0.0`; that section is also the release's notes on GitHub. The sections headed with a date, written as `YYYY-MM-DD`, are the days changes reached the project before the first release. Each section opens with a one-line summary, then lists what you need to do, what is new, changed and fixed, what came in from steve's version, and known issues when there are any. The layout is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
@@ -28,7 +28,7 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 - **Updates:** by default the app updates itself from this repository's releases when it starts, never from or to steve's version. You can switch to manual updates or pick a version on the About page.
 - **Bug reports:** [open a bug report](https://github.com/lhceist41/czn-auto-plus/issues/new/choose) with your version from the About page and the log zip from **Export Logs**.
 
-CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes), and runs on [ok-script](https://github.com/ok-oldking/ok-script) with the [pyappify](https://github.com/ok-oldking/pyappify) installer. Thanks to all of them.
+CZN Auto+ is built on [steve1316/ok-czn-english](https://github.com/steve1316/ok-czn-english), which started as a fork of baoxin1100's ok-kes, and runs on [ok-script](https://github.com/ok-oldking/ok-script) with the [pyappify](https://github.com/ok-oldking/pyappify) installer. Thanks to all of them.
 
 ## 2026-12-09
 
