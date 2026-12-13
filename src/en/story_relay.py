@@ -11,6 +11,7 @@ import re
 
 from ok import Logger
 
+from src.en import guard_health
 from src.en.dashboard import give_up
 from src.en.etched_memory import ENTER_MEMORY_END
 from src.en.handlers import insert_before, loaded, register, wrap
@@ -182,6 +183,10 @@ def handle_story_chaos_stage(task):
     chaos = mode_named(task, CHAOS_MODE)
     if chaos is None:
         return stop(task, NO_CHAOS)
+    missing = guard_health.missing(chaos)
+    if missing:
+        give_up(task, guard_health.MESSAGE.format(names="; ".join(missing)))
+        return True
     task.log_info("Chaos stage Team Formation, handing the run to Chaos mode")
     # Story first: two modes enabled at once take turns on the same screen, and Chaos's own start leaves Story running.
     task.disable()
@@ -203,12 +208,16 @@ def handle_story_chapter_map(task):
     """
     if not getattr(task, RELAYED, False) or not chapter_map(task):
         return False
-    task.log_info("back on the chapter map, handing it to Story mode")
     stage = vars(task).get(STAGE)
     story = mode_named(task, STORY_MODE)
     if story is None:
         give_up(task, NO_STORY)
         return True
+    missing = guard_health.missing(story)
+    if missing:
+        give_up(task, guard_health.MESSAGE.format(names="; ".join(missing)))
+        return True
+    task.log_info("back on the chapter map, handing it to Story mode")
     task.disable()
     story.enable()
     setattr(story, RETURNED, stage)

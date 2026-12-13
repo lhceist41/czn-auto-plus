@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 import utils  # noqa: E402
 from ok.task.TaskExecutor import TaskExecutor  # noqa: E402
 
-from src.en import handlers, loot_cards, reobserve, shell, story, story_relay, stuck, stuck_stop, zero_system  # noqa: E402
+from src.en import dashboard, guard_health, handlers, loot_cards, reobserve, shell, story, story_relay, stuck, stuck_stop, zero_system  # noqa: E402
 from src.en.runs import forgetting  # noqa: E402
 from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 
@@ -273,6 +273,9 @@ def module(name, handler_list, **attributes):
 class Relay(unittest.TestCase):
 
     def setUp(self):
+        self._guards_patch = mock.patch.object(guard_health, "missing", lambda task: [])
+        self._guards_patch.start()
+        self.addCleanup(self._guards_patch.stop)
         self.journal = []
         executor = Executor()
         self.story = StoryMode(self.journal, executor)
@@ -388,6 +391,68 @@ class TestHandBack(Relay):
         self.assertTrue(story_relay.handle_story_chapter_map(self.chaos.show(MAP_AFTER_CHAOS)))
         self.assertEqual([("disable", "ChaosMode")], self.journal)
         self.assertEqual([story_relay.NO_STORY], self.chaos.notifications)
+
+
+class TestTargetGuardCheck(Relay):
+    """A relay into a mode missing a safety guard stops the source as Failed instead of disabling it as Done first."""
+
+    @staticmethod
+    def stamped(task):
+        task.info = {}
+        task.start_time = START
+        task.executor.is_executor_thread = lambda: True
+        task.info_set = lambda key, value: task.info.__setitem__(key, value)
+        orig_disable = task.disable
+        wrapped = dashboard.stamping_elapsed(lambda running: orig_disable(), lambda _: "stamped")
+        task.disable = lambda: wrapped(task)
+        return task
+
+    def test_missing_guard_on_target_fails_source_and_never_enables_target(self):
+        # Story -> Chaos with Chaos missing a safety guard.
+        with self.subTest(direction="story to chaos"):
+            self.stamped(self.story)
+            self.stamped(self.chaos)
+            with mock.patch.object(guard_health, "missing", lambda task: ["stuck stop (stop_when_stuck)"] if task is self.chaos else []):
+                self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+                self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+            expected = guard_health.MESSAGE.format(names="stuck stop (stop_when_stuck)")
+            self.assertEqual([("disable", "StoryMode")], self.journal)
+            self.assertFalse(self.story.enabled)
+            self.assertFalse(self.chaos.enabled)
+            self.assertEqual([expected], self.story.notifications)
+            self.assertEqual([], self.chaos.notifications)
+            self.assertEqual(["Failed in stamped", expected], self.story.info[dashboard.RESULT].splitlines())
+
+        # Chaos -> Story with Story missing a safety guard.
+        with self.subTest(direction="chaos to story"):
+            self.setUp()
+            self.relayed()
+            self.stamped(self.story)
+            self.stamped(self.chaos)
+            with mock.patch.object(guard_health, "missing", lambda task: ["stuck stop (stop_when_stuck)"] if task is self.story else []):
+                self.assertTrue(story_relay.handle_story_chapter_map(self.chaos.show(MAP_AFTER_CHAOS)))
+            expected = guard_health.MESSAGE.format(names="stuck stop (stop_when_stuck)")
+            self.assertEqual([("disable", "ChaosMode")], self.journal)
+            self.assertFalse(self.chaos.enabled)
+            self.assertFalse(self.story.enabled)
+            self.assertEqual([expected], self.chaos.notifications)
+            self.assertEqual([], self.story.notifications)
+            self.assertEqual(["Failed in stamped", expected], self.chaos.info[dashboard.RESULT].splitlines())
+
+    def test_all_guards_present_relays_both_directions_with_source_reading_done(self):
+        self.stamped(self.story)
+        self.stamped(self.chaos)
+        self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+        self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+        self.assertEqual([("disable", "StoryMode"), ("enable", "ChaosMode")], self.journal)
+        self.assertEqual("Done in stamped", self.story.info[dashboard.RESULT])
+        self.assertEqual([], self.story.notifications)
+
+        self.journal.clear()
+        self.assertTrue(story_relay.handle_story_chapter_map(self.chaos.show(MAP_AFTER_CHAOS)))
+        self.assertEqual([("disable", "ChaosMode"), ("enable", "StoryMode")], self.journal)
+        self.assertEqual("Done in stamped", self.chaos.info[dashboard.RESULT])
+        self.assertEqual([], self.chaos.notifications)
 
 
 class TestStuckClockAcrossTheSwitch(Relay):
