@@ -366,7 +366,7 @@ class TestLobbyStop(unittest.TestCase):
                 def stop_from_other_thread(message, notify=False, _task=task, _orig_log=orig_log):
                     _orig_log(message, notify=notify)
                     if _task.enabled:
-                        stopper = threading.Thread(target=_task.disable)
+                        stopper = threading.Thread(target=_task.disable, daemon=True)
                         stopper.start()
                         stopper.join(timeout=5)
                         self.assertFalse(stopper.is_alive())
@@ -383,7 +383,7 @@ class TestLobbyStop(unittest.TestCase):
             orig_disable = raced.disable
 
             def disable_on_other_thread():
-                stopper = threading.Thread(target=orig_disable)
+                stopper = threading.Thread(target=orig_disable, daemon=True)
                 stopper.start()
                 stopper.join(timeout=5)
                 self.assertFalse(stopper.is_alive())
