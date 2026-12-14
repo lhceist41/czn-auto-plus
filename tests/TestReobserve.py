@@ -1,4 +1,5 @@
-"""Check that the Chaos start page and Zero System Codices are rerolled for a blacklisted modifier, within what may be spent.
+"""Check that the Chaos start page and Zero System Codices are rerolled for a blacklisted modifier, within what may be spent,
+and that Delegate spends only free uses.
 
 The panel boxes are the OCR of the Celestial Bulwark start page on the Global client, 2026-10-29, and of the Zero System
 screens, 2026-11-19.
@@ -8,10 +9,12 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from src.en import delegate  # noqa: E402
 from src.en.reobserve import MODIFIER_BLACKLIST, REOBSERVE, SAVE_LIMIT_KEY, modifiers_in, reobserving  # noqa: E402
 from src.en.zero_system import (ANY, CHAOS_MERGE, CODEX, CODEX_MERGE, CODEX_SEASON, CONFIRM, MAX_MERGES, NORMAL_MERGE, REROLL, SLOTS,  # noqa: E402
                                 hunt_of, judge, merge_handler, obtained_handler, select_handler)
@@ -248,6 +251,26 @@ class TestZeroSystem(unittest.TestCase):
         for chaos, reasons in (("The Kaleidoscope Hatchery", []), ("The Blue Pot", ["season none is not A Promise Upon the Snow"])):
             with self.subTest(chaos):
                 self.assertEqual(reasons, judge(task, chaos, None, 140, [], hunt_of(task), ZERO_UTILS_CHAOS).reasons)
+
+
+class TestDelegate(unittest.TestCase):
+    """A paid Delegation Module costs the player something, so only the free ones are ever used."""
+
+    def task(self, *boxes):
+        return types.SimpleNamespace(all_texts=list(boxes), width=WIDTH, height=HEIGHT, click_box=mock.Mock(), sleep=mock.Mock())
+
+    def test_delegate_is_tapped_only_while_marked_free(self):
+        button = FakeBox("Delegate", 0.755, 0.915)
+        for why, boxes, tapped in (("free", [button, FakeBox("Free", 0.650, 0.915)], True), ("no tag", [button], False)):
+            with self.subTest(why):
+                task = self.task(*boxes)
+                self.assertEqual(tapped, delegate.handle_delegate(task))
+                self.assertEqual(int(tapped), task.click_box.call_count)
+
+    def test_the_paid_popup_is_not_confirmed(self):
+        task = self.task(FakeBox("Use a Command Delegation Module?", 0.5, 0.56, width=600), FakeBox("Enter", 0.66, 0.67))
+        self.assertFalse(delegate.handle_delegate_confirm(task))
+        task.click_box.assert_not_called()
 
 
 if __name__ == "__main__":
