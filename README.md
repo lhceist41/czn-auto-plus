@@ -41,6 +41,7 @@
    - For Chaos Manifestation, turn on the game's automatic combat and story playback.
 4. **Pick the PC game or your emulator** in the app.
 5. **Pick a mode** on the **Tasks** page and press **Run task**.
+   - For Chaos, open the one you want to farm first, Event Chaos included. Started from the home screen, the mode stops itself.
 
 ## The Tasks page
 
