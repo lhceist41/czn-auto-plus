@@ -19,7 +19,7 @@ class Globals(QObject):
         from src.ui.SponsorDialog import install_sponsor_dialog
         from src.en import (  # noqa: E501
             android, battle, boss, claims, cursor, dashboard, deck, delegate, desire, devices, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_start, fates, forms, frame_log, game_language, heal,
-            humanize, kept_forms, log_text, loot_cards, meditation, memory_limit, monitors, navigation, obtain, observe, ocr_text, overrides, persona, picker, piles, pins, reobserve, remote, rest,
+            humanize, kept_forms, log_text, loot_cards, meditation, memory_limit, monitors, navigation, obtain, observe, ocr_text, overrides, pauses, persona, picker, piles, pins, reobserve, remote, rest,
             rewards, storage_full, sections, reason, route, shell, shop, shutdown, sortie_loop, stall, story, summary, task_list, templates, notify, stuck, upload, zero_system,
         )
 
@@ -82,6 +82,8 @@ class Globals(QObject):
         rest.apply()
         meditation.apply()
         obtain.apply()
+        # After the modules wrapping the same handlers, so their own waits are inside the cap too.
+        pauses.apply()
         memory_limit.apply()
         storage_full.apply()
         summary.apply()
