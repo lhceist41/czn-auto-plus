@@ -12,6 +12,7 @@ import time
 from ok import Logger
 
 from src.en import cards
+from src.en import pauses
 from src.en.handlers import answering, loaded, register, standing_in, wrap
 from src.en.rest import GATED_ON_FLAG as SAFE_ZONES
 from src.en.screen import in_region, lines_in, text_in_region
@@ -326,6 +327,7 @@ def install(utils):
     wrap(utils, "handle_shop", lambda handler: reading_names_whole(handler, utils), NAMES_TAG)
     wrap(utils, "handle_shop", lambda handler: never_paying(handler, utils), NEVER_PAID_TAG)
     wrap(utils, "handle_shop", marking_removal, REMOVAL_TAG)
+    pauses.shorten("utils", "handle_shop")
     wrap(utils, "select_card", lambda select_card: basic_only(select_card, utils), BASIC_TAG)
     for module_name, handler_name in SAFE_ZONES.items():
         wrap(loaded(module_name), handler_name, lambda handler: skipping_poor_shop(handler, utils), ENTRY_TAG)
