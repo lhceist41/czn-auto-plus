@@ -1,8 +1,8 @@
 """Serve a debug run's frame, OCR and settings on localhost, and take clicks between its frames.
 
 `main_debug.py` answers a few JSON commands for `scripts/czn_mcp.py`, so a screen can be read and a button pressed with
-nobody at the desk. Clicks queue for a handler at the top of every mode's list, so they land on the bot's own thread
-between frames and never race its handlers. Release runs never start it.
+nobody at the desk. While a mode runs, commands queue for a handler at the top of its list. Otherwise they run as an
+executor job, connecting the device first. Either way they land on the bot's own thread. Release runs never start it.
 """
 
 import base64
@@ -10,6 +10,7 @@ import concurrent.futures
 import http.server
 import json
 import queue
+import re
 import threading
 import time
 
@@ -22,13 +23,14 @@ from src.en import frame_log
 from src.en.framework import import_ui
 from src.en.handlers import each_list, register
 from src.en.screen import centre_of
+from src.en.screen import in_region
 
 logger = Logger.get_logger(__name__)
 
 # Loopback only, so nothing off this machine can reach it. `scripts/czn_mcp.py` carries the same address.
 HOST = "127.0.0.1"
 PORT = 47821
-# Seconds an action waits for the bot's page loop. A battle keeps the loop for its whole length.
+# Seconds an action waits for the bot's thread. A battle keeps a mode's page loop for its whole length.
 ACTION_TIMEOUT = 15
 # Seconds the bot waits after a remote click or key before reading the next frame.
 AFTER_INPUT = 1
@@ -37,13 +39,17 @@ QUALITY = 90
 # The task a settings command reads when none is named.
 DEFAULT_TASK = "ChaosMode"
 # The functions below a request may name, so a path can never reach anything else in the module.
-COMMANDS = ("ping", "status", "screenshot", "texts", "click", "press_key", "hold", "settings", "set_setting", "set_running")
+COMMANDS = ("ping", "status", "connect", "screenshot", "texts", "click", "long_press", "swipe", "scroll", "press_key", "hold", "settings",
+            "set_setting", "set_running")
 # Seconds since the last request before the title bar stops saying the MCP bridge is connected.
 STALE = 15
 # How often, in milliseconds, the title bar is brought up to date.
 TITLE_CHECK = 2000
 # Most bytes a request's body may have, so a huge Content-Length cannot hold the handler.
 BODY_LIMIT = 1 << 20
+# Caps on one long press and one scroll, so a single command always ends inside `ACTION_TIMEOUT`.
+MAX_PRESS = 5
+MAX_NOTCHES = 20
 
 # Actions waiting for the bot's thread, as `(action, future)` pairs.
 _actions = queue.Queue()
@@ -172,24 +178,74 @@ def install():
 
 
 def on_bot_thread(action):
-    """Queue an action for `handle_remote` and wait for it to run.
+    """Run an action on the bot's thread and wait for it.
+
+    A running task owns that thread, so the action queues for `handle_remote`. With none running it goes in as an executor
+    job, after connecting the device.
 
     Args:
-        action: Takes the running mode task. Its return value is passed back.
+        action: Takes a task to act through. Its return value is passed back.
 
     Returns:
         What `action` returned.
 
     Raises:
-        TimeoutError: The page loop did not come round in `ACTION_TIMEOUT` seconds. The action is dropped, not left queued.
+        TimeoutError: The action did not run in `ACTION_TIMEOUT` seconds. It is dropped, not left queued.
     """
-    future = concurrent.futures.Future()
-    _actions.put((action, future))
+    from ok import og
+
+    executor = og.executor
+    if executor is None or executor.current_task is not None:
+        future = concurrent.futures.Future()
+        _actions.put((action, future))
+        cancel = future.cancel
+    else:
+        task = _hands()
+
+        def run():
+            _ensure_device()
+            return action(task)
+
+        job = executor.submit(run, name="remote")
+        future, cancel = job.future, lambda: executor.cancel_job(job)
     try:
         return future.result(ACTION_TIMEOUT)
     except concurrent.futures.TimeoutError:
-        future.cancel()
-        raise TimeoutError(f"the page loop did not come round in {ACTION_TIMEOUT}s - no mode is running, or a battle has the loop")
+        cancel()
+        raise TimeoutError(f"the bot's thread did not run it in {ACTION_TIMEOUT}s - a battle likely has the page loop")
+
+
+def _hands():
+    """Pick a task to call `click`, `ocr` and friends through, since every task shares one executor and device.
+
+    Raises:
+        RuntimeError: No task is registered.
+    """
+    tasks = _executor().get_all_tasks()
+    if not tasks:
+        raise RuntimeError("no task is registered to act through")
+    return tasks[0]
+
+
+def _ensure_device():
+    """Connect the selected device if capture is not running yet, the way the Start button would.
+
+    Raises:
+        RuntimeError: No device is selected, its game or emulator is not running, or it could not be connected.
+    """
+    from ok import og
+
+    if _executor().connected():
+        return
+    og.device_manager.do_refresh(True)
+    device = og.device_manager.get_preferred_device()
+    if device is None:
+        raise RuntimeError("no device selected - pick the game window or emulator in the app")
+    # `start_device` launches a device that is not running. The Start button skips it when `start_exe` is off, so this refuses instead.
+    if not device["connected"] and not og.app.start_controller.start_exe:
+        raise RuntimeError("the game or its emulator is not running - start it, then connect again")
+    if not og.app.start_controller.start_device(initial_refresh_done=True):
+        raise RuntimeError("the selected device could not be connected - see the app log")
 
 
 def _executor():
@@ -230,6 +286,7 @@ def status():
     current = executor.current_task
     return {
         "running": type(current).__name__ if current is not None else None,
+        "connected": executor.connected(),
         "held": _held.is_set(),
         # The app's own Pause, which stops the bot without touching the hold.
         "paused": bool(executor.paused or getattr(current, "paused", False)),
@@ -238,31 +295,81 @@ def status():
     }
 
 
+def connect():
+    """Connect the selected device on the bot's thread, then report status.
+
+    Connecting captures a check frame, and BitBlt capture then works only on the thread that took it, hence the job.
+    """
+    if not _executor().connected():
+        on_bot_thread(lambda task: None)
+    return status()
+
+
+def _mode_has_the_screen():
+    """Whether a mode is running and not held, so reads should take what it last saw rather than interrupt it."""
+    from ok import og
+
+    executor = og.executor
+    return executor is None or (executor.current_task is not None and not _held.is_set())
+
+
 def screenshot():
-    """Return the frame the bot last read, as base64 JPEG.
+    """Return a fresh frame as base64 JPEG, or the frame a running mode last read.
 
     Raises:
         RuntimeError: Nothing has been captured yet.
     """
-    frame = frame_log.latest()
+    frame = None
+    if not _mode_has_the_screen():
+        try:
+            frame = on_bot_thread(lambda task: task.next_frame())
+        except TimeoutError:
+            logger.debug("no fresh frame in time, sending the last one")
+    if frame is None:
+        frame = frame_log.latest()
     if frame is None:
         raise RuntimeError("no frame captured yet")
     _, jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, QUALITY])
     return {"jpeg": base64.b64encode(jpeg.tobytes()).decode("ascii"), "width": frame.shape[1], "height": frame.shape[0]}
 
 
-def texts():
-    """Return the text the running mode read on its last page-loop frame, with centres as fractions of the frame.
+def texts(x=0.0, y=0.0, to_x=1.0, to_y=1.0, match=None):
+    """Return the text in a region, with centres as fractions of the frame.
+
+    A running mode that is not held answers with what it read on its last page-loop frame. Otherwise a fresh frame is read.
+
+    Args:
+        x: Left edge of the region, as a fraction of the frame width.
+        y: Top edge of the region, as a fraction of the frame height.
+        to_x: Right edge of the region, as a fraction of the frame width.
+        to_y: Bottom edge of the region, as a fraction of the frame height.
+        match: Optional regex from the tool call. Only texts matching it are returned.
+
+    Returns:
+        One `{text, x, y, confidence}` per box.
 
     Raises:
-        RuntimeError: The running task keeps no OCR pass, which also covers no task running.
+        RuntimeError: The running mode keeps no OCR pass.
     """
-    task = _executor().current_task
-    boxes = getattr(task, "all_texts", None)
-    if boxes is None:
-        raise RuntimeError("the running task keeps no OCR pass")
-    centres = [centre_of(box, task.width, task.height) for box in boxes]
-    return [{"text": box.name, "x": round(x, 3), "y": round(y, 3)} for box, (x, y) in zip(boxes, centres)]
+    def read(task):
+        task.next_frame()
+        return task.ocr(x, y, to_x, to_y), task.width, task.height
+
+    if _mode_has_the_screen():
+        task = _executor().current_task
+        boxes = getattr(task, "all_texts", None)
+        if boxes is None:
+            raise RuntimeError("the running task keeps no OCR pass")
+        width, height = task.width, task.height
+    else:
+        boxes, width, height = on_bot_thread(read)
+    pattern = re.compile(match, re.IGNORECASE) if match else None
+    found = []
+    for box in boxes:
+        centre_x, centre_y = centre_of(box, width, height)
+        if in_region(box, (x, y, to_x, to_y), width, height) and (pattern is None or pattern.search(box.name)):
+            found.append({"text": box.name, "x": round(centre_x, 3), "y": round(centre_y, 3), "confidence": round(box.confidence, 3)})
+    return found
 
 
 def _send(label, act):
@@ -270,14 +377,28 @@ def _send(label, act):
 
     Args:
         label: What the log line calls the input.
-        act: Takes the running mode task and sends the input.
+        act: Takes a task to act through and sends the input.
     """
     def sending(task):
         logger.info(f"remote {label}")
         act(task)
+        task.sleep(AFTER_INPUT)
 
     on_bot_thread(sending)
     return label
+
+
+def _check_point(*coordinates):
+    """Refuse a coordinate given in pixels rather than as a fraction.
+
+    Args:
+        coordinates: Positions from a tool call.
+
+    Raises:
+        ValueError: One is outside 0 to 1.
+    """
+    if not all(0 <= at <= 1 for at in coordinates):
+        raise ValueError("positions are fractions of the frame, from 0 to 1")
 
 
 def click(x, y):
@@ -287,9 +408,65 @@ def click(x, y):
         x: Horizontal position as a fraction of the frame, 0 to 1.
         y: Vertical position as a fraction of the frame, 0 to 1.
     """
-    if not (0 <= x <= 1 and 0 <= y <= 1):
-        raise ValueError("x and y are fractions of the frame, from 0 to 1")
-    return _send(f"click at ({x:.3f}, {y:.3f})", lambda task: task.click(x, y, after_sleep=AFTER_INPUT))
+    _check_point(x, y)
+    return _send(f"click at ({x:.3f}, {y:.3f})", lambda task: task.click_relative(x, y))
+
+
+def long_press(x, y, seconds=2.0):
+    """Hold the left button or a finger on one point.
+
+    Args:
+        x: Horizontal position as a fraction of the frame, 0 to 1.
+        y: Vertical position as a fraction of the frame, 0 to 1.
+        seconds: How long to hold, at most `MAX_PRESS`.
+    """
+    _check_point(x, y)
+    if not 0 < seconds <= MAX_PRESS:
+        raise ValueError(f"seconds is more than 0 and at most {MAX_PRESS}")
+
+    def act(task):
+        task.mouse_down(int(x * task.width), int(y * task.height))
+        try:
+            task.sleep(seconds)
+        finally:
+            task.mouse_up()
+
+    return _send(f"long press at ({x:.3f}, {y:.3f}) for {seconds}s", act)
+
+
+def swipe(from_x, from_y, to_x, to_y, duration=0.5):
+    """Swipe between two points given as fractions of the frame.
+
+    Args:
+        from_x: Start horizontal position, 0 to 1.
+        from_y: Start vertical position, 0 to 1.
+        to_x: End horizontal position, 0 to 1.
+        to_y: End vertical position, 0 to 1.
+        duration: Seconds the swipe takes.
+    """
+    _check_point(from_x, from_y, to_x, to_y)
+
+    label = f"swipe ({from_x:.3f}, {from_y:.3f}) -> ({to_x:.3f}, {to_y:.3f})"
+    return _send(label, lambda task: task.swipe_relative(from_x, from_y, to_x, to_y, duration=duration))
+
+
+def scroll(count, x=0.5, y=0.5):
+    """Scroll at a point, as the mouse wheel would.
+
+    Args:
+        count: Wheel notches, at most `MAX_NOTCHES` either way. Positive scrolls up, negative scrolls down.
+        x: Horizontal position as a fraction of the frame, 0 to 1.
+        y: Vertical position as a fraction of the frame, 0 to 1.
+    """
+    _check_point(x, y)
+    if not 0 < abs(count) <= MAX_NOTCHES:
+        raise ValueError(f"count is a number of notches, at most {MAX_NOTCHES} either way")
+
+    def act(task):
+        task.move_relative(x, y)
+        task.scroll_relative(x, y, count)
+
+    return _send(f"scroll {count} at ({x:.3f}, {y:.3f})", act)
 
 
 def press_key(key):
@@ -298,11 +475,11 @@ def press_key(key):
     Args:
         key: The key name ok-script sends, such as `esc`.
     """
-    return _send(f"key {key}", lambda task: task.send_key(key, after_sleep=AFTER_INPUT))
+    return _send(f"key {key}", lambda task: task.send_key(key))
 
 
 def hold(on=True):
-    """Stop the bot acting on frames, or let it carry on. A held bot still reads every frame, so `texts` stays current.
+    """Stop the bot acting on frames, or let it carry on.
 
     Args:
         on: True to hold the bot, False to release it.

@@ -18,7 +18,7 @@ class Globals(QObject):
         # Everything English-only lives under src/en/ so upstream's files stay untouched.
         from src.ui.SponsorDialog import install_sponsor_dialog
         from src.en import (  # noqa: E501
-            battle, boss, claims, cursor, dashboard, deck, desire, devices, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_start, fates, forms, frame_log, game_language, heal,
+            android, battle, boss, claims, cursor, dashboard, deck, desire, devices, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_start, fates, forms, frame_log, game_language, heal,
             humanize, kept_forms, log_text, loot_cards, meditation, memory_limit, monitors, navigation, obtain, observe, ocr_text, overrides, persona, picker, piles, pins, reobserve, remote, rest,
             rewards, storage_full, sections, reason, route, shell, shop, shutdown, sortie_loop, stall, story, summary, task_list, templates, notify, stuck, upload, zero_system,
         )
@@ -86,6 +86,7 @@ class Globals(QObject):
         summary.apply()
         shutdown.apply()
         devices.apply()
+        android.apply()
         cursor.apply()
         # After cursor, so a borrowed cursor lands on the spread point and the reaction delay runs before the player's input is frozen.
         humanize.apply()

@@ -24,6 +24,8 @@ logger = Logger.get_logger(__name__)
 SKIP_IMAGE = Path(__file__).with_name("images") / "story_skip.png"
 AUTO_IMAGE = Path(__file__).with_name("images") / "story_auto.png"
 FAST_FORWARD_IMAGE = Path(__file__).with_name("images") / "story_fast_forward.png"
+# The same Auto button as a battle can draw it, with crossed swords in place of the play triangle.
+BATTLE_AUTO_IMAGE = Path(__file__).with_name("images") / "battle_auto.png"
 # Where the bar sits, as `(left, top, right, bottom)` screen fractions. It spans x 1405-1920 and y 24-90 at 1080p.
 BAR = (0.70, 0.0, 1.0, 0.10)
 # How closely each icon has to match. Both scored 0.99 or more on the bar they were cut from, and Skip 0.80-0.85 on tinted
@@ -35,6 +37,8 @@ BUTTON_MATCH = 0.8
 # The Auto and Fast-Forward buttons, as `(left, top, right, bottom)` screen fractions. Each glows amber while on.
 AUTO_REGION = (0.814, 0.024, 0.847, 0.081)
 FAST_FORWARD_REGION = (0.878, 0.024, 0.912, 0.081)
+# Where the swords icon is looked for: only Auto's own slot. Elsewhere it is left to upstream's check.
+BATTLE_AUTO_SLOT = (0.81, 0.015, 0.852, 0.09)
 # The amber the lit button is drawn in, as OpenCV HSV bounds - the same as the old combined button's.
 GLOW_LOW = np.array((10, 20, 120), dtype=np.uint8)
 GLOW_HIGH = np.array((35, 255, 255), dtype=np.uint8)
@@ -84,18 +88,19 @@ def find_icon(frame, path, threshold, region=BAR, mask=white_mask):
     return ((region[0] * width + left + template.shape[1] / 2) / width, (region[1] * height + top + template.shape[0] / 2) / height)
 
 
-def button_off(frame, path, region):
+def button_off(frame, path, region, search=BAR):
     """Find one of the bar's on/off buttons while it is off.
 
     Args:
         frame: The current capture, or None when there is none.
         path: The button's icon file, such as `AUTO_IMAGE`.
         region: Where the button glows when on, as `(left, top, right, bottom)` screen fractions, such as `AUTO_REGION`.
+        search: Where to look for the icon, the whole bar unless the caller narrows it.
 
     Returns:
         The button's centre as `(x, y)` screen fractions, or None when it is lit, locked or not drawn.
     """
-    point = find_icon(frame, path, BUTTON_MATCH)
+    point = find_icon(frame, path, BUTTON_MATCH, search)
     if point is None or colour_share(patch_of(frame, region), GLOW_LOW, GLOW_HIGH) >= MIN_GLOW:
         return None
     return point
@@ -191,10 +196,12 @@ def turning_auto_on(auto_check):
     """
     def handle_battle_auto_check(task):
         on_battle = auto_check(task)
-        point = auto_off(frame_of(task)) if on_battle else None
-        if point is not None:
-            task.log_info("battle Auto is off, turning it on")
-            tap(task, point)
+        if on_battle:
+            frame = frame_of(task)
+            point = auto_off(frame) or button_off(frame, BATTLE_AUTO_IMAGE, AUTO_REGION, BATTLE_AUTO_SLOT)
+            if point is not None:
+                task.log_info("battle Auto is off, turning it on")
+                tap(task, point)
         return on_battle
 
     return handle_battle_auto_check

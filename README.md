@@ -23,7 +23,7 @@
 
 > [!NOTE]
 > Started as a fork of [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes) and is now developed on its own. It is
-> built and tested for the **Global PC client** only. It has drifted far enough from the original that the Chinese
+> built and tested for the **Global** client, on PC and on Android emulators. It has drifted far enough from the original that the Chinese
 > clients will likely run into trouble - use ok-kes for those.
 
 > [!CAUTION]
@@ -34,12 +34,14 @@
 
 1. **Download the installer** from [Releases](https://github.com/steve1316/ok-czn-english/releases) and run it. The app
    updates itself on launch.
-2. **Run it as Administrator.** The game runs elevated, so without this Windows silently drops every click the app sends.
-3. **In the game's settings:**
-   - Set the resolution to **1920x1080**. Other resolutions will not play well with the bot.
-   - Turn **off** the keyboard control display.
+2. **Run it as Administrator** for the PC game. It runs elevated, so without this Windows silently drops every click the app sends.
+3. **Set up the game** in English:
+   - **PC:** 1920x1080, with the keyboard control display turned **off**. Other resolutions will not play well with the bot.
+   - **Emulator (MuMu):** 1920x1080 at 240 DPI.
    - For Chaos Manifestation, turn on the game's automatic combat and story playback.
-4. **Pick a mode** on the **Tasks** page and press **Run task**.
+4. **Pick the PC game or your emulator** in the app.
+5. **Pick a mode** on the **Tasks** page and press **Run task**.
+   - For Chaos, open the one you want to farm first, Event Chaos included. Started from the home screen, the mode stops itself.
 
 ## The Tasks page
 
@@ -95,7 +97,8 @@ one screen for a minute.
 3. **Wrong reads:** turn off graphics card filters and sharpening, keep the game's default brightness, and close
    overlays that draw over the game.
 4. **Resolution:** run the game at 1920x1080. Other resolutions will not play well with the bot.
-5. **Still stuck:** check you are on the latest release, then ask on [Discord](https://discord.gg/5Yv4kqjAbm).
+5. **Emulator run stops at once:** check it is at 1920x1080, 240 DPI.
+6. **Still stuck:** check you are on the latest release, then ask on [Discord](https://discord.gg/5Yv4kqjAbm).
 
 ---
 

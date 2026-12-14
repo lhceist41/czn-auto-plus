@@ -8,8 +8,10 @@ keeps the frame around it, and a card the Play Priority list names is still play
 """
 
 import collections
+import itertools
 import math
 import re
+import time
 from pathlib import Path
 
 import cv2
@@ -589,6 +591,25 @@ def aim(task, boss):
         task.sleep(AFTER_TAB)
 
 
+def polls(task, limit):
+    """Sleep once per poll until `limit` seconds are up, counting a slow capture as well as the sleeps.
+
+    Args:
+        task: The running task, whose sleep drops the frame so each OCR after it reads a new one.
+        limit: The most seconds to keep polling.
+
+    Yields:
+        The seconds waited so far.
+    """
+    started = time.monotonic()
+    for poll in itertools.count(1):
+        task.sleep(TOAST_POLL)
+        waited = max(poll * TOAST_POLL, time.monotonic() - started)
+        yield waited
+        if waited >= limit:
+            return
+
+
 def key_answer(task):
     """Watch fresh frames for the game's answer to a card's key.
 
@@ -598,8 +619,7 @@ def key_answer(task):
     Returns:
         `PICKED` once the card is lifted, `NO_POINTS` once the toast shows, or None when neither comes up within `PICKED_WAIT`.
     """
-    for _ in range(round(PICKED_WAIT / TOAST_POLL)):
-        task.sleep(TOAST_POLL)
+    for _ in polls(task, PICKED_WAIT):
         boxes = task.ocr(*KEY_ANSWER_REGION) or []
         if any(fold(NO_POINTS) in fold(box.name) for box in boxes):
             return NO_POINTS
@@ -614,8 +634,7 @@ def toast_cleared(task):
     Args:
         task: The running task, whose sleep drops the frame so each OCR reads a new one.
     """
-    for _ in range(round(TOAST_FADE / TOAST_POLL)):
-        task.sleep(TOAST_POLL)
+    for _ in polls(task, TOAST_FADE):
         if not any(fold(NO_POINTS) in fold(box.name) for box in task.ocr(*NO_POINTS_REGION) or []):
             return
 
@@ -637,15 +656,14 @@ def resolve(task):
         task: The running task, just after Enter, whose sleep drops the frame so each OCR reads a new one.
     """
     last = None
-    for poll in range(1, round(AFTER_CONFIRM / TOAST_POLL) + 1):
-        task.sleep(TOAST_POLL)
+    for waited in polls(task, AFTER_CONFIRM):
         boxes = task.ocr(*RESOLVE_REGION) or []
         if any(in_region(box, PICKED_REGION, task.width, task.height) for box in boxes):
             last = None
             continue
         hand = [box.name for box in sorted(boxes, key=lambda box: box.x) if in_region(box, HAND_ROW, task.width, task.height)]
         if hand == last:
-            logger.debug(f"the play resolved {poll * TOAST_POLL:.2f}s after Enter")
+            logger.debug(f"the play resolved {waited:.2f}s after Enter")
             return
         last = hand
 

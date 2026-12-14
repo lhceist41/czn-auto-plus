@@ -123,7 +123,8 @@ class TestHumanize(unittest.TestCase):
 
     def test_the_mode_loop_offers_a_break_between_passes(self):
         # Without this call in the loop, the Take Breaks switch would silently do nothing.
-        task = SimpleNamespace(enabled=True, enable=mock.Mock(), trigger_interval=0, executor=mock.Mock(), sleep=mock.Mock())
+        task = SimpleNamespace(enabled=True, enable=mock.Mock(), trigger_interval=0, executor=mock.Mock(), sleep=mock.Mock(),
+                               is_adb=lambda: False)
         passes = [True, False]
 
         def one_pass():
