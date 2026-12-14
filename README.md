@@ -56,6 +56,7 @@ time elapsed, the last thing the bot did, floor, credits, runs finished, the tea
 - Plays whole runs: routes, events, card rewards, shops and rest stops. The game's own auto-battle fights.
 - Farms save data for one combatant, keeping only saves above the size you set.
 - Re-observes a Chaos map whose modifiers you have blacklisted.
+- Uses your free Command Delegations first, and never spends paid ones.
 - Handles season-specific mechanics such as Season 3 Persona cards, the Season 4 **Desire Faction** you pick, and Season 5
   Memory cards.
 - Stops after a set number of runs, or pauses before a chosen boss so you can take over.
