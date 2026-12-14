@@ -732,6 +732,13 @@ class TestGuardHealth(unittest.TestCase):
             self.assert_refused(CHAOS, "End of Memory switch (its install raised)", label)
             handlers.failed.clear()
 
+        # A Story relay runs Chaos with the switch off whatever is saved, so no saved value may skip the guard.
+        for saved, case in ((True, "saved switch on"), (False, "saved switch off")):
+            with self.subTest(case=case):
+                entries[:] = [handler("handle_go_to_memory_end", self.called) if entry.__name__ == "handle_go_to_memory_end" else entry
+                              for entry in whole]
+                self.assert_refused(CHAOS, label, config={etched_memory.ENTER_MEMORY_END: saved})
+
         entries[:] = whole
         self.assert_started(CHAOS)
 
