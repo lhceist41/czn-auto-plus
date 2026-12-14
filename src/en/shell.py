@@ -7,7 +7,7 @@ import time
 
 from ok import Logger, og
 
-from src.en import humanize, task_list
+from src.en import android, humanize, task_list
 from src.en.framework import import_ui
 
 logger = Logger.get_logger(__name__)
@@ -42,6 +42,8 @@ def looping(task):
         # never runs. That override is what makes the three modes mutually exclusive and what resets the
         # per-run counters, without which a stop-after-N-rounds setting trips on the second Start.
         original_enable()
+        if not android.check_display(task):
+            return
         while task.enabled:
             started = time.time()
             original_run()

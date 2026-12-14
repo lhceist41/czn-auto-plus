@@ -16,7 +16,7 @@ from ok.util.config import Config  # noqa: E402
 
 from src import config as src_config  # noqa: E402
 from src.config import config  # noqa: E402
-from src.en import devices, game_language, kept_forms, monitors, shell, shutdown, task_list  # noqa: E402
+from src.en import android, devices, game_language, kept_forms, monitors, shell, shutdown, task_list  # noqa: E402
 from src.en.framework import import_ui  # noqa: E402
 from tests.fakes import EchoApp  # noqa: E402
 
@@ -92,6 +92,9 @@ class FakeTask:
     @property
     def enabled(self):
         return self._enabled
+
+    def is_adb(self):
+        return False
 
     def enable(self):
         self.enables += 1
@@ -451,6 +454,39 @@ class TestSettingsPage(unittest.TestCase):
         self.assertIsNotNone(app)
         self.assertEqual([game_language.APP_LABEL, game_language.LABEL], titles[-2:])
         self.assertEqual(game_language.ENGLISH, rows[-1].combo_box.currentText())
+
+
+class TestAndroidInput(unittest.TestCase):
+    """What the modes ask of an emulator that ok-script gets wrong on its own."""
+
+    def test_the_modes_keys_are_sent_by_name(self):
+        """A digit sent raw is another Android key: 3 is Home and 4 is Back."""
+        from ok.device.interaction_methods.keys import ADB_KEY_MAP
+
+        android.apply()
+        for key, code in (("3", "KEYCODE_3"), ("4", "KEYCODE_4"), ("e", "KEYCODE_E"), ("f1", "KEYCODE_F1")):
+            with self.subTest(key):
+                self.assertEqual(code, ADB_KEY_MAP[key])
+
+    def test_a_scroll_drags_the_way_the_wheel_turns_and_lifts_at_the_end(self):
+        sent = []
+        interaction = types.SimpleNamespace(device_manager=types.SimpleNamespace(shell=sent.append))
+        with mock.patch.object(android.time, "sleep"):
+            android.scroll(interaction, 500, 500, -3)
+        self.assertEqual("input motionevent DOWN 500 500", sent[0])
+        self.assertEqual(f"input motionevent UP 500 {500 - 3 * android.NOTCH}", sent[-1])
+
+    def test_only_the_measured_screen_is_accepted(self):
+        cases = (
+            ("the measured screen", "Physical size: 1920x1080", "Physical density: 240", True),
+            ("reported in portrait", "Physical size: 1080x1920", "Physical density: 240", True),
+            ("an override wins over the panel", "Physical size: 2560x1440\nOverride size: 1920x1080", "Physical density: 240", True),
+            ("another size", "Physical size: 1280x720", "Physical density: 240", False),
+            ("another density", "Physical size: 1920x1080", "Physical density: 280", False),
+        )
+        for why, sizes, densities, runs in cases:
+            with self.subTest(why):
+                self.assertEqual(runs, android.wrong_display(sizes, densities) is None)
 
 
 class TestEmulatorConnect(unittest.TestCase):
