@@ -137,6 +137,11 @@ config = {
     'adb': {  # Android emulators. The Global client's package, launched and brought to front on Start.
         'packages': ['com.smilegate.chaoszero.stove.google'],
     },
+    # ok-script's own MCP, off for the user GUI. `main_debug.py` turns it on. Its port stays clear of ok-ba-english's 8775.
+    'mcp': {
+        'enabled': False,
+        'port': 8774,
+    },
     'start_timeout': 120,  # default 60
     'window_size': { #ok-script窗口大小
         'width': 1200,

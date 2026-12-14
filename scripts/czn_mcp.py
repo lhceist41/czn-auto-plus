@@ -29,8 +29,8 @@ HEARTBEAT = 5
 
 server = MCPServer(
     "czn",
-    instructions="Drives a running `python main_debug.py` session of the CZN bot. Coordinates are fractions of the 16:9 game frame. "
-                 "Hold the bot before clicking through screens yourself, and release it afterwards.",
+    instructions="Drives a running `python main_debug.py` session of the CZN bot (PC client or Android emulator). Coordinates are fractions "
+                 "of the 16:9 game frame. While a mode runs, hold the bot before clicking through screens yourself, and release it afterwards.",
 )
 
 
@@ -75,21 +75,45 @@ def status() -> dict:
 
 
 @server.tool()
+def connect() -> dict:
+    """Connect the device picked in the app (game window or emulator), as Start would, without running a mode."""
+    return call("connect")
+
+
+@server.tool()
 def screenshot() -> Image:
-    """The game frame the bot last read, as a JPEG."""
+    """A fresh game frame as a JPEG. While a mode runs and is not held, the frame it last read."""
     return Image(data=base64.b64decode(call("screenshot")["jpeg"]), format="jpeg")
 
 
 @server.tool()
-def texts() -> list:
-    """Every text the running mode read on its last frame, with its centre as fractions of the frame."""
-    return call("texts")
+def texts(x: float = 0.0, y: float = 0.0, to_x: float = 1.0, to_y: float = 1.0, match: str | None = None) -> list:
+    """The text in a region of the frame, with centres as fractions. `match` is an optional case-insensitive regex."""
+    return call("texts", x=x, y=y, to_x=to_x, to_y=to_y, match=match)
 
 
 @server.tool()
 def click(x: float, y: float) -> str:
     """Click a point, given as fractions of the frame from 0 to 1. Runs between the bot's frames, so it never races a handler."""
     return call("click", x=x, y=y)
+
+
+@server.tool()
+def long_press(x: float, y: float, seconds: float = 2.0) -> str:
+    """Hold the left button or a finger on a point for up to 5 seconds."""
+    return call("long_press", x=x, y=y, seconds=seconds)
+
+
+@server.tool()
+def swipe(from_x: float, from_y: float, to_x: float, to_y: float, duration: float = 0.5) -> str:
+    """Swipe between two points given as fractions of the frame, over `duration` seconds."""
+    return call("swipe", from_x=from_x, from_y=from_y, to_x=to_x, to_y=to_y, duration=duration)
+
+
+@server.tool()
+def scroll(count: int, x: float = 0.5, y: float = 0.5) -> str:
+    """Scroll at a point by wheel notches. Positive scrolls up, negative down."""
+    return call("scroll", count=count, x=x, y=y)
 
 
 @server.tool()
