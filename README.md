@@ -27,6 +27,9 @@
 
 CZN Auto+ does your daily chores and plays Chaos Manifestation, Sortie and Story for you. It reads the screen and presses buttons, like a player would. It stops instead of spending Crystals or money, and most stops send a Windows notification that says why.
 
+> [!IMPORTANT]
+> There is no release yet, so there is no installer to download. Until the first release, run CZN Auto+ from source: see [Running from source](GUIDE.md#running-from-source).
+
 **Get started:** [download the latest release](https://github.com/lhceist41/czn-auto-plus/releases/latest), then follow [Download and install](#download-and-install) and [First start](#first-start). Details for every mode are in the [guide](GUIDE.md).
 
 > [!NOTE]
@@ -47,6 +50,8 @@ CZN Auto+ does your daily chores and plays Chaos Manifestation, Sortie and Story
 - Administrator rights: the game runs elevated, so without them Windows silently drops every click the app sends.
 
 ## Download and install
+
+There is no release yet, so there is no installer to download. Until the first release, [run CZN Auto+ from source](GUIDE.md#running-from-source).
 
 1. Open the [latest release](https://github.com/lhceist41/czn-auto-plus/releases/latest) and download one installer from its **Assets**:
    - `czn-auto-plus-win32-en-setup-<version>.exe`, the full installer (the large file), with Python and the app packed in. Take this one if unsure.
