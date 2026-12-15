@@ -502,6 +502,123 @@ class TestScenePins(unittest.TestCase):
             with self.subTest(case):
                 self.assertEqual([], find_pins(frame))
 
+    def test_a_pin_on_white_ground_is_found_under_its_key_label(self):
+        # The ridge pin's square touches snow inside the stem band. Only its key label, read 0.04 over the badge, lets it pass.
+        both, ridge = self.frame_with("pins_tower_and_ridge.png", 864, 389), self.frame_with("pin_on_ridge.png", 1400, 420)
+        cases = (("tower and ridge", both, [(0.510, 0.451), (0.783, 0.440)], [(0.508, 0.494), (0.780, 0.481)]),
+                 ("ridge", ridge, [(0.782, 0.441)], [(0.780, 0.481)]),
+                 ("ridge without its label", ridge, [], []),
+                 ("label 0.1 to the side", ridge, [(0.882, 0.441)], []),
+                 ("label 0.1 higher", ridge, [(0.782, 0.341)], []),
+                 ("label under the badge", ridge, [(0.782, 0.521)], []))
+        for case, frame, labels, expected in cases:
+            with self.subTest(case):
+                pins = find_pins(frame, labels)
+                self.assertEqual(len(expected), len(pins))
+                for (x, y), (expected_x, expected_y) in zip(pins, expected):
+                    self.assertAlmostEqual(expected_x, x, delta=0.005)
+                    self.assertAlmostEqual(expected_y, y, delta=0.005)
+
+    def test_only_a_box_reading_a_key_label_confirms_a_pin(self):
+        # The top bar's own key labels read "R", "Ctrl" and "Q", and a misread "FI" is no label.
+        frame = self.frame_with("pin_on_ridge.png", 1400, 420)
+        cases = (("F1", [FakeBox("F1", 0.782, 0.441)], [(0.780, 0.481)]),
+                 ("F12", [FakeBox("F12", 0.782, 0.441)], [(0.780, 0.481)]),
+                 ("misread FI", [FakeBox("FI", 0.782, 0.441)], []),
+                 ("label in a longer line", [FakeBox("F1 Enter", 0.782, 0.441)], []),
+                 ("top bar", [FakeBox("R", 0.830, 0.079), FakeBox("Ctrl", 0.894, 0.079), FakeBox("Q", 0.958, 0.078)], []))
+        for case, texts, expected in cases:
+            with self.subTest(case):
+                task = SimpleNamespace(sleep=lambda seconds: None, all_texts=texts, width=WIDTH, height=HEIGHT)
+                clicks = self.run_screen([], frame=frame, task=task)
+                self.assertEqual(len(expected), len(clicks))
+                for (x, y), (expected_x, expected_y) in zip(clicks, expected):
+                    self.assertAlmostEqual(expected_x, x, delta=0.005)
+                    self.assertAlmostEqual(expected_y, y, delta=0.005)
+
+    def test_a_key_label_in_the_top_bar_confirms_no_pin(self):
+        # Moved up so its label falls in the top bar, the ridge pin passes on the label's place alone but not on the screen's OCR.
+        top, badge_in_crop = 30, 0.481 * HEIGHT - 420
+        frame = self.frame_with("pin_on_ridge.png", 1400, top)
+        label = (0.782, (top + badge_in_crop) / HEIGHT - 0.041)
+        self.assertEqual(1, len(find_pins(frame, [label])))
+        task = SimpleNamespace(sleep=lambda seconds: None, all_texts=[FakeBox("F1", *label)], width=WIDTH, height=HEIGHT)
+        self.assertEqual([], self.run_screen([], frame=frame, task=task))
+
+    @staticmethod
+    def drawn_pin(square, dots, white=()):
+        """Draw a pin's square and stem dots, and any stray white, on a black frame.
+
+        Args:
+            square: The 11 pixel square's top-left corner as `(x, y)` pixels.
+            dots: The top-left corners of the stem's 2x2 dots as `(x, y)` pixels.
+            white: Further white boxes as `(left, top, right, bottom)` pixels, right and bottom excluded.
+
+        Returns:
+            A 1920x1080 frame.
+        """
+        frame = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
+        frame[square[1]:square[1] + 11, square[0]:square[0] + 11] = 255
+        for x, y in dots:
+            frame[y:y + 2, x:x + 2] = 255
+        for left, top, right, bottom in white:
+            frame[top:bottom, left:right] = 255
+        return frame
+
+    def assert_pins(self, expected, pins):
+        """Check the pins found against the expected badge centres, in the same order, within 0.005 of each.
+
+        Args:
+            expected: The expected `(x, y)` badge centres in fractions of the frame.
+            pins: The pins found.
+        """
+        self.assertEqual(len(expected), len(pins))
+        for (x, y), (expected_x, expected_y) in zip(pins, expected):
+            self.assertAlmostEqual(expected_x, x, delta=0.005)
+            self.assertAlmostEqual(expected_y, y, delta=0.005)
+
+    def test_a_labelled_stem_never_hides_a_clear_stem_on_the_same_square(self):
+        # Each square is taken once, so a labelled stem seen first must not stand in for the clear stem found after it.
+        cases = (("clear stem right, labelled stem up", ((972, 539), (980, 539)), ((959, 526), (959, 518)), (962, 531, 964, 535),
+                  (0.4997, 0.3872), (0.5393, 0.4995), (0.4997, 0.4292)),
+                 ("clear stem down, labelled stem left", ((959, 552), (959, 560)), ((942, 539), (934, 539)), (950, 538, 955, 540),
+                  (0.4596, 0.4575), (0.4997, 0.5699), (0.4596, 0.4995)))
+        for case, clear, labelled, white, label, clear_pin, labelled_pin in cases:
+            with self.subTest(case):
+                # The white touching the square fails the labelled stem's own check, so alone it passes only under its label.
+                alone = self.drawn_pin((955, 535), labelled, [white])
+                self.assert_pins([], find_pins(alone))
+                self.assert_pins([labelled_pin], find_pins(alone, [label]))
+                both = self.drawn_pin((955, 535), clear + labelled, [white])
+                self.assert_pins([clear_pin], find_pins(both))
+                self.assert_pins([clear_pin], find_pins(both, [label]))
+
+    def test_a_labelled_pin_still_needs_a_clear_stem_past_its_nearest_dot(self):
+        frame = self.drawn_pin((955, 535), ((959, 526), (959, 518)), [(962, 531, 964, 535)])
+        self.assert_pins([(0.4997, 0.4292)], find_pins(frame, [(0.4997, 0.3872)]))
+        # White between the two dots, off both of them, is no pin's stem whatever the label says.
+        frame[521:523, 962:964] = 255
+        self.assert_pins([], find_pins(frame, [(0.4997, 0.3872)]))
+
+    def test_a_key_label_confirms_a_pin_only_just_above_its_badge(self):
+        frame = self.drawn_pin((955, 535), ((959, 526), (959, 518)), [(962, 531, 964, 535)])
+        (x, y), = find_pins(frame, [(0.4997, 0.3872)])
+        cases = (("0.018 right", 0.018, 0.042, 1), ("0.022 right", 0.022, 0.042, 0), ("0.018 left", -0.018, 0.042, 1),
+                 ("0.022 left", -0.022, 0.042, 0), ("0.032 above", 0, 0.032, 1), ("0.028 above", 0, 0.028, 0),
+                 ("0.053 above", 0, 0.053, 1), ("0.057 above", 0, 0.057, 0))
+        for case, across, above, found in cases:
+            with self.subTest(case):
+                self.assertEqual(found, len(find_pins(frame, [(x + across, y - above)])))
+
+    def test_a_badge_past_the_right_edge_is_measured_where_it_is_drawn(self):
+        # The badge centre sits at x 1.018, off screen, and is tapped at the edge. The label is held to the badge, not to the tap.
+        frame = self.drawn_pin((1875, 535), ((1892, 539), (1900, 539)), [(1886, 542, 1889, 544)])
+        self.assert_pins([], find_pins(frame))
+        self.assert_pins([(1.0, 0.4995)], find_pins(frame, [(1.0, 0.4575)]))
+        for label_x in (1900, 1910):
+            with self.subTest(label_x=label_x):
+                self.assert_pins([], find_pins(frame, [(label_x / WIDTH, 0.4575)]))
+
     def run_screen(self, options, frame=None, task=None):
         """Offer the pin tapper one frame, and report where it clicked.
 

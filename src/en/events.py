@@ -14,7 +14,7 @@ from ok import Logger
 from src.en import desire, farm_start, fates, quality
 from src.en.handlers import StandIn, insert_before, loaded, register, standing_in, wrap
 from src.en.memory_limit import CANCEL, CANCEL_REGION
-from src.en.screen import centre_of, frame_of, lines_in, text_in_region, white_mask
+from src.en.screen import centre_of, frame_of, in_region, lines_in, text_in_region, white_mask
 
 logger = Logger.get_logger(__name__)
 
@@ -123,6 +123,12 @@ PIN_SQUARE_WHITE = 240
 PIN_STEM_START = 5.5
 PIN_STEM_PAST = 3
 PIN_STEM_WIDTH = 5
+# The ground beside a square can be white too, such as snow, so a stem that is clear only from just before its nearest
+# dot passes when the pin's key label, a box reading "F1" or "F2", sits over the badge. Offsets are fractions of the frame.
+PIN_LABEL = re.compile(r"F\d+")
+PIN_LABEL_REGION = (0, 0.1, 1, 0.9)
+PIN_LABEL_ACROSS = 0.02
+PIN_LABEL_ABOVE = (0.03, 0.055)
 # How far past the square, along the stem, the badge's centre sits.
 PIN_BADGE = 75
 # Clicks a pin gets at one spot while pins stay on screen, so one that never goes away cannot hold the run.
@@ -497,7 +503,7 @@ def pin_square(mask, frame, dot, step):
     return best
 
 
-def stem_is_clear(mask, square, step, dots):
+def stem_is_clear(mask, square, step, dots, start=PIN_STEM_START):
     """Check that nothing but its two dots is white along the stem.
 
     Args:
@@ -505,6 +511,7 @@ def stem_is_clear(mask, square, step, dots):
         square: The square's centre as `(x, y)` pixels.
         step: The unit vector from the square along the stem.
         dots: The stem's two dots as `(x, y)` pixels, nearest first.
+        start: How far from the square's centre, along the stem, the check begins, in pixels.
 
     Returns:
         True when the stem looks like a pin's.
@@ -516,18 +523,32 @@ def stem_is_clear(mask, square, step, dots):
     ys, xs = np.mgrid[top:top + window.shape[0], left:left + window.shape[1]]
     along = (xs - square[0]) * step[0] + (ys - square[1]) * step[1]
     across = np.abs((ys - square[1]) * step[0] - (xs - square[0]) * step[1])
-    on_stem = (along >= PIN_STEM_START) & (along <= end)
+    on_stem = (along >= start) & (along <= end)
     on_dot = np.min([np.hypot(xs - x, ys - y) for x, y in dots], axis=0) <= PIN_DOT_RADIUS
     return not np.any(window & on_stem & (across <= PIN_STEM_WIDTH) & ~on_dot)
 
 
-def find_pins(frame):
+def is_labelled(badge, labels):
+    """Say whether a pin's key label sits just above its badge.
+
+    Args:
+        badge: The badge centre as `(x, y)` fractions of the frame.
+        labels: The key labels' centres as `(x, y)` fractions of the frame.
+
+    Returns:
+        True when one of the labels sits over the badge.
+    """
+    return any(abs(x - badge[0]) <= PIN_LABEL_ACROSS and PIN_LABEL_ABOVE[0] <= badge[1] - y <= PIN_LABEL_ABOVE[1] for x, y in labels)
+
+
+def find_pins(frame, labels=()):
     """Find the markers pinned over the things in a scene that can be tapped.
 
     Each pin is found from two dots of its stem and the square they lead back to, since the badge's art changes by event.
 
     Args:
         frame: The frame to read, or None when there is none.
+        labels: The centres of the OCR boxes reading a pin's key label, such as "F1", as `(x, y)` fractions of the frame.
 
     Returns:
         A list of `(x, y)` badge centres in fractions of the frame, left to right. Empty when there is no frame.
@@ -542,7 +563,7 @@ def find_pins(frame):
     _, _, stats, centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
     area, box_width, box_height = stats[1:, 4], stats[1:, 2], stats[1:, 3]
     dots = centres[1:][(area >= PIN_DOT_AREA[0]) & (area <= PIN_DOT_AREA[1]) & (box_width <= PIN_DOT_SIZE) & (box_height <= PIN_DOT_SIZE)]
-    squares = []
+    squares, labelled = [], []
     # One dot at a time rather than a full pair matrix, which a busy frame of ~1,700 dots would grow to ~45MB.
     for near in dots:
         steps = dots - near
@@ -552,10 +573,44 @@ def find_pins(frame):
             square = pin_square(mask, frame, near, step)
             if square is None or any(np.hypot(*(square - seen)) < 2 * PIN_SQUARE_CORE for seen, _ in squares):
                 continue
-            if stem_is_clear(mask, square, step, (near, dots[far])):
+            stem = (near, dots[far])
+            if stem_is_clear(mask, square, step, stem):
                 squares.append((square, step))
-    badges = [np.clip((square + step * PIN_BADGE) / (width, PIN_HEIGHT), 0, 1) for square, step in squares]
-    return sorted((float(x), float(y)) for x, y in badges)
+            elif (labels and is_labelled(badge_of(square, step, width), labels)
+                  and stem_is_clear(mask, square, step, stem, float(np.dot(near - square, step)) - PIN_DOT_RADIUS - 1)):
+                labelled.append((square, step))
+    # Label-confirmed squares join last, so one seen first cannot hide a pin its stem alone shows on the same square.
+    for square, step in labelled:
+        if not any(np.hypot(*(square - seen)) < 2 * PIN_SQUARE_CORE for seen, _ in squares):
+            squares.append((square, step))
+    return sorted((float(x), float(y)) for x, y in (np.clip(badge_of(square, step, width), 0, 1) for square, step in squares))
+
+
+def badge_of(square, step, width):
+    """Place a pin's badge from its square and stem.
+
+    Args:
+        square: The square's centre as `(x, y)` pixels of a 1080p frame.
+        step: The unit vector from the square along the stem.
+        width: The 1080p frame's width in pixels.
+
+    Returns:
+        The badge centre as `(x, y)` fractions of the frame, past its edge when the badge is drawn partly off screen.
+    """
+    return (square + step * PIN_BADGE) / (width, PIN_HEIGHT)
+
+
+def key_labels(task):
+    """Find the key labels the client draws over its pins, such as "F1", in the current OCR pass.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+
+    Returns:
+        The labels' centres as `(x, y)` fractions of the screen.
+    """
+    return [centre_of(box, task.width, task.height) for box in getattr(task, "all_texts", None) or []
+            if PIN_LABEL.fullmatch(box.name.strip()) and in_region(box, PIN_LABEL_REGION, task.width, task.height)]
 
 
 def tap_a_pin(task, utils):
@@ -571,7 +626,7 @@ def tap_a_pin(task, utils):
     Returns:
         True when a pin was clicked.
     """
-    pins = find_pins(frame_of(task))
+    pins = find_pins(frame_of(task), key_labels(task))
     clicks = task.__dict__.setdefault(PIN_CLICKS, {})
     if not pins:
         clicks.clear()
