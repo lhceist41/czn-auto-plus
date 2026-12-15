@@ -402,10 +402,30 @@ class TestHandOver(Relay):
         self.story.show(texts, frame_with("team_chaos_dimmed", empty=(1,)))
         self.assertFalse(story_relay.handle_story_chaos_stage(self.story))
         story_list = [story.handle_team_formation, story_relay.handle_story_chaos_stage]
-        self.assertTrue(any(handler(self.story) for handler in story_list))
+        now = [START]
+        with mock.patch.object(time, "monotonic", lambda: now[0]):
+            for _ in range(int(story.SHORT_TEAM_SETTLE)):
+                self.assertTrue(any(handler(self.story) for handler in story_list))
+                self.assertEqual([], self.journal)
+                now[0] += 1
+            self.assertTrue(any(handler(self.story) for handler in story_list))
         self.assertEqual([("disable", "StoryMode")], self.journal)
         self.assertIn("Team Formation has 2 of 3 combatants", self.story.notifications[0])
         self.assertFalse(self.chaos.enabled)
+
+    def test_a_chaos_team_read_short_while_it_loads_is_handed_over_once_it_reads_full(self):
+        story_list = [story.handle_team_formation, story_relay.handle_story_chaos_stage]
+        now = [START]
+        with mock.patch.object(time, "monotonic", lambda: now[0]):
+            self.story.show(without_label(CHAOS_FORMATION, 0.271), frame_with("team_chaos_dimmed", empty=(1,)))
+            self.assertTrue(any(handler(self.story) for handler in story_list))
+            self.assertEqual([], self.journal)
+            now[0] += 1
+            self.story.show(CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+            self.assertTrue(any(handler(self.story) for handler in story_list))
+        self.assertEqual([("disable", "StoryMode"), ("enable", "ChaosMode")], self.journal)
+        self.assertEqual([], self.story.notifications)
+        self.assertTrue(self.chaos.enabled)
 
     def test_without_chaos_mode_story_stops_instead_of_entering_a_run_it_cannot_play(self):
         self.story.executor.onetime_tasks.remove(self.chaos)

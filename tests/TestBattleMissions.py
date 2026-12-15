@@ -95,6 +95,27 @@ LIST_POPUP = (
     ("You can progress through a new story.", 0.499, 0.510), ("Proceed with Tutorial", 0.505, 0.636), ("9/18", 0.359, 0.931),
     ("NORMAL", 0.522, 0.932), ("HARD", 0.703, 0.933), ("日", 0.773, 0.933), ("ABYSS", 0.883, 0.933), ("日", 0.953, 0.933),
 )
+# Chapter 3's list with B4 to B6 cleared and the Promotion Mission's card at its right edge, no card open.
+LIST_PROMOTION_EDGE = (
+    ("Battle Missions", 0.151, 0.046), ("Chapter 3", 0.471, 0.040), ("N", 0.515, 0.023), ("D", 0.746, 0.044), ("N", 0.973, 0.029),
+    ("Battle Missions", 0.199, 0.437), ("Batle Missions", 0.466, 0.438), ("B4", 0.040, 0.504), ("🌟🌟🌟", 0.174, 0.522),
+    ("B5", 0.306, 0.504), ("🌟🌟🌟", 0.441, 0.522), ("B6", 0.572, 0.504), ("Promotion", 0.916, 0.482), ("Missions", 0.925, 0.517),
+    ("18/ 18", 0.359, 0.932), ("NORMAL", 0.522, 0.933), ("HARD", 0.703, 0.932), ("C", 0.773, 0.932), ("ABYSS", 0.883, 0.932),
+)
+# The same list scrolled to the Promotion Mission's card, which reads its level requirement and no card label.
+LIST_PROMOTION = (
+    ("Battle Missions", 0.151, 0.046), ("4", 0.261, 0.044), ("Chapter 3", 0.403, 0.040), ("N", 0.447, 0.022), ("N", 0.973, 0.031),
+    ("Promotion Missions", 0.476, 0.416), ("日04", 0.891, 0.469), ("Requires Lv. 30", 0.578, 0.530),
+    ("Blooming Resolve", 0.830, 0.534), ("18/ 18", 0.360, 0.932), ("NORMAL", 0.522, 0.932), ("HARD", 0.703, 0.932),
+    ("C", 0.773, 0.932), ("ABYSS", 0.883, 0.932),
+)
+# Chapter 2's list on its cleared Promotion Mission.
+LIST_PROMOTION_COMPLETE = (
+    ("Battle Missions", 0.151, 0.046), ("4", 0.261, 0.044), ("Chapter 2", 0.402, 0.038), ("Chapter 3", 0.606, 0.040),
+    ("N", 0.650, 0.023), ("N", 0.760, 0.023), ("N", 0.973, 0.030), ("Promotion complete", 0.476, 0.416), ("03", 0.903, 0.470),
+    ("Requires Lv. 20", 0.579, 0.530), ("Pilgrims' Walk", 0.848, 0.533), ("18/ 18", 0.359, 0.932), ("NORMAL", 0.522, 0.932),
+    ("HARD", 0.703, 0.932), ("C", 0.773, 0.932), ("ABYSS", 0.883, 0.932),
+)
 # B1's result.
 RESULT_B1 = (
     ("Lv.06", 0.61, 0.114), ("+400", 0.868, 0.122), ("(800/1500)", 0.931, 0.122), ("MVP", 0.087, 0.2),
@@ -501,6 +522,38 @@ class TestList(Clocked):
         self.assertFalse(self.story.enabled)
         self.assertIn("no open mission is left on the list (cards read: B3, B4, B5)", self.story.notifications[0])
 
+    def test_the_stop_names_a_promotion_mission_the_list_shows(self):
+        """Story never plays it, so the player learns it is theirs, and the stop says nothing about whether it is open."""
+        for name, texts, cards, note in (
+                ("at the edge", LIST_PROMOTION_EDGE, "B4, B5, B6", "A Promotion Mission is on the list."),
+                ("in view", LIST_PROMOTION, "none", "A Promotion Mission is on the list (Requires Lv. 30).")):
+            with self.subTest(list=name):
+                self.setUp()
+                self.passes(battle_missions.handle_mission_list, texts, frame_with("mission_list_cleared"), 5)
+                self.assertEqual([], self.story.taps)
+                self.assertFalse(self.story.enabled)
+                self.assertEqual([f"Battle Missions: no open mission is left on the list (cards read: {cards}). The rest are "
+                                  f"cleared or locked. {note} Story does not play it, so it is left to you. Story stopped."],
+                                 self.story.notifications)
+
+    def test_a_cleared_or_missing_promotion_mission_is_not_named(self):
+        without = tuple(box for box in LIST_PROMOTION_EDGE if box[0] not in ("Promotion", "Missions"))
+        for name, texts, cards in (("complete", LIST_PROMOTION_COMPLETE, "none"), ("none on the list", without, "B4, B5, B6"),
+                                   ("chapter 1", LIST_CLEARED, "B3, B4, B5")):
+            with self.subTest(list=name):
+                self.setUp()
+                self.passes(battle_missions.handle_mission_list, texts, frame_with("mission_list_cleared"), 5)
+                self.assertFalse(self.story.enabled)
+                self.assertEqual([f"Battle Missions: no open mission is left on the list (cards read: {cards}). The rest are "
+                                  "cleared or locked. Story stopped."], self.story.notifications)
+
+    def test_a_cleared_promotion_caption_read_as_two_boxes_is_not_taken_for_a_window(self):
+        texts = replaced(LIST_PROMOTION_COMPLETE, "Promotion complete", None) + (("Promotion", 0.455, 0.416), ("complete", 0.515, 0.416))
+        self.passes(battle_missions.handle_mission_list, texts, frame_with("mission_list_cleared"), 5)
+        self.assertFalse(self.story.enabled)
+        self.assertEqual(["Battle Missions: no open mission is left on the list (cards read: none). The rest are cleared or locked. "
+                          "Story stopped."], self.story.notifications)
+
     def test_a_list_whose_labels_do_not_read_is_not_taken_for_a_window(self):
         """Its card captions, the one-letter marks and the star rows sit where a window would write."""
         texts = tuple(box for box in LIST_B2 if box[0] not in ("B1", "B2", "B3"))
@@ -758,11 +811,27 @@ class TestFormation(Clocked):
                 self.assertFalse(story.handle_team_formation(self.story.show(texts, frame_with(crop))))
                 self.assertTrue(self.story.enabled)
 
-    def test_an_empty_slot_still_stops_story(self):
+    def test_an_empty_slot_still_stops_story_once_the_reading_holds(self):
         texts = tuple(box for box in FORMATION_B2 if not (box[0] == "等级" and box[1] == 0.272))
-        self.assertTrue(story.handle_team_formation(self.story.show(texts, frame_with("team_battle_clean", empty=(1,)))))
+        answers = self.passes(story.handle_team_formation, texts, frame_with("team_battle_clean", empty=(1,)), 6)
+        self.assertEqual([True] * (int(story.SHORT_TEAM_SETTLE) + 1), answers)
         self.assertFalse(self.story.enabled)
+        self.assertEqual([], self.story.taps)
+        self.assertEqual(1, len(self.story.notifications))
         self.assertIn("Team Formation has 2 of 3 combatants", self.story.notifications[0])
+
+    def test_a_team_read_short_while_it_loads_and_then_full_plays_on(self):
+        """A team still loading reads short on its first pass."""
+        loading = tuple(box for box in FORMATION_B2 if box[0] != "等级")
+        self.assertEqual([True], self.passes(story.handle_team_formation, loading, None, 1))
+        self.assertTrue(self.story.enabled)
+        self.assertEqual([False] * 4, self.passes(story.handle_team_formation, FORMATION_B2, frame_with("team_battle_clean"), 4))
+        self.assertTrue(self.story.enabled)
+        self.assertEqual([], self.story.taps)
+        self.assertEqual([], self.story.notifications)
+        # A full reading in between starts the wait over.
+        self.assertEqual([True] * 3, self.passes(story.handle_team_formation, loading, None, 3))
+        self.assertTrue(self.story.enabled)
 
 
 class TestBattleAuto(Clocked):

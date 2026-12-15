@@ -267,9 +267,32 @@ def run_cases():
         for mode in ("SortieMode", "ChaosMode"):
             cases[f"{mode}|{screen}|now"] = {"kind": "list", "mode": mode, "texts": texts, "config": {CLAIMING: claiming},
                                              "status": {reason.OUT_OF_REASON: True} if status else {}}
+    # Story's short-team wait, with one pass in it where OCR missed the formation's title.
+    untitled = tuple(box for box in EMPTY if box[0] != "CombatantFormation")
+    cases["StoryMode|short, title missed, short|now"] = {"kind": "list", "mode": "StoryMode", "frame_seconds": 1,
+                                                        "screens": [[read(EMPTY, now), 1], [read(untitled, now), 1], [read(EMPTY, now), 2]]}
     for side, translation in (("now", now), ("before", catalog(without=("CLEAR", "FAIL")))):
         cases[f"StoryMode|clear stamp|{side}"] = {"kind": "list", "mode": "StoryMode", "texts": read((CLEAR_STAMP,), translation)}
     return cases
+
+
+def replay_on_story_clock(spec):
+    """Run `replay` with Story's clock on the replay's own, which each frame of a case moves on by its `frame_seconds`.
+
+    Args:
+        spec: The cases, as `whole_lists` builds them.
+
+    Returns:
+        What `replay` returns.
+    """
+    import sys
+
+    sys.path[:0] = [spec["root"], spec["root"] + "/ok_tasks"]
+    from src.en import shop_price, story
+
+    # `replay` swaps `shop_price.time` for its clock once the patches are in, so it is looked up on every reading.
+    story.time = type("Clock", (), {"monotonic": staticmethod(lambda: shop_price.time.monotonic())})
+    return replay(spec)
 
 
 def whole_lists(readings):
@@ -286,7 +309,8 @@ def whole_lists(readings):
     cases.update({f"{mode}|recharge {name}|now": {"kind": "list", "mode": mode, "texts": [list(text) for text in texts]}
                   for name, texts in RECHARGES.items() for mode in MODES})
     cases.update(run_cases())
-    code = f"import json, sys\n{inspect.getsource(replay)}\nprint('REPLAY ' + json.dumps(replay(json.load(sys.stdin))))\n"
+    code = (f"import json, sys\n{inspect.getsource(replay)}\n{inspect.getsource(replay_on_story_clock)}\n"
+            "print('REPLAY ' + json.dumps(replay_on_story_clock(json.load(sys.stdin))))\n")
     done = subprocess.run([sys.executable, "-I", "-B", "-c", code], input=json.dumps({"root": str(REPO_ROOT), "cases": cases}),
                           capture_output=True, text=True, encoding="utf-8", timeout=600, cwd=str(REPO_ROOT),
                           env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"})
@@ -521,8 +545,9 @@ class TestWholeLists(unittest.TestCase):
                 self.assertEqual([], now["inputs"])
                 self.assertEqual((before["inputs"], before["claims"], before["disabled"]), (now["inputs"], now["claims"], now["disabled"]))
 
-    def test_story_stops_on_the_formation_where_it_pressed_enter_before(self):
-        # Story has one slot of three to fill here, so its short-team stop takes the page ahead of `handle_enter`.
+    def test_story_holds_the_formation_where_it_pressed_enter_before(self):
+        # Story has one slot of three to fill here, so its short-team stop takes the page ahead of `handle_enter`. It waits
+        # with nothing pressed until the reading holds, which the formation tests in `TestDialogue` run to the stop.
         for screen in FORMATIONS:
             with self.subTest(screen=screen):
                 now, before = self.result("StoryMode", screen), self.result("StoryMode", screen, "before")
@@ -530,7 +555,17 @@ class TestWholeLists(unittest.TestCase):
                 self.assertEqual([[x, 0.914, "进入"]], before["inputs"])
                 self.assertEqual([], now["inputs"])
                 self.assertEqual(["handle_team_formation"], now["claims"])
-                self.assertTrue(now["disabled"])
+                self.assertFalse(now["disabled"])
+                self.assertEqual([], now["notifications"])
+
+    def test_story_presses_nothing_when_one_pass_of_its_wait_misses_the_title(self):
+        """Upstream's Enter takes any pass the short-team stop declines, and would press it on the short team."""
+        now = self.result("StoryMode", "short, title missed, short")
+        self.assertEqual([], now["inputs"])
+        self.assertEqual(["handle_team_formation"] * 4, now["claims"])
+        self.assertTrue(now["disabled"])
+        self.assertEqual(1, len(now["notifications"]))
+        self.assertIn("Team Formation has", now["notifications"][0])
 
     def test_the_team_formation_title_is_handled_as_before_in_every_mode(self):
         for mode in MODES:

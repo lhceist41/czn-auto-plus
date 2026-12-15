@@ -16,6 +16,7 @@ from ok import Logger
 from src.en.board import icon_template
 from src.en.dashboard import give_up
 from src.en.handlers import insert_before, loaded, register, replace, wrap
+from src.en.runs import forgetting
 from src.en.screen import colour_share, frame_of, patch_of, text_in_region, white_mask
 
 logger = Logger.get_logger(__name__)
@@ -63,6 +64,16 @@ TEAM_SLOTS = ((0.0, 0.55, 0.16, 0.82), (0.17, 0.55, 0.37, 0.82), (0.38, 0.55, 0.
 # 295 other captures of the tutorial run.
 LEVEL_PLATE_IMAGE = Path(__file__).with_name("images") / "team_level.png"
 LEVEL_PLATE_MATCH = 0.85
+# How long a team has to read the same short count before Story stops on it. The first pass after Enter read a full team
+# of three as 0 of 3 while its cards were still loading. Readings further apart than `SHORT_TEAM_GAP` start over.
+SHORT_TEAM_SETTLE = 3.0
+SHORT_TEAM_GAP = 5.0
+# Set on the task while a short reading waits to hold: when it was first read, when last, and the count it read.
+SHORT_TEAM = "_en_short_team"
+# The formation's Enter, read at (0.930, 0.913) on a battle's formation and at (0.724, 0.914) on a Combatant Formation.
+# The lobby's Enter, at (0.499, 0.902), lies outside.
+FORMATION_ENTER = "进入"
+FORMATION_ENTER_REGION = (0.60, 0.85, 1.0, 1.0)
 
 _patched = False
 
@@ -262,6 +273,30 @@ def filled_slots(task):
     )
 
 
+def short_team_held(task, filled):
+    """Say whether the team has read the same short count for `SHORT_TEAM_SETTLE` seconds.
+
+    A count that changes starts the wait over, since a team still loading in reads more combatants pass by pass.
+
+    Args:
+        task: The running task, read short on this pass.
+        filled: How many slots this pass read filled.
+
+    Returns:
+        True once the short reading has held, which also forgets it.
+    """
+    now = time.monotonic()
+    pending = vars(task).get(SHORT_TEAM)
+    if pending is None or now - pending[1] > SHORT_TEAM_GAP or pending[2] != filled:
+        setattr(task, SHORT_TEAM, (now, now, filled))
+        return False
+    if now - pending[0] < SHORT_TEAM_SETTLE:
+        setattr(task, SHORT_TEAM, (pending[0], now, filled))
+        return False
+    vars(task).pop(SHORT_TEAM, None)
+    return True
+
+
 def handle_team_formation(task):
     """Stop Story on a Team Formation screen with an empty slot, which upstream would press Enter on forever.
 
@@ -269,13 +304,23 @@ def handle_team_formation(task):
         task: The running task, whose `all_texts` and `frame` hold the current screen.
 
     Returns:
-        True when the team is short and the task has been stopped, which claims the frame.
+        True when the team reads short, which claims the frame: Story waits with nothing pressed until the reading holds,
+        then stops. Also True on a pass that misses the title while a short reading waits and the formation's Enter shows,
+        so upstream's Enter is never pressed on that team.
     """
     if not team_formation(task):
+        pending = vars(task).get(SHORT_TEAM)
+        if (pending is not None and time.monotonic() - pending[1] <= SHORT_TEAM_GAP
+                and text_in_region(task, FORMATION_ENTER, FORMATION_ENTER_REGION) is not None):
+            return True
+        vars(task).pop(SHORT_TEAM, None)
         return False
     filled = filled_slots(task)
     if filled == len(TEAM_SLOTS):
+        vars(task).pop(SHORT_TEAM, None)
         return False
+    if not short_team_held(task, filled):
+        return True
     give_up(task, f"Team Formation has {filled} of {len(TEAM_SLOTS)} combatants. Fill the team, then start Story again.")
     return True
 
@@ -301,5 +346,12 @@ def apply():
     global _patched
     if _patched:
         return
+    try:
+        from ok.task.task import BaseTask
+    except ImportError:
+        logger.warning("could not import BaseTask, a short team read on one run may count towards the next run's stop")
+    else:
+        # A Story stopped for any reason starts its next run with no short reading waiting.
+        BaseTask.disable = forgetting((SHORT_TEAM,), BaseTask.disable)
     register(install)
     _patched = True

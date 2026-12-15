@@ -10,6 +10,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -19,9 +20,10 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from src.en.dialogue import (BETWEEN_TAPS, BUBBLE_AFTER_STUCK, MAX_TAPS, MAX_TEXT_BOXES, MEMORY_REGION, TAP_AREA,  # noqa: E402
                             TOGGLE_RETRY, TOGGLED, advance_arrow_showing, handle_dialogue, narration_line, speech_line)
-from src.en.story import (AFTER_HOVER, AFTER_TAP, FAST_FORWARD_RETRY, FAST_FORWARD_TAPPED, filled_slots, handle_auto_chat, handle_fast_forward, handle_skip_story,  # noqa: E402
-                          handle_team_formation, turning_auto_on)
+from src.en.story import (AFTER_HOVER, AFTER_TAP, FAST_FORWARD_RETRY, FAST_FORWARD_TAPPED, SHORT_TEAM_GAP, SHORT_TEAM_SETTLE, filled_slots,  # noqa: E402
+                          handle_auto_chat, handle_fast_forward, handle_skip_story, handle_team_formation, turning_auto_on)
 from src.en.stuck import CLOCK  # noqa: E402
+from src.en import story  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 
@@ -469,6 +471,31 @@ class TestStoryBar(unittest.TestCase):
                     self.assertAlmostEqual(centre_x, x, delta=0.005)
                     self.assertAlmostEqual(centre_y, y, delta=0.005)
 
+    def setUp(self):
+        self.now = 1_000.0
+        patcher = mock.patch.object(time, "monotonic", lambda: self.now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def team_passes(self, task, count, boxes=None):
+        """Run the short-team stop on the same screen once a second, as the run loop does.
+
+        Args:
+            task: The task holding the screen.
+            count: How many passes.
+            boxes: What OCR reads on every pass, or None to keep the task's own.
+
+        Returns:
+            What the handler answered on each pass.
+        """
+        answers = []
+        for _ in range(count):
+            if boxes is not None:
+                task.all_texts = boxes
+            answers.append(handle_team_formation(task))
+            self.now += 1
+        return answers
+
     def test_story_stops_on_a_team_formation_screen_with_an_empty_slot(self):
         # Upstream pressed Enter on a team of one forever. The boxes sit where the live screen read them.
         title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
@@ -476,10 +503,126 @@ class TestStoryBar(unittest.TestCase):
         for filled, stops in ((1, True), (2, True), (3, False)):
             with self.subTest(filled=filled):
                 task = FakeTask([title, *levels[:filled]])
-                self.assertEqual(stops, handle_team_formation(task))
+                self.assertEqual([stops] * 5, self.team_passes(task, 5))
                 self.assertEqual(stops, task.disabled)
                 self.assertEqual(stops, task.notified is not None)
+                self.assertEqual([], task.taps)
         self.assertFalse(handle_team_formation(FakeTask(levels[:1])))
+
+    def test_a_short_team_is_only_stopped_on_once_the_reading_holds(self):
+        """Story waits on a short reading with nothing pressed, so a team still loading in is never stopped on."""
+        title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
+        task = FakeTask([title])
+        self.assertEqual([True] * int(SHORT_TEAM_SETTLE), self.team_passes(task, int(SHORT_TEAM_SETTLE)))
+        self.assertFalse(task.disabled)
+        self.assertIsNone(task.notified)
+        self.assertEqual([True], self.team_passes(task, 1))
+        self.assertTrue(task.disabled)
+        self.assertEqual("Team Formation has 0 of 3 combatants. Fill the team, then start Story again.", task.notified)
+        self.assertEqual([], task.taps)
+
+    def test_a_team_read_short_and_then_full_is_not_stopped_on(self):
+        """A team still loading reads short on its first pass."""
+        title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
+        levels = [FakeBox("等级", x, 0.605, 0.02) for x in (0.056, 0.271, 0.486)]
+        task = FakeTask([title])
+        self.assertEqual([True, True], self.team_passes(task, 2))
+        self.assertEqual([False] * 3, self.team_passes(task, 3, [title, *levels]))
+        self.assertFalse(task.disabled)
+        self.assertIsNone(task.notified)
+        # The full reading, and a screen that is not Team Formation, each start the wait over.
+        self.assertEqual([True] * 3, self.team_passes(task, 3, [title]))
+        self.assertEqual([False], self.team_passes(task, 1, []))
+        self.assertEqual([True] * 3, self.team_passes(task, 3, [title]))
+        self.assertFalse(task.disabled)
+        self.assertEqual([], task.taps)
+
+    def test_the_short_team_stop_comes_three_seconds_after_the_first_short_reading(self):
+        title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
+        task = FakeTask([title])
+        for at in (0, 1, 2):
+            self.now = 1_000.0 + at
+            self.assertTrue(handle_team_formation(task))
+            self.assertFalse(task.disabled, f"stopped at {at} s")
+        self.now = 1_003.0
+        self.assertTrue(handle_team_formation(task))
+        self.assertTrue(task.disabled)
+
+    def test_only_a_steady_short_count_stops(self):
+        """A team loading in reads more combatants pass by pass, so each new count starts the wait over."""
+        title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
+        levels = [FakeBox("等级", x, 0.605, 0.02) for x in (0.056, 0.271, 0.486)]
+        task = FakeTask([title])
+        for at, filled in enumerate((0, 1, 2, 2, 2)):
+            self.assertEqual([True], self.team_passes(task, 1, [title, *levels[:filled]]), f"pass at {at} s")
+            self.assertFalse(task.disabled, f"stopped at {at} s")
+        self.assertEqual([True], self.team_passes(task, 1, [title, *levels[:2]]))
+        self.assertTrue(task.disabled)
+        self.assertIn("2 of 3", task.notified)
+        task = FakeTask([title, levels[0]])
+        self.assertEqual([True] * 4, self.team_passes(task, 4))
+        self.assertTrue(task.disabled)
+        self.assertIn("1 of 3", task.notified)
+
+    def test_a_pass_that_misses_the_title_while_a_short_team_waits_presses_nothing(self):
+        """Upstream's Enter would take a pass the stop declines, and press it on the short team."""
+        title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
+        enter = FakeBox("进入", 0.930, 0.913, 0.04)
+        task = FakeTask([title, enter])
+        self.assertEqual([True], self.team_passes(task, 1))
+        self.assertEqual([True], self.team_passes(task, 1, [enter]))
+        self.assertFalse(task.disabled)
+        # The missed pass neither starts the wait over nor counts as a short reading: the stop still comes at 3 s.
+        self.assertEqual([True], self.team_passes(task, 1, [title, enter]))
+        self.assertFalse(task.disabled)
+        self.assertEqual([True], self.team_passes(task, 1, [title, enter]))
+        self.assertTrue(task.disabled)
+        self.assertEqual([], task.taps)
+
+    def test_a_pass_that_misses_the_title_is_left_alone_without_a_waiting_short_team_or_its_enter(self):
+        title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
+        enter = FakeBox("进入", 0.930, 0.913, 0.04)
+        lobby_enter = FakeBox("进入", 0.499, 0.902, 0.04)
+        self.assertFalse(handle_team_formation(FakeTask([enter])))
+        task = FakeTask([title])
+        self.assertEqual([True], self.team_passes(task, 1))
+        self.assertEqual([False], self.team_passes(task, 1, [lobby_enter]))
+        self.assertNotIn(story.SHORT_TEAM, vars(task))
+        task = FakeTask([title])
+        self.assertEqual([True], self.team_passes(task, 1))
+        self.now += SHORT_TEAM_GAP + 1
+        self.assertEqual([False], self.team_passes(task, 1, [enter]))
+        self.assertNotIn(story.SHORT_TEAM, vars(task))
+
+    def test_a_stop_and_restart_forgets_the_short_reading(self):
+        """Wrapped on `BaseTask.disable`, the one call every way a run ends goes through."""
+        from ok.task.task import BaseTask
+
+        original = BaseTask.disable
+        try:
+            BaseTask.disable = lambda task: setattr(task, "disabled", True)
+            with mock.patch.object(story, "_patched", False), mock.patch.object(story, "register") as register:
+                story.apply()
+            title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
+            task = FakeTask([title])
+            self.assertEqual([True], self.team_passes(task, 1))
+            BaseTask.disable(task)
+            task.disabled = False
+            self.now += 3
+            self.assertEqual([True], self.team_passes(task, 1))
+            self.assertFalse(task.disabled)
+            self.assertIsNone(task.notified)
+        finally:
+            BaseTask.disable = original
+        register.assert_called_once_with(story.install)
+
+    def test_short_readings_far_apart_start_over(self):
+        title = FakeBox("主战员配置", 0.154, 0.044, 0.08)
+        task = FakeTask([title])
+        for _ in range(3):
+            self.assertEqual([True], self.team_passes(task, 1))
+            self.now += SHORT_TEAM_GAP
+        self.assertFalse(task.disabled)
 
     def test_a_full_team_counts_as_full_on_both_formation_layouts(self):
         """OCR read the level label under two of three filled cards on the Chaos stage and one of three on Battle Missions.
@@ -492,7 +635,7 @@ class TestStoryBar(unittest.TestCase):
         for band, labels in read.items():
             with self.subTest(band=band):
                 task = FakeTask([title, *labels], with_team(band))
-                self.assertFalse(handle_team_formation(task))
+                self.assertEqual([False] * 5, self.team_passes(task, 5))
                 self.assertFalse(task.disabled)
                 self.assertEqual(3, filled_slots(task))
 
@@ -502,11 +645,11 @@ class TestStoryBar(unittest.TestCase):
             for empty in range(3):
                 with self.subTest(band=band, empty=empty):
                     task = FakeTask([title], with_team(band, empty=(empty,)))
-                    self.assertTrue(handle_team_formation(task))
+                    self.assertEqual([True] * 5, self.team_passes(task, 5))
                     self.assertTrue(task.disabled)
                     self.assertIn("2 of 3", task.notified)
         task = FakeTask([title], np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8))
-        self.assertTrue(handle_team_formation(task))
+        self.assertEqual([True] * 5, self.team_passes(task, 5))
         self.assertIn("0 of 3", task.notified)
 
     def test_fast_forward_is_turned_on_once_and_then_left_alone_for_the_retry_wait(self):

@@ -68,6 +68,13 @@ LOCKED_REGION = (0.2, 0.3, 0.8, 0.46)
 UNLOCK_REGION = (0.05, 0.46, 0.95, 0.85)
 # Where a window over the list writes its title and buttons, such as `A Promise Renewed` and `Proceed with Tutorial`.
 POPUP_REGION = (0.25, 0.30, 0.75, 0.80)
+# The Promotion Mission's card: "Promotion Missions" read at (0.476, 0.416) with the card in view, "Promotion" and
+# "Missions" at (0.916, 0.482) and (0.925, 0.517) with it at the list's right edge, and "Promotion complete" in the same
+# place once cleared. The card's level requirement read at (0.578, 0.530) as `Requires Lv. 30`.
+PROMOTION = "promotion"
+PROMOTION_DONE = "complete"
+PROMOTION_REGION = (0.0, 0.38, 1.0, 0.60)
+REQUIREMENT = re.compile(r"requires\s*lv\.?\s*\d+")
 # The forced growth tutorial a mission's formation raises when the team is under the recommended level.
 GROWTH = "Some Combatants do not meet the"
 SCREEN = (0.0, 0.0, 1.0, 1.0)
@@ -175,6 +182,12 @@ def worded(box):
     return len(box.name.strip()) > 2
 
 
+def promotion_line(name):
+    """Say whether a line belongs to the Promotion Mission's card: its caption or its level requirement."""
+    folded = name.strip().casefold()
+    return PROMOTION in folded or REQUIREMENT.fullmatch(folded) is not None
+
+
 def popup_over(task):
     """Read the lines of a window covering the list, leaving out the list's own card captions and star rows.
 
@@ -184,11 +197,33 @@ def popup_over(task):
     Returns:
         The lines top to bottom, joined with "; ", or an empty string when none is read.
     """
+    # OCR can read the cleared card's caption as two boxes, "Promotion" and "complete".
+    promotion = any(PROMOTION in box.name.casefold() for box in task.all_texts)
     lines = sorted((box for box in task.all_texts
                     if in_region(box, POPUP_REGION, task.width, task.height) and worded(box)
-                    and any(char.isalpha() for char in box.name) and "missions" not in box.name.casefold()),
+                    and any(char.isalpha() for char in box.name) and "missions" not in box.name.casefold()
+                    and not promotion_line(box.name)
+                    and not (promotion and box.name.strip().casefold() == PROMOTION_DONE)),
                    key=lambda box: box.y)
     return "; ".join(box.name.strip() for box in lines)
+
+
+def promotion_waiting(task):
+    """Read whether the list shows a Promotion Mission that is not marked complete. Story never plays one.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+
+    Returns:
+        A sentence naming it for the stop, with the level requirement when the card reads one, or an empty string.
+    """
+    lines = [box.name.strip() for box in task.all_texts if in_region(box, PROMOTION_REGION, task.width, task.height)]
+    folded = [line.casefold() for line in lines]
+    if not any(PROMOTION in line for line in folded) or any(PROMOTION_DONE in line for line in folded):
+        return ""
+    requirements = [line for line, low in zip(lines, folded) if REQUIREMENT.fullmatch(low)]
+    shown = f" ({requirements[0]})" if len(requirements) == 1 else ""
+    return f" A Promotion Mission is on the list{shown}. Story does not play it, so it is left to you."
 
 
 def mission_of(name):
@@ -353,7 +388,7 @@ def handle_mission_list(task):
         if popup:
             return stop(task, f"Battle Missions: a window covers the list ({popup}), so no card could be read. Story stopped.")
         return stop(task, f"Battle Missions: no open mission is left on the list (cards read: {cards or 'none'}). The rest "
-                          "are cleared or locked. Story stopped.", failed=False)
+                          f"are cleared or locked.{promotion_waiting(task)} Story stopped.", failed=False)
     if reading[0] == "unknown":
         name = f"reads '{label.name.strip()}'" if label is not None else "has no label Story could read"
         return stop(task, f"Battle Missions: the next open card {name}, not B1 to B6, so it may be the Promotion Mission. "
