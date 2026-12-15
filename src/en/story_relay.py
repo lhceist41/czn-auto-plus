@@ -38,20 +38,23 @@ RETURNED = "_en_story_relay_returned"
 # What a disable drops: every mark the relay leaves on a mode, so a stop for any reason starts the next run afresh.
 MARKS = (RELAYED, CARRIED, STAGE, RETURNED)
 # What a Chaos stage's Team Formation shows on its right and a battle's does not, as `(left, top, right, bottom)` screen
-# fractions. They read at (0.741, 0.139) and (0.789, 0.815); a Battle Missions formation shows `#B1 Battle Missions` and no limit.
+# fractions. They read at (0.741, 0.139) and (0.789, 0.815); a Battle Missions formation shows `#B1 Battle Missions` and no
+# Save Data line. A stage with Save Data to carry shows its limit there, and a stage that grants none says so instead.
 CHAOS_MISSIONS = "Chaos Missions"
 CHAOS_MISSIONS_REGION = (0.60, 0.08, 1.0, 0.22)
 SAVE_LIMIT = "存储数据保存上限"
+NO_SAVE_DATA = "无法获得存储数据"
 SAVE_LIMIT_REGION = (0.60, 0.74, 1.0, 0.88)
 # Under `Chaos Missions`: the Chaos's name and the stage's mission, read at (0.744, 0.189) and (0.757, 0.253), above the
 # mission's description from y 0.311. The formation shows no node number, so these two lines are what tell stages apart.
 STAGE_REGION = (0.60, 0.16, 1.0, 0.28)
 # The chapter map: `Chapter 1` at the top centre, read at x 0.451-0.523, and node numbers like `#05` across the middle.
-# Battle Missions shows `Chapter1` there too, with `B1` nodes, and a popup over the map hides the nodes.
+# OCR can join a node number to the end of its title, as in `Ope #07`. Battle Missions shows `Chapter1` there too, with
+# `B1` nodes, and a popup over the map hides the nodes.
 CHAPTER_REGION = (0.35, 0.0, 0.65, 0.09)
 CHAPTER = re.compile(r"chapter\d+")
 NODE_REGION = (0.0, 0.40, 1.0, 0.60)
-NODE = re.compile(r"#\d{2}")
+NODE = re.compile(r"#\d{2}(?!\d)")
 # How a relayed run reads these Chaos settings, whatever the player saved. Re-observing pays event currency, and the
 # Storage Limit minimum re-observes on its own (the story Chaos offered 110 against the default 120). Additional Loot uses
 # weekly Loot Certification Cards, healing a Mental Breakdown pays a Communication Pass or gold, a Zero System merge pays
@@ -142,10 +145,10 @@ def chaos_formation(task):
         task: The running task, whose `all_texts` holds the current OCR pass.
 
     Returns:
-        True when the title and both Chaos captions are on screen.
+        True when the title, `Chaos Missions` and either Save Data caption are on screen.
     """
     return (team_formation(task) and text_in_region(task, CHAOS_MISSIONS, CHAOS_MISSIONS_REGION) is not None
-            and text_in_region(task, SAVE_LIMIT, SAVE_LIMIT_REGION) is not None)
+            and any(text_in_region(task, caption, SAVE_LIMIT_REGION) is not None for caption in (SAVE_LIMIT, NO_SAVE_DATA)))
 
 
 def chapter_map(task):
@@ -157,11 +160,11 @@ def chapter_map(task):
     Returns:
         True when the chapter title and at least one node number are on screen.
     """
-    def shown(pattern, region, name):
-        return any(pattern.fullmatch(name(box)) and in_region(box, region, task.width, task.height) for box in task.all_texts)
+    def shown(matches, region, name):
+        return any(matches(name(box)) and in_region(box, region, task.width, task.height) for box in task.all_texts)
 
-    return (shown(CHAPTER, CHAPTER_REGION, lambda box: box.name.casefold().replace(" ", ""))
-            and shown(NODE, NODE_REGION, lambda box: box.name.strip()))
+    return (shown(CHAPTER.fullmatch, CHAPTER_REGION, lambda box: box.name.casefold().replace(" ", ""))
+            and shown(NODE.search, NODE_REGION, lambda box: box.name))
 
 
 def handle_story_chaos_stage(task):

@@ -45,6 +45,17 @@ BATTLE_FORMATION = (
 )
 # Another Chaos stage's Team Formation: the same Chaos with another mission.
 OTHER_CHAOS_FORMATION = tuple(("Find the Signal", x, y) if name == "Rescue Renoa" else (name, x, y) for name, x, y in CHAOS_FORMATION)
+# Chapter 2's Chaos stage on the Global client: it grants no Save Data, so the formation says so where Chapter 1's shows the limit.
+CHAPTER_2_CHAOS_FORMATION = (
+    ("主战员配置", 0.155, 0.046), ("Chaos Missions", 0.741, 0.14), ("日", 0.195, 0.188), ("日", 0.41, 0.188),
+    ("Twin Star's Shadow", 0.777, 0.189), ("巫", 0.487, 0.238), ("Rescue the Wolf Platoon Member", 0.822, 0.251),
+    ("The Captain wishes to save those who have", 0.827, 0.311), ("been betrayed by the Empire.", 0.777, 0.344),
+    ("推荐", 0.739, 0.575), ("LV.15", 0.904, 0.577), ("First Achievement Reward", 0.776, 0.638), ("Q", 0.968, 0.635),
+    ("故事", 0.061, 0.721), ("故事", 0.277, 0.721), ("故事", 0.492, 0.722), ("等级", 0.057, 0.766), ("等级", 0.271, 0.766),
+    ("等级", 0.487, 0.765), (",200", 0.73, 0.763), ("50", 0.802, 0.763), ("14", 0.87, 0.762), ("14", 0.937, 0.763),
+    ("35", 0.056, 0.8), ("35", 0.271, 0.808), ("35", 0.487, 0.801), ("无法获得存储数据", 0.793, 0.815), ("回", 0.056, 0.917),
+    ("1.0", 0.081, 0.917), ("进入", 0.93, 0.913),
+)
 # The chapter map the Chaos run returned to, and the one Story started on.
 MAP_AFTER_CHAOS = (
     ("Chapter 1", 0.467, 0.04), ("Return", 0.967, 0.436), ("Eye of the Storm", 0.562, 0.494), ("#05", 0.659, 0.494),
@@ -52,6 +63,18 @@ MAP_AFTER_CHAOS = (
 )
 MAP_AT_START = (
     ("Chapter 1", 0.47, 0.04), ("A Promise Unkept", 0.472, 0.436), ("01", 0.024, 0.503), ("#02", 0.271, 0.502), ("#03", 0.535, 0.503),
+)
+# Chapter 2's map after its Chaos stage, as two passes read it: OCR joined the node number to the end of its title both times.
+MAP_AFTER_CHAPTER_2_CHAOS = (
+    ("故事", 0.106, 0.047), ("Chapter 2", 0.465, 0.041), ("N", 0.508, 0.023), ("△", 0.745, 0.041), ("企", 0.899, 0.049),
+    ("N", 0.973, 0.031), ("otten", 0.017, 0.437), ("当We Ar", 0.966, 0.435), ("06", 0.011, 0.503), ("🌟✨", 0.478, 0.494),
+    ("Ope #07", 0.64, 0.494), ("Twin Star's Shadow", 0.422, 0.631), ("Exploration Archive Lv.01", 0.385, 0.683), ("Medium", 0.334, 0.73),
+)
+MAP_AFTER_CHAPTER_2_CHAOS_LATER = (
+    ("故事", 0.106, 0.047), ("Chapter 2", 0.465, 0.04), ("N", 0.508, 0.023), ("△", 0.745, 0.041), ("企", 0.899, 0.049),
+    ("N", 0.973, 0.029), ("otten", 0.017, 0.437), ("当We Ar", 0.966, 0.435), ("06", 0.012, 0.504),
+    ("on: Saving Wolf Pla #07", 0.586, 0.493), ("Twin Star's Shadow", 0.41, 0.631), ("7", 0.519, 0.631),
+    ("Exploration Archive Lv.01", 0.384, 0.683), ("Medium", 0.335, 0.73),
 )
 # Battle Missions' list carries the chapter title in the same place, with B1 and B2 for nodes.
 BATTLE_MISSIONS = (("Chapter1", 0.603, 0.04), ("B1", 0.25, 0.5), ("B2", 0.5, 0.5))
@@ -383,18 +406,35 @@ class TestHandOver(Relay):
         self.assertEqual([("disable", "StoryMode"), ("enable", "ChaosMode")], self.journal)
         self.assertEqual([], self.story.notifications)
 
-    def test_a_battle_formation_is_left_to_story(self):
-        self.story.show(BATTLE_FORMATION, frame_with("team_battle_dimmed"))
-        self.assertFalse(story_relay.handle_story_chaos_stage(self.story))
-        self.assertEqual([], self.journal)
-        self.assertFalse(hasattr(self.chaos, story_relay.RELAYED))
+    def test_a_chaos_stage_that_grants_no_save_data_goes_to_chaos_mode_with_story_stopped_first(self):
+        self.story.show(CHAPTER_2_CHAOS_FORMATION, frame_with("team_chaos_dimmed"))
+        self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
+        self.assertEqual([("disable", "StoryMode"), ("enable", "ChaosMode")], self.journal)
+        self.assertFalse(self.story.enabled)
+        self.assertTrue(self.chaos.enabled)
+        self.assertIs(True, getattr(self.chaos, story_relay.RELAYED))
+        self.assertEqual(("rescuethewolfplatoonmember", "twinstar'sshadow"), getattr(self.chaos, story_relay.STAGE))
 
-    def test_a_formation_missing_either_chaos_caption_is_left_to_story(self):
-        for caption in ("Chaos Missions", "存储数据保存上限"):
-            with self.subTest(missing=caption):
-                self.story.show([box for box in CHAOS_FORMATION if box[0] != caption], frame_with("team_chaos_dimmed"))
+    def test_a_battle_formation_is_left_to_story(self):
+        """`Chaos Missions` alone keeps a battle with Story, whichever Save Data caption OCR reads beside it."""
+        for screen in (BATTLE_FORMATION, (*BATTLE_FORMATION, ("无法获得存储数据", 0.793, 0.815))):
+            with self.subTest(boxes=len(screen)):
+                self.story.show(screen, frame_with("team_battle_dimmed"))
                 self.assertFalse(story_relay.handle_story_chaos_stage(self.story))
                 self.assertEqual([], self.journal)
+                self.assertFalse(hasattr(self.chaos, story_relay.RELAYED))
+
+    def test_a_formation_missing_either_chaos_caption_is_left_to_story(self):
+        stages = (
+            ("Chapter 1", CHAOS_FORMATION, ("Chaos Missions", "存储数据保存上限")),
+            ("Chapter 2", CHAPTER_2_CHAOS_FORMATION, ("Chaos Missions", "无法获得存储数据")),
+        )
+        for chapter, screen, captions in stages:
+            for caption in captions:
+                with self.subTest(chapter=chapter, missing=caption):
+                    self.story.show([box for box in screen if box[0] != caption], frame_with("team_chaos_dimmed"))
+                    self.assertFalse(story_relay.handle_story_chaos_stage(self.story))
+                    self.assertEqual([], self.journal)
 
     def test_a_short_chaos_team_is_stopped_by_story_and_never_handed_over(self):
         """The short-team stop runs first, and the hand-over would decline the frame even if it did not."""
@@ -448,10 +488,32 @@ class TestHandBack(Relay):
                 self.assertEqual([("disable", "ChaosMode"), ("enable", "StoryMode")], self.journal)
                 self.assertFalse(hasattr(self.chaos, story_relay.RELAYED))
 
+    def test_a_relayed_run_goes_to_story_where_ocr_joined_the_node_number_to_its_title(self):
+        for name, screen in (("Ope #07", MAP_AFTER_CHAPTER_2_CHAOS), ("on: Saving Wolf Pla #07", MAP_AFTER_CHAPTER_2_CHAOS_LATER)):
+            with self.subTest(node=name):
+                self.reset_modes()
+                self.relayed()
+                self.assertTrue(story_relay.handle_story_chapter_map(self.chaos.show(screen)))
+                self.assertEqual([("disable", "ChaosMode"), ("enable", "StoryMode")], self.journal)
+                self.assertFalse(hasattr(self.chaos, story_relay.RELAYED))
+
     def test_a_run_the_player_started_never_goes_to_story(self):
-        self.chaos.enabled, self.story.enabled = True, False
-        self.assertFalse(story_relay.handle_story_chapter_map(self.chaos.show(MAP_AFTER_CHAOS)))
-        self.assertEqual([], self.journal)
+        for node, screen in (("#05", MAP_AFTER_CHAOS), ("Ope #07", MAP_AFTER_CHAPTER_2_CHAOS), ("on: Saving Wolf Pla #07", MAP_AFTER_CHAPTER_2_CHAOS_LATER)):
+            with self.subTest(node=node):
+                self.reset_modes()
+                self.chaos.enabled, self.story.enabled = True, False
+                self.assertFalse(story_relay.handle_story_chapter_map(self.chaos.show(screen)))
+                self.assertEqual([], self.journal)
+
+    def test_a_node_number_of_more_or_fewer_than_two_digits_is_no_chapter_map(self):
+        """Only the node number's own two digits count, so a longer number read inside a title does not end the run."""
+        for node in ("#050", "#5", "Eye of the Storm #050", "Ope #7"):
+            with self.subTest(node=node):
+                self.reset_modes()
+                self.relayed()
+                screen = tuple((node, x, y) if name == "#05" else (name, x, y) for name, x, y in MAP_AFTER_CHAOS)
+                self.assertFalse(story_relay.handle_story_chapter_map(self.chaos.show(screen)))
+                self.assertEqual([], self.journal)
 
     def test_once_a_relayed_run_stops_the_next_start_is_the_players_own(self):
         """Any stop drops the relay, so a run the player starts later neither returns to Story nor reads the relayed settings."""
@@ -466,8 +528,9 @@ class TestHandBack(Relay):
 
     def test_screens_that_are_not_the_chapter_map_keep_the_run_with_chaos(self):
         self.relayed()
-        for screen in (BATTLE_MISSIONS, CHAOS_FORMATION, LOBBY, MAP_AFTER_CHAOS[:1], MAP_AFTER_CHAOS[3:4]):
-            with self.subTest(screen=screen[0][0]):
+        cut_node_only = tuple(box for box in MAP_AFTER_CHAPTER_2_CHAOS if box[0] != "Ope #07")
+        for screen in (BATTLE_MISSIONS, CHAOS_FORMATION, CHAPTER_2_CHAOS_FORMATION, LOBBY, MAP_AFTER_CHAOS[:1], MAP_AFTER_CHAOS[3:4], cut_node_only):
+            with self.subTest(screen=screen[0][0], boxes=len(screen)):
                 self.assertFalse(story_relay.handle_story_chapter_map(self.chaos.show(screen)))
         self.assertEqual([], self.journal)
 
