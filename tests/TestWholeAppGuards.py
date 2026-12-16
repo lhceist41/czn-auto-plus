@@ -54,6 +54,10 @@ PURCHASE_TEXTS = [PURCHASE_CANCEL, ["购买", 0.550, 0.930, 200], ["239", 0.734,
 PURCHASE_FRAME_SECONDS = 0.5
 # The shop's Leave, where `handle_leave` reads it.
 SHOP_LEAVE = ["离开", 0.945, 0.918]
+# Chapter 2's map with every node in view cleared and the next one off to the right, as Story idles on it.
+STORY_MAP = [["故事", 0.106, 0.047], ["Chapter 2", 0.453, 0.04], ["Never to be Forgotten", 0.076, 0.436], ["#06", 0.123, 0.505],
+             ["Wolf Platoon", 0.669, 0.492], ["#07", 0.776, 0.493], ["Twin Star's Shadow D", 0.541, 0.631],
+             ["Exploration Archive Lv.01", 0.503, 0.683], ["Medium", 0.453, 0.729]]
 # Every saved key a renamed switch's migration must leave as it found it.
 SAVED = {VERSION_KEY: SETTINGS_VERSION, OLD_BUY_CARDS: False, "卡牌奖励优先级": [CARD], heal.TREAT: True, "几轮后停止(0为不停止)": 5}
 
@@ -117,10 +121,11 @@ def replay(spec):
         return answer
 
     farm_start.farming_start = recording_farming_start
-    # The purchase pages' wait for a price reads this clock, which each frame of a case moves on by its `frame_seconds`.
-    from src.en import shop_price
+    # The purchase pages' wait for a price and the chapter map's settle read this clock, which each frame of a case moves on by
+    # its `frame_seconds`.
+    from src.en import shop_price, story_chapters
     clock = {"now": 1000.0}
-    shop_price.time = type("Clock", (), {"monotonic": staticmethod(lambda: clock["now"])})
+    shop_price.time = story_chapters.time = type("Clock", (), {"monotonic": staticmethod(lambda: clock["now"])})
 
     width, height = 1920, 1080
 
@@ -155,6 +160,12 @@ def replay(spec):
             self.disabled = False
             self.info = {}
             self.executor = None
+            if case.get("post_message"):
+                from types import SimpleNamespace
+                from unittest import mock
+
+                from ok.device.interaction_methods.post_message import PostMessageInteraction
+                self.executor = SimpleNamespace(interaction=mock.Mock(spec=PostMessageInteraction))
             self.trigger_interval = 0.1
 
         def click_box(self, box, *args, **kwargs):
@@ -431,6 +442,8 @@ def whole_app(*cases_only):
            for page, texts in PURCHASE_PAGES.items() for mode in ("ChaosMode", "SortieMode") for price in (None, "71", "101 71")},
         **{f"unread purchase loop in {mode}": {"kind": "list", "mode": mode, **unread_purchase_loop()} for mode in ("ChaosMode", "SortieMode")},
         **{f"upstream cancel loop in {mode}": {"kind": "list", "mode": mode, **upstream_cancel_loop()} for mode in ("ChaosMode", "SortieMode")},
+        "settled story chapter map": {"kind": "list", "mode": "StoryMode", "frames": 4, "frame_seconds": 1, "post_message": True,
+                                      "texts": STORY_MAP},
         "empty trauma center, treat breakdown on": {"kind": "list", "mode": "ChaosMode", "config": {heal.TREAT: True},
                                                     "texts": [[heal.TITLE, *heal.TITLE_POINT], [heal.NOBODY_RECOVERING, 0.5, 0.5]]},
         "save storage full in ChaosMode": {
@@ -663,6 +676,12 @@ class TestWholeAppGuards(unittest.TestCase):
         self.assertEqual(["handle_storage_full"], result["claims"])
         self.assertEqual(["StorageFull"], result["raised"])
         self.assertEqual([], result["inputs"])
+
+    def test_story_pans_a_settled_chapter_map_once_every_handler_ahead_declined_it(self):
+        result = self.results["settled story chapter map"]
+        self.assertEqual([None, None, None, "handle_chapter_map_idle"], result["claims"])
+        self.assertEqual([[None, None, "swipe"]], result["inputs"])
+        self.assertIs(False, result["disabled"])
 
 
 if __name__ == "__main__":

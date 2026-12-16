@@ -48,6 +48,17 @@ MUSHROOM_SECOND = "Blue, red, yellow, green. The spores come in a variety of col
 # The speech bubble a Chaos run sat on for 38 seconds, drawn over the scene to the right of the party.
 BUBBLE_FIRST = "The important thing is that just scraping this"
 BUBBLE_SECOND = "together will make us rich!"
+# Chapter 2's map at its right end, which reads only eight boxes; its episode title has the words of a speech line.
+CHAPTER_MAP_RIGHT_END = (
+    ("故事", 0.106, 0.049), ("Chapter 2", 0.403, 0.04), ("△", 0.745, 0.04), ("企", 0.899, 0.049), ("N", 0.973, 0.03),
+    ("We Are Wolf Platoon!", 0.484, 0.437), ("Op#07", 0.112, 0.493), ("#08", 0.537, 0.502),
+)
+# The same chapter further left, ten boxes, another episode title in the speech band.
+CHAPTER_MAP_MIDDLE = (
+    ("√", 0.042, 0.045), ("故事", 0.106, 0.047), ("Chapter 2", 0.453, 0.04), ("D", 0.746, 0.044), ("Never to be Forgotten", 0.076, 0.437),
+    ("#06", 0.123, 0.504), ("Ope #07", 0.757, 0.493), ("Twin Star's Shadow", 0.542, 0.631), ("Exploration Archive Lv.01", 0.503, 0.684),
+    ("Medium", 0.454, 0.729),
+)
 
 
 class FakeBox:
@@ -367,6 +378,16 @@ class TestSpeechBubble(TapsInArea, unittest.TestCase):
                 task = FakeTask([FakeBox(name, center_x, center_y, width)])
                 setattr(task, CLOCK, time.time() - BUBBLE_AFTER_STUCK - 1)
                 self.assertIsNone(speech_line(task))
+
+    def test_a_frozen_story_chapter_map_is_never_tapped(self):
+        """A tap mid-map can open a node; Story pans an idle map instead."""
+        for name, rows in (("right end", CHAPTER_MAP_RIGHT_END), ("middle", CHAPTER_MAP_MIDDLE)):
+            with self.subTest(map=name):
+                task = FakeTask([FakeBox(text, x, y, max(40, 18 * len(text)) / WIDTH) for text, x, y in rows])
+                setattr(task, CLOCK, time.time() - BUBBLE_AFTER_STUCK - 1)
+                self.assertIsNone(speech_line(task))
+                self.assertFalse(handle_dialogue(task))
+                self.assertEqual([], task.taps)
 
 
 class TestAdvanceArrow(unittest.TestCase):

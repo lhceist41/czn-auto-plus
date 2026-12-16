@@ -19,6 +19,7 @@ from src.en.board import icon_match
 from src.en.handlers import append, register
 from src.en.screen import colour_share, frame_of, in_region, patch_of
 from src.en.story import auto_off, tap
+from src.en.story_relay import chapter_map
 from src.en.stuck import frozen_for
 
 logger = Logger.get_logger(__name__)
@@ -126,10 +127,13 @@ def speech_line(task):
         task: The running task, holding the current OCR pass and upstream's stuck clock.
 
     Returns:
-        The first speech line, or None when the frame has not been frozen long enough or holds none.
+        The first speech line, or None when the frame has not been frozen long enough, holds none, or is a story chapter map.
     """
     frozen = frozen_for(task)
     if frozen is None or frozen < BUBBLE_AFTER_STUCK:
+        return None
+    # A chapter map's episode titles read as speech here, and a tap mid-map can open a node; Story pans an idle map instead.
+    if chapter_map(task):
         return None
     for box in task.all_texts:
         if in_region(box, SPEECH_REGION, task.width, task.height) and len(WORD.findall(box.name)) >= MIN_SPEECH_WORDS:
