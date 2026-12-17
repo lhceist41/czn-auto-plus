@@ -208,11 +208,11 @@ TOOLTIPS = {
     MEDITATE: f"Only with HP at {MIN_HP_PERCENT}% or more and every combatant under {MAX_STRESS:.0%} Stress. With no pinned card, or this off,"
               " the run rests.",
     CAFE_ORDER: "For Here goes over the Aether cap, so nothing is lost. To Go falls back to it once you hold all the bottles you can.",
-    POLICY_OFFICE: "It picks the policy that raises your indexes the most, counting nothing over 100. One that asks for a payment or starts a"
-                   " mission is never approved.",
+    POLICY_OFFICE: "It picks the policy that gets your indexes closest to the operation's targets, then the one that raises all four the most."
+                   " One that asks for a payment or starts a mission is never approved.",
     OBJECTIVE_REWARDS: "Each operation offers three objectives, and pays when its review comes up. Rewards left off the list come after the ones on it.",
-    EXCURSIONS: "Visits people under Affinity 20 first. 20 and up only get passes once nobody under 20 is left. It never pays Crystals for"
-                " more passes.",
+    EXCURSIONS: "Visits people under Affinity 20 first. 20 and up only get passes once nobody under 20 is left. Affinity level rewards are"
+                " claimed on each visit. It never pays Crystals for more passes.",
 }
 # Setup a mode needs before its first run, shown behind its Instructions button. A mode with nothing to set up gets no button.
 INSTRUCTIONS = {"ChaosMode": "Turn on the event/dialogue Fast Forward in-game before starting a run."}
