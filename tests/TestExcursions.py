@@ -32,6 +32,9 @@ PEOPLE = {(227, 477): 15, (301, 393): 18, (542, 485): 15, (843, 440): 17}
 # A pin with a 21 at the top of the Administrative District, dimmed by the header's shade, and the crop's top-left corner likewise.
 SHADED_PIN = REPO_ROOT / "tests" / "images" / "shaded_pin.png"
 SHADED_CORNER = (1090, 50)
+# A pin with a 16 that OCR reads as 1 at the first zoom, and the crop's top-left corner likewise.
+MISREAD_PIN = REPO_ROOT / "tests" / "images" / "misread_pin.png"
+MISREAD_CORNER = (1290, 150)
 # The Excursion screen's "0/6", whose 0 is a dim red, and the crop's top-left corner in the 1080p capture.
 NO_PASSES = REPO_ROOT / "tests" / "images" / "no_passes.png"
 NO_PASSES_CORNER = (1708, 918)
@@ -81,10 +84,11 @@ class TestMap(unittest.TestCase):
                     near = [person.level for person in found if abs(person.tap[0] - x / 1920) < 0.02 and abs(person.tap[1] - y / 1080) < 0.03]
                     self.assertEqual([level], near)
 
-    def test_a_pin_in_the_headers_shade_is_read(self):
-        for height in (1080, 720):
-            with self.subTest(height=height):
-                self.assertEqual([21], [person.level for person in excursion_map.people(MapTask(height, SHADED_PIN, SHADED_CORNER))])
+    def test_a_hard_pin_is_read(self):
+        for image, corner, level in ((SHADED_PIN, SHADED_CORNER, 21), (MISREAD_PIN, MISREAD_CORNER, 16)):
+            for height in (1080, 720):
+                with self.subTest(image=image.name, height=height):
+                    self.assertEqual([level], [person.level for person in excursion_map.people(MapTask(height, image, corner))])
 
     def test_the_closest_under_twenty_goes_first(self):
         for levels, over, expected in (((15, 19, 21), False, 19), ((20, 21), False, None), ((20, 21), True, 20), ((18, 21), True, 18),

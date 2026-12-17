@@ -1,10 +1,11 @@
 """Find the people on an Ark City area's map, and how high each one's Affinity is.
 
 Upstream never reads the map. Each person is a portrait pin with their Affinity level in a small pink heart at its top left. The pins
-stand in other places every day, and full-screen OCR misses most of the numbers, so each heart is matched as an image and read by itself.
+stand in other places on every visit to Ark City, and full-screen OCR misses most of the numbers, so each heart is matched as an image and read by itself.
 """
 
 from functools import lru_cache
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -28,9 +29,11 @@ MAX_DIFFERENCE = 43
 APART = 25
 # What is cut out around the number for OCR, from the heart's corner as `(left, top, right, bottom)`.
 NUMBER = (6, 7, 42, 37)
-# The number is enlarged and set in a wide border of the heart's own pink, as BGR. Without both, OCR drops a narrow "17". At 5 times, all 59
-# hearts read right at 1080p, 900p and 720p, where 4 and 6 times each lost a digit at 720p.
-ZOOM, BORDER, PINK = 5, 100, (140, 90, 240)
+# The number is enlarged and set in a wide border of the heart's own pink, as BGR. Without both, OCR drops a narrow "17".
+BORDER, PINK = 100, (140, 90, 240)
+# How many times it is enlarged, and again for a number that came out under 10. Of 447 hearts, 5 times lost a digit on 7, each a 16. 7 times
+# read those 7 right but lost others, so neither will do alone.
+ZOOM, SECOND_ZOOM = 5, 7
 # From a heart's middle to the portrait it belongs to, in screen fractions.
 TO_PORTRAIT = (0.017, 0.030)
 # The Affinity level the free visits aim for.
@@ -91,13 +94,14 @@ def find_hearts(frame: np.ndarray) -> list[tuple[int, int]]:
         scores[max(0, y - APART):y + APART, max(0, x - APART):x + APART] = np.inf
 
 
-def enlarged(image: np.ndarray) -> np.ndarray:
+def enlarged(image: np.ndarray, zoom: int) -> np.ndarray:
     """Enlarge a heart's number and set it in pink, for OCR.
 
     Args:
         image: The number, cut from the frame by `task.ocr`.
+        zoom: How many times to enlarge it, `ZOOM` or `SECOND_ZOOM`.
     """
-    image = cv2.resize(image, None, fx=ZOOM, fy=ZOOM, interpolation=cv2.INTER_CUBIC)
+    image = cv2.resize(image, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
     return cv2.copyMakeBorder(image, BORDER, BORDER, BORDER, BORDER, cv2.BORDER_CONSTANT, value=PINK)
 
 
@@ -115,8 +119,14 @@ def read_level(task, frame: np.ndarray, heart: tuple[int, int]) -> int | None:
     x, y = heart
     left, top, right, bottom = NUMBER
     area = ((x + left) / WIDTH, (y + top) / HEIGHT, (x + right) / WIDTH, (y + bottom) / HEIGHT)
-    text = "".join(box.name for box in task.ocr(*area, frame=frame, frame_processor=enlarged) or []).strip()
-    return int(text) if text.isdecimal() and 1 <= int(text) <= 99 else None
+    level = 0
+    for zoom in (ZOOM, SECOND_ZOOM):
+        text = "".join(box.name for box in task.ocr(*area, frame=frame, frame_processor=partial(enlarged, zoom=zoom)) or []).strip()
+        if text.isdecimal() and int(text) <= 99:
+            level = max(level, int(text))
+        if level >= 10:
+            break
+    return level or None
 
 
 def people(task) -> list[Person]:
