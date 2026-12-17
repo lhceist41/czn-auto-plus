@@ -12,14 +12,15 @@ from ok import FinishedException
 from ok import TaskDisabledException
 from ok import TriggerTask
 
-from src.en.daily_screens import CAFE_ORDER
-from src.en.daily_screens import EXCURSIONS
-from src.en.daily_screens import FOR_HERE
-from src.en.daily_screens import GARDEN_CAFE
+from src.en import cafe
 from src.en.daily_screens import JobFailed
-from src.en.daily_screens import POLICY_OFFICE
-from src.en.daily_screens import TO_GO
 from src.en.dashboard import give_up
+from src.en.overrides import CAFE_ORDER
+from src.en.overrides import EXCURSIONS
+from src.en.overrides import FOR_HERE
+from src.en.overrides import GARDEN_CAFE
+from src.en.overrides import POLICY_OFFICE
+from src.en.overrides import TO_GO
 
 
 class Job(NamedTuple):
@@ -32,7 +33,9 @@ class Job(NamedTuple):
 
 
 # Every chore, in the order a run does them.
-JOBS: list[Job] = []
+JOBS: list[Job] = [
+    Job(GARDEN_CAFE, cafe.run),
+]
 
 
 class DailyMode(TriggerTask):

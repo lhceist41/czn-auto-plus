@@ -9,7 +9,9 @@ fraction of the screen or a pixel position, and the file has to say which.
 """
 
 import atexit
+from types import SimpleNamespace
 
+import numpy as np
 import shiboken6
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import QComboBox
@@ -65,6 +67,71 @@ class FakeBox:
             Width times height.
         """
         return self.width * self.height
+
+
+class FakeGame:
+    """A task whose game is a table of screens, for code that taps from one to the next.
+
+    It stands in for the clock too, so a wait that would time out live takes no time here. Patch the module's `time` with it.
+    """
+
+    def __init__(self, screens, start, config=None):
+        """Set up the game on one screen.
+
+        Args:
+            screens: Screen name -> `(texts, taps)`. `texts` are `(text, x, y)` in screen fractions. `taps` are `((x, y), next screen)`.
+            start: The name of the screen to start on.
+            config: The task's settings.
+        """
+        self.screens = screens
+        self.screen = start
+        self.config = config or {}
+        self.width, self.height = WIDTH, HEIGHT
+        self.executor = SimpleNamespace(ocr_po_translation=None)
+        self.frames = {}
+        self.all_texts = []
+        self.info = {}
+        # Every tap, as `(screen it was made on, (x, y))`.
+        self.taps = []
+        self.now = 0.0
+
+    @property
+    def frame(self):
+        """The current screen's picture, black unless `frames` has one for it."""
+        return self.frames.get(self.screen, np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8))
+
+    def ocr(self, box=None):
+        """Read the current screen's texts."""
+        return [FakeBox(text, x, y) for text, x, y in self.screens[self.screen][0]]
+
+    def click(self, x, y, after_sleep=0):
+        """Record a tap and follow it to the next screen, when it lands within a button's reach of one of this screen's taps."""
+        self.taps.append((self.screen, (x, y)))
+        for (left, top), target in self.screens[self.screen][1]:
+            if abs(x - left) < 0.03 and abs(y - top) < 0.03:
+                self.screen = target
+                return
+
+    def monotonic(self):
+        """Read the clock, which only a sleep moves."""
+        return self.now
+
+    def sleep(self, seconds):
+        """Move the clock on."""
+        self.now += seconds
+
+    def info_set(self, key, value):
+        """Write an Info row."""
+        self.info[key] = value
+
+    def next_frame(self):
+        """Take the next frame, which is always up to date here."""
+
+    def move_relative(self, x, y):
+        """Hover a point."""
+
+    def log_info(self, message):
+        """Log a line."""
 
 
 class EchoApp:

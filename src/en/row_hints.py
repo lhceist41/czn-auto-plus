@@ -19,9 +19,8 @@ from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.theme import theme
 
-from src.en.daily_screens import CAFE_ORDER, GARDEN_CAFE
 from src.en.etched_memory import ETCHED_MEMORY, MEMORY_BONUS, MEMORY_CARD
-from src.en.overrides import EXTRACT_SPARE, TOOLTIPS
+from src.en.overrides import CAFE_ORDER, EXTRACT_SPARE, GARDEN_CAFE, TOOLTIPS
 from src.en.reobserve import MODIFIER_BLACKLIST, REOBSERVE
 from src.en.rest import SHOP_SETTING
 from src.en.shop import BUY_CARDS, PAID_THRESHOLD, TAKE_MONSTER_REWARDS

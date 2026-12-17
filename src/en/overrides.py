@@ -9,7 +9,6 @@ from ok import Logger
 from ok.util.config import Config
 from ok.util.file import get_relative_path, read_json_file, write_json_file
 
-from src.en.daily_screens import CAFE_ORDER, EXCURSIONS, GARDEN_CAFE, POLICY_OFFICE
 from src.en.desire import DEFAULT_FACTION, FACTIONS
 from src.en.etched_memory import BONUSES, ENTER_MEMORY_END, ETCHED_MEMORY, KEEP_BONUS, MEMORIES, MEMORY_BONUS
 from src.en.game_data import CARDS, COMBATANTS, EQUIPMENT, RISK_MODIFIERS, SORTIE_LEVELS
@@ -70,6 +69,13 @@ DRAFTED_COMBATANT = "Drafted Combatant"
 AUTO_DRAFT = "Auto"
 # Whether Sortie runs with the formation's Hardcore Mode switch on.
 HARDCORE = "Hardcore Mode"
+# Daily's settings, whose names are also the jobs' Info rows, and the two ways the Garden Cafe serves its daily order: Aether now, or a
+# bottle to keep. Here rather than in `src/en/daily.py`, which imports this module.
+GARDEN_CAFE = "Garden Cafe"
+CAFE_ORDER = "Cafe Order"
+POLICY_OFFICE = "Policy Office"
+EXCURSIONS = "Excursions"
+FOR_HERE, TO_GO = "For Here", "To Go"
 # Fork settings added right under the upstream row they belong with, as `(key, default, anchor)`. Both modes declare the first two anchors.
 # Only Sortie declares Blocked Combatants and Combatant Priority, which keeps the rest off Chaos.
 ADDED_UNDER = ((TAKE_MONSTER_REWARDS, True, "卡牌奖励优先级"), (EXTRACT_SPARE, False, "装备3号位优先级"), (SORTIE_LEVEL, KEEP_LEVEL, "拉黑主战员"), (HARDCORE, False, SORTIE_LEVEL),

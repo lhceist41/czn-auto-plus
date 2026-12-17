@@ -12,10 +12,25 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
 from ok import TaskDisabledException  # noqa: E402
 
+from src.en import cafe  # noqa: E402
 from src.en import daily  # noqa: E402
+from src.en import daily_screens  # noqa: E402
 from src.en.daily_screens import JobFailed  # noqa: E402
+from src.en.overrides import CAFE_ORDER  # noqa: E402
+from src.en.overrides import FOR_HERE  # noqa: E402
+from src.en.overrides import TO_GO  # noqa: E402
+from tests.fakes import FakeGame  # noqa: E402
+from tests.fakes import HEIGHT  # noqa: E402
+from tests.fakes import WIDTH  # noqa: E402
+
+# A strip of Ark City's bottom bar with and without something to claim at the cafe, and where its top left corner sits at 1080p.
+BARS = {name: REPO_ROOT / "tests" / "images" / f"ark_city_bar_{name}.png" for name in ("todo", "done")}
+BAR_CORNER = (440, 870)
+HOME = ([("Operational Command", 0.829, 0.268), ("Ark City", 0.883, 0.521)], [((0.883, 0.521), "ark city")])
 
 
 def job(key, outcome, ran):
@@ -36,6 +51,22 @@ def job(key, outcome, ran):
         return outcome
 
     return daily.Job(key, run)
+
+
+def ark_city_frame(name):
+    """Build a full frame that is black but for one of the saved bar strips.
+
+    Args:
+        name: Which strip of `BARS`.
+
+    Returns:
+        The frame, at 1080p.
+    """
+    frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+    strip = cv2.imread(str(BARS[name]))
+    left, top = BAR_CORNER
+    frame[top:top + strip.shape[0], left:left + strip.shape[1]] = strip
+    return frame
 
 
 class TestDailyMode(unittest.TestCase):
@@ -84,6 +115,92 @@ class TestDailyMode(unittest.TestCase):
             with self.subTest(switched_off=switched_off):
                 self.run_day(JobFailed("x"), switched_off=switched_off)
                 self.give_up.assert_called_once()
+
+
+class TestScreens(unittest.TestCase):
+
+    def test_a_counter_survives_a_misread_slash(self):
+        cases = {"8/8": (8, 8), "7 / 8": (7, 8), "718": (7, 8), "0/4": (0, 4), "Policies in need of review 7/8": (7, 8), "Policy": None, "8": None}
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(expected, daily_screens.count_of(text))
+
+    def test_the_red_diamond_tells_a_claim_from_none(self):
+        for name, region, expected in (("todo", daily_screens.CAFE_MARK, True), ("done", daily_screens.CAFE_MARK, False),
+                                       ("todo", daily_screens.POLICY_MARK, True), ("done", daily_screens.POLICY_MARK, True)):
+            with self.subTest(bar=name, region=region):
+                self.assertEqual(expected, daily_screens.marked(ark_city_frame(name), region))
+
+    def go_home_from(self, texts, *taps):
+        """Go home from one screen and return the taps it took."""
+        game = FakeGame({"home": HOME, "start": (texts, list(taps))}, "start")
+        with mock.patch.object(daily_screens, "time", game):
+            daily_screens.go_home(game)
+        self.assertEqual("home", game.screen)
+        return [point for _, point in game.taps]
+
+    def test_the_date_change_notice_is_confirmed_on_the_way_home(self):
+        # Nothing else gets past it, so every job after the daily reset would fail.
+        texts = [("The date has changed. Moving to the lobby.", 0.5, 0.45), ("Confirm", 0.5, 0.80)]
+        self.assertEqual(1, len(self.go_home_from(texts, ((0.5, 0.80), "home"))))
+
+    def test_any_other_confirm_is_cancelled_on_the_way_home(self):
+        # This one pays Crystals.
+        texts = [("Insufficient Communication Passes. Consume 100 Crystals to proceed?", 0.5, 0.45), ("Cancel", 0.347, 0.632), ("Confirm", 0.666, 0.632)]
+        self.assertEqual(1, len(self.go_home_from(texts, ((0.347, 0.632), "home"))))
+
+    def test_the_screensaver_is_woken_and_not_backed_out_of(self):
+        self.assertEqual([daily_screens.WAKE], self.go_home_from([], (daily_screens.WAKE, "home")))
+
+
+class TestCafe(unittest.TestCase):
+
+    def order(self, wanted, bar="todo", bottles="0/4"):
+        """Run the job through a cafe that takes either order.
+
+        Args:
+            wanted: The Cafe Order setting.
+            bar: Which Ark City bar is showing, "todo" or "done".
+            bottles: The count of bottles held.
+
+        Returns:
+            A `(summary, screens tapped on, choices tapped)` triple.
+        """
+        menu = [("For Here", 0.627, 0.267), ("To Go", 0.846, 0.269), ("+80", 0.653, 0.562), ("Order", 0.736, 0.875)]
+        screens = {
+            "home": HOME,
+            "ark city": ([("Garden Cafe", 0.444, 0.922)], [(cafe.CAFE, "cafe")]),
+            "cafe": ([(bottles, 0.833, 0.048), ("Order", 0.783, 0.913)], [(cafe.ORDER, "menu")]),
+            "menu": (menu, [(point, "ready") for point in cafe.CHOICES.values()]),
+            "ready": (menu, [(cafe.MENU_ORDER, "items")]),
+            "items": ([("Items Obtained", 0.502, 0.377), ("Tap to close the window.", 0.501, 0.935)], [(daily_screens.CLOSE, "claimed")]),
+            "claimed": ([("Order", 0.783, 0.913)], []),
+        }
+        game = FakeGame(screens, "home", {CAFE_ORDER: wanted})
+        game.frames["ark city"] = ark_city_frame(bar)
+        # The menu's Order button turns orange, and the cafe's own carries a red diamond until the order is in.
+        for screen, (left, top, right, bottom), colour in (("ready", cafe.MENU_ORDER_FILL, (30, 120, 240)), ("cafe", daily_screens.ORDER_MARK, (30, 20, 230))):
+            frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+            frame[int(top * HEIGHT):int(bottom * HEIGHT), int(left * WIDTH):int(right * WIDTH)] = colour
+            game.frames[screen] = frame
+        with mock.patch.object(daily_screens, "time", game):
+            summary = cafe.run(game)
+        return summary, [screen for screen, _ in game.taps], [point for screen, point in game.taps if screen == "menu"]
+
+    def test_the_order_set_is_the_order_made(self):
+        for wanted, expected in ((FOR_HERE, "+80 Aether"), (TO_GO, "1 bottle")):
+            with self.subTest(wanted=wanted):
+                summary, _, chosen = self.order(wanted)
+                self.assertEqual((expected, [cafe.CHOICES[wanted]]), (summary, chosen))
+
+    def test_a_claimed_cafe_is_left_alone(self):
+        summary, tapped, _ = self.order(FOR_HERE, bar="done")
+        self.assertEqual((cafe.CLAIMED, ["home"]), (summary, tapped))
+
+    def test_a_full_bottle_shelf_orders_for_here(self):
+        # The game takes no fifth bottle, so the day's claim would be lost.
+        _, _, chosen = self.order(TO_GO, bottles="4/4")
+        self.assertEqual([cafe.CHOICES[FOR_HERE]], chosen)
 
 
 if __name__ == "__main__":
