@@ -198,6 +198,7 @@ def waiting_out_holds(original):
     """Wrap `PostMessageInteraction.post`, the one call every posted click, key and scroll goes through, to wait while the window is held.
 
     Frozen input skips the wait, since the player could not let go then. A title bar grab never freezes, as the cursor is outside the client area.
+    So does a move with a button down, which only the bot's own drag posts. The capture it would wait on is the one the drag's press took.
 
     Args:
         original: Upstream's `post`.
@@ -205,8 +206,9 @@ def waiting_out_holds(original):
     Returns:
         The wrapped method.
     """
-    def post(self, message, *args, **kwargs):
-        if message not in RELEASES and not _frozen and held_by_player(self):
+    def post(self, message, wParam=0, *args, **kwargs):
+        dragging = message == win32con.WM_MOUSEMOVE and wParam
+        if message not in RELEASES and not dragging and not _frozen and held_by_player(self):
             logger.info("the game window is being held, so input waits until it is let go")
             give_up = time.monotonic() + WAIT_LIMIT
             while held_by_player(self):
@@ -214,7 +216,7 @@ def waiting_out_holds(original):
                     logger.warning(f"the game window was still held after {WAIT_LIMIT}s, so input goes anyway")
                     break
                 time.sleep(WAIT_STEP)
-        return original(self, message, *args, **kwargs)
+        return original(self, message, wParam, *args, **kwargs)
 
     return post
 

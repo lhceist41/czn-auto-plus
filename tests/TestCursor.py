@@ -143,6 +143,16 @@ class TestCursor(unittest.TestCase):
                 # Both checks that still find the drag come before anything is posted.
                 self.assertEqual(events[:min(posts)].count(("dragged",)), 2)
 
+    def test_the_bots_own_drag_never_waits_on_its_own_press(self):
+        # Each step of a drag would wait out the whole limit on the capture its own press took.
+        def drag(it):
+            it.post(win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, 0)
+            it.post(win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, 0)
+            it.post(win32con.WM_LBUTTONUP, 0, 0)
+
+        steps = (win32con.WM_LBUTTONDOWN, win32con.WM_MOUSEMOVE, win32con.WM_LBUTTONUP)
+        self.assertEqual(self.run_on(Desktop(), drag), [("post", step) for step in steps])
+
     def test_frozen_input_never_waits_on_a_hold(self):
         # The player cannot let go while input is frozen, so waiting there would hang until Ctrl+Alt+Del.
         desktop = Desktop(drag=1000)
