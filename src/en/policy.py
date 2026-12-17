@@ -18,6 +18,7 @@ from src.en.daily_screens import REVIEW
 from src.en.daily_screens import tap_box
 from src.en.daily_screens import TAP_TO_CLOSE
 from src.en.daily_screens import wait_text
+from src.en.objectives import start_operation
 from src.en.overrides import POLICY_OFFICE
 from src.en.screen import lines_in
 from src.en.screen import text_in_region
@@ -58,8 +59,6 @@ RESULT = "Items Obtained"
 PROPOSE = "Propose policy"
 NONE_LEFT = "no pending policies"
 ON_MISSION = "Currently on mission"
-# Shown where a new operation's objective is picked, which sets what its review pays.
-OBJECTIVE = "operations objective"
 # Seconds the next pair gets to open, which can take a review and the next operation's alert, and both documents get to become readable.
 OPEN_LIMIT, READ_LIMIT = 60, 4
 # How many looks in a row may know nothing on screen before the bubble is tapped.
@@ -188,7 +187,7 @@ def approve(task) -> None:
 
 
 def change_operation(task) -> bool:
-    """Take one step from a finished operation's review, through Ark City and the next one's alert, back towards the office.
+    """Take one step from a finished operation's review, through Ark City and starting the next one, back towards the office.
 
     Args:
         task: The running task, whose `all_texts` holds the current look.
@@ -197,10 +196,10 @@ def change_operation(task) -> bool:
         False when the screen is none of those, so nothing was tapped.
 
     Raises:
-        JobFailed: If the next operation is waiting for its objective, which is the player's to pick.
+        JobFailed: If the next operation's objectives cannot be told apart.
     """
-    if text_in_region(task, OBJECTIVE, EVERYWHERE):
-        raise JobFailed("pick the next operation's objective at the Policy Office")
+    if start_operation(task):
+        return True
     confirm = text_in_region(task, "Confirm", EVERYWHERE)
     if confirm is not None and text_in_region(task, REVIEW, EVERYWHERE):
         tap_box(task, confirm)

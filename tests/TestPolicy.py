@@ -8,14 +8,20 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from src.en import daily_screens  # noqa: E402
+from src.en import objectives  # noqa: E402
 from src.en import policy  # noqa: E402
 from src.en.daily_screens import JobFailed  # noqa: E402
+from src.en.overrides import OBJECTIVE_REWARDS  # noqa: E402
 from src.en.policy import Document  # noqa: E402
 from tests.fakes import FakeGame  # noqa: E402
+from tests.fakes import HEIGHT  # noqa: E402
+from tests.fakes import WIDTH  # noqa: E402
 
 CHOOSING = ("Drag the stamp onto the document to approve it", 0.735, 0.951)
 # The C-grade pair: the left one raises Economic Activity by 3 and costs a Happiness, the right one raises it by 2.
@@ -24,6 +30,10 @@ C_GRADE = [("1 Day(s) Reduced", 0.595, 0.312), ("Increase Economic Activity", 0.
 # The B-grade pair: Public Order by 4 for a Happiness, or by 3 for nothing.
 B_GRADE = [("Increase Public Order", 0.589, 0.367), ("Index by 4", 0.552, 0.399), ("Reduce Happiness by 1", 0.595, 0.451),
            ("Increase Public Order", 0.840, 0.333), ("Index by 3", 0.803, 0.363)]
+# The three objectives on offer, which pay Combatant EXP, Partner EXP and Memory Materials.
+OBJECTIVES = [("Select an operations objective for damage relief.", 0.219, 0.934), ("Achievement Reward", 0.122, 0.706),
+              ("Radiation Shielding System", 0.161, 0.331), ("Enhancement", 0.107, 0.371), ("Energy Release and Control", 0.482, 0.331),
+              ("System Development", 0.456, 0.371), ("Construct Magnetic Field Shield", 0.818, 0.354)]
 
 
 def indexes(economy):
@@ -73,12 +83,14 @@ class TestChoice(unittest.TestCase):
 
 class TestRun(unittest.TestCase):
 
-    def approve(self, landed, opens="office"):
+    def approve(self, landed, opens="office", offered=OBJECTIVES, wanted=()):
         """Run the job with 2 policies waiting.
 
         Args:
             landed: The screen a dragged stamp leads to.
             opens: The screen that tapping the Policy Office leads to.
+            offered: The text on the screen that offers the next operation's objectives.
+            wanted: The Objective Reward Priority setting.
 
         Returns:
             A `(game, outcome)` pair, the outcome being the summary or the `JobFailed` raised.
@@ -93,9 +105,15 @@ class TestRun(unittest.TestCase):
             "last result": ([("Items Obtained", 0.599, 0.420)], [(policy.BUBBLE, "review")]),
             "review": ([("Achievement Reward", 0.651, 0.703), ("Confirm", 0.918, 0.918)], [((0.918, 0.918), "ark city")]),
             "alert": ([("Plasma Explosion Occurrence", 0.339, 0.440), ("Tap to close the window.", 0.502, 0.939)], [(daily_screens.CLOSE, "objectives")]),
-            "objectives": ([("Select an operations objective for damage relief.", 0.219, 0.934), ("Achievement Reward", 0.122, 0.706)], []),
+            "objectives": (offered, [(card, "picked") for card in objectives.CARDS]),
+            "picked": (offered, [(objectives.COMPLETE, "aides")]),
+            "aides": ([("Operations Aide", 0.226, 0.354)], [(objectives.AUTO_ASSIGN, "assigned")]),
+            "assigned": ([("Operations Aide", 0.226, 0.354)], [(objectives.COMPLETE, "office")]),
         }
-        game = FakeGame(screens, "home")
+        game = FakeGame(screens, "home", {OBJECTIVE_REWARDS: list(wanted)})
+        # The button that ends each step is blue only once something is picked.
+        blue = np.full((HEIGHT, WIDTH, 3), (200, 105, 45), dtype=np.uint8)
+        game.frames = {"picked": blue, "assigned": blue}
         with mock.patch.object(daily_screens, "time", game):
             try:
                 return game, policy.run(game)
@@ -113,16 +131,25 @@ class TestRun(unittest.TestCase):
         self.assertIsInstance(outcome, JobFailed)
         self.assertEqual(1, len(game.drags))
 
-    def test_a_finished_operation_is_confirmed_and_the_next_left_to_the_player(self):
-        # The review only leaves by Confirm, and what follows it sets the next operation's rewards.
-        for landed, opens, approved in (("last result", "alert", 0), ("last result", "office", 2)):
-            with self.subTest(landed=landed, opens=opens):
-                game, outcome = self.approve(landed, opens)
-                self.assertEqual(approved, len(game.drags))
-                if opens == "alert":
-                    self.assertEqual(("objectives", True), (game.screen, "objective" in str(outcome)))
-                else:
-                    self.assertEqual("2 approved", outcome)
+    def test_a_finished_operation_is_confirmed_and_the_next_one_started(self):
+        # The review only leaves by Confirm, and the operation after it can already be running.
+        for opens in ("alert", "office"):
+            with self.subTest(opens=opens):
+                game, outcome = self.approve("last result", opens)
+                self.assertEqual(("2 approved", 2), (outcome, len(game.drags)))
+
+    def test_the_objective_follows_the_players_list(self):
+        left, middle, right = objectives.CARDS
+        for wanted, card in (((), left), (("Memory Materials", "Partner EXP"), right), (("Potential Disk", "Partner EXP"), middle)):
+            with self.subTest(wanted=wanted):
+                game, _ = self.approve("result", "alert", wanted=wanted)
+                self.assertEqual([card], [point for screen, point in game.taps if screen == "objectives"])
+
+    def test_objectives_nobody_knows_are_left_to_the_player(self):
+        # A patch can add some, and a pick holds until the next review.
+        game, outcome = self.approve("result", "alert", offered=OBJECTIVES[:2])
+        self.assertIsInstance(outcome, JobFailed)
+        self.assertEqual(("objectives", []), (game.screen, game.drags))
 
 
 if __name__ == "__main__":

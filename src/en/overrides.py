@@ -74,6 +74,7 @@ HARDCORE = "Hardcore Mode"
 GARDEN_CAFE = "Garden Cafe"
 CAFE_ORDER = "Cafe Order"
 POLICY_OFFICE = "Policy Office"
+OBJECTIVE_REWARDS = "Objective Reward Priority"
 EXCURSIONS = "Excursions"
 FOR_HERE, TO_GO = "For Here", "To Go"
 # Fork settings added right under the upstream row they belong with, as `(key, default, anchor)`. Both modes declare the first two anchors.
@@ -177,6 +178,7 @@ DESCRIPTIONS = {
     GARDEN_CAFE: "Order the free daily drink at Ark City's Garden Cafe.",
     CAFE_ORDER: "For Here restores Aether right away, To Go gives a bottle to use later.",
     POLICY_OFFICE: "Approve every policy waiting at Ark City's Policy Office, picking the better of the two each time.",
+    OBJECTIVE_REWARDS: "The reward to go for when a new Policy Office operation asks for its objective, best first.",
     EXCURSIONS: "Spend the day's Communication Passes with people around Ark City.",
 }
 # The rest of a description trimmed to two lines, shown when the row is hovered.
@@ -208,6 +210,7 @@ TOOLTIPS = {
     CAFE_ORDER: "For Here goes over the Aether cap, so nothing is lost. To Go falls back to it once you hold all the bottles you can.",
     POLICY_OFFICE: "It picks the policy that raises your indexes the most, counting nothing over 100. One that asks for a payment or starts a"
                    " mission is never approved.",
+    OBJECTIVE_REWARDS: "Each operation offers three objectives, and pays when its review comes up. Rewards left off the list come after the ones on it.",
     EXCURSIONS: "Visits people under Affinity 20 first. 20 and up only get passes once nobody under 20 is left. It never pays Crystals for"
                 " more passes.",
 }

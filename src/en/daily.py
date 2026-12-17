@@ -17,10 +17,12 @@ from src.en import excursions
 from src.en import policy
 from src.en.daily_screens import JobFailed
 from src.en.dashboard import give_up
+from src.en.objectives import REWARDS
 from src.en.overrides import CAFE_ORDER
 from src.en.overrides import EXCURSIONS
 from src.en.overrides import FOR_HERE
 from src.en.overrides import GARDEN_CAFE
+from src.en.overrides import OBJECTIVE_REWARDS
 from src.en.overrides import POLICY_OFFICE
 from src.en.overrides import TO_GO
 
@@ -52,8 +54,9 @@ class DailyMode(TriggerTask):
         self.trigger_interval = 1
         # The current OCR pass, which the `src/en/screen.py` helpers read.
         self.all_texts = []
-        self.default_config.update({GARDEN_CAFE: True, CAFE_ORDER: FOR_HERE, POLICY_OFFICE: True, EXCURSIONS: True})
+        self.default_config.update({GARDEN_CAFE: True, CAFE_ORDER: FOR_HERE, POLICY_OFFICE: True, OBJECTIVE_REWARDS: list(REWARDS), EXCURSIONS: True})
         self.config_type[CAFE_ORDER] = {"type": "drop_down", "options": [FOR_HERE, TO_GO]}
+        self.config_type[OBJECTIVE_REWARDS] = {"type": "drop_down", "options_available": list(REWARDS)}
 
     def run(self) -> None:
         """Run each job that is switched on, then end the run. It fails only when no job could finish."""

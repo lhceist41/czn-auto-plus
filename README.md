@@ -72,7 +72,7 @@ time elapsed, the last thing the bot did, floor, credits, runs finished, the tea
 ### Daily
 - Does the day's chores in Ark City, starting from the home screen. Each one has its own switch.
 - Orders the free drink at the Garden Cafe, as Aether right away or as a bottle to keep.
-- Approves the waiting policies at the Policy Office, picking the better document of each pair. Stops for you to pick a new operation's objective.
+- Approves the waiting policies at the Policy Office, picking the better document of each pair. A new operation's objective is picked by your list of rewards.
 - Uses up your Communication Passes on excursions. Combatants under Affinity 20 go first.
 - Never spends Crystals.
 
