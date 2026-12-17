@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from src.en import daily_screens  # noqa: E402
 from src.en import excursion_map  # noqa: E402
 from src.en import excursions  # noqa: E402
+from src.en.daily_screens import Count  # noqa: E402
 from src.en.excursion_map import Person  # noqa: E402
 from src.en.excursion_map import TARGET  # noqa: E402
 from tests.fakes import FakeGame  # noqa: E402
@@ -28,6 +29,9 @@ PINS = REPO_ROOT / "tests" / "images" / "excursion_pins.png"
 CORNER = (160, 330)
 # Each pin's portrait as 1080p pixels, with the number in its heart.
 PEOPLE = {(227, 477): 15, (301, 393): 18, (542, 485): 15, (843, 440): 17}
+# The Excursion screen's "0/6", whose 0 is a dim red, and the crop's top-left corner in the 1080p capture.
+NO_PASSES = REPO_ROOT / "tests" / "images" / "no_passes.png"
+NO_PASSES_CORNER = (1708, 918)
 # Ark City's bottom bar, which its areas draw too, and the Excursion screen's button and passes.
 BAR = ("Garden Cafe", 0.444, 0.922)
 SPEND = ("Spend Time Together", 0.797, 0.888)
@@ -39,16 +43,19 @@ class MapTask:
 
     engine = ONNXPaddleOcr(use_angle_cls=False, use_openvino=False)
 
-    def __init__(self, height):
-        """Draw the crop where it sat on an otherwise empty screen.
+    def __init__(self, height, image=PINS, corner=CORNER):
+        """Draw a crop where it sat on an otherwise empty screen.
 
         Args:
             height: The capture's height in pixels.
+            image: The crop's file.
+            corner: The crop's top-left corner in the 1080p capture.
         """
-        pins = cv2.imread(str(PINS))
+        crop = cv2.imread(str(image))
         self.frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
-        left, top = CORNER
-        self.frame[top:top + pins.shape[0], left:left + pins.shape[1]] = pins
+        left, top = corner
+        self.frame[top:top + crop.shape[0], left:left + crop.shape[1]] = crop
+        self.all_texts = []
         if height != 1080:
             self.frame = cv2.resize(self.frame, (height * 16 // 9, height), interpolation=cv2.INTER_AREA)
 
@@ -56,7 +63,7 @@ class MapTask:
         """Read part of a frame the way `task.ocr` does."""
         height, width = frame.shape[:2]
         image = frame_processor(frame[round(y * height):round(to_y * height), round(x * width):round(to_x * width)])
-        return [SimpleNamespace(name=text) for _, (text, _) in self.engine.ocr(image, cls=False)[0] or []]
+        return [SimpleNamespace(name=text, x=corners[0][0]) for corners, (text, _) in self.engine.ocr(image, cls=False)[0] or []]
 
 
 class TestMap(unittest.TestCase):
@@ -78,6 +85,11 @@ class TestMap(unittest.TestCase):
                 chosen = excursion_map.choose([Person(level, (0.5, 0.5)) for level in levels], over)
                 self.assertEqual(expected, chosen and chosen.level)
 
+    def test_no_passes_left_is_read(self):
+        # The whole screen reads as "/6", which ended a finished run as a failure.
+        for height in (1080, 720):
+            with self.subTest(height=height):
+                self.assertEqual(Count(0, 6), excursions.read_passes(MapTask(height, NO_PASSES, NO_PASSES_CORNER)))
 
 
 class TestLaps(unittest.TestCase):
@@ -128,7 +140,7 @@ class TestLaps(unittest.TestCase):
 
 class TestVisit(unittest.TestCase):
 
-    def visit(self, dialog, level="19", misses=0, opens=True):
+    def visit(self, dialog, level="19", misses=0, opens=True, last=False):
         """Visit the one person on a map, through a scene that asks for a reply.
 
         Args:
@@ -136,6 +148,7 @@ class TestVisit(unittest.TestCase):
             level: The Affinity level on the person's own screen.
             misses: How many taps on Confirm the game does not notice.
             opens: Whether tapping the person opens their screen.
+            last: Whether the visit takes the last pass, whose 0 only a close-up shows.
 
         Returns:
             A `(game, outcome)` pair, the outcome being what `visit` returned.
@@ -152,11 +165,12 @@ class TestVisit(unittest.TestCase):
             # Nobody has seen this one live, so it stands for any screen the job does not know.
             "level up": ([("Affinity Level 20", 0.200, 0.700)], [(daily_screens.CLOSE, "items")]),
             "items": ([("Items Obtained", 0.502, 0.378), ("Tap to close the window.", 0.501, 0.935)], [(daily_screens.CLOSE, "done")]),
-            "done": ([*excursion, ("5/6", 0.935, 0.887)], [(daily_screens.BACK, "map")]),
+            "done": ([*excursion, ("/6" if last else "5/6", 0.935, 0.887)], [(daily_screens.BACK, "map")]),
         }
         for taps in range(misses + 1):
             screens[f"dialog {taps}"] = question, [(CANCEL, "excursion"), (CONFIRM, "reply" if taps == misses else f"dialog {taps + 1}")]
         game = FakeGame(screens, "map")
+        game.close_ups["done"] = [("0/6", 0.935, 0.887)]
         with (mock.patch.object(daily_screens, "time", game), mock.patch.object(excursions, "pressable", return_value=True),
               mock.patch.object(excursions, "people", side_effect=lambda task: [Person(19, person)])):
             return game, excursions.visit(game, False)
@@ -164,6 +178,12 @@ class TestVisit(unittest.TestCase):
     def test_a_visit_goes_through_to_the_map(self):
         game, outcome = self.visit("1 Communication Pass will be consumed.")
         self.assertEqual((excursions.VISITED, "map"), (outcome, game.screen))
+
+    def test_the_last_pass_ends_the_visit_at_once(self):
+        # Waiting for a number that never reads takes 3 minutes and then fails the job.
+        game, outcome = self.visit("1 Communication Pass will be consumed.", last=True)
+        self.assertEqual((excursions.VISITED, "map"), (outcome, game.screen))
+        self.assertLess(game.now, 30)
 
     def test_confirm_is_only_for_one_pass(self):
         # Out of passes, the game offers to take Crystals in the same place.

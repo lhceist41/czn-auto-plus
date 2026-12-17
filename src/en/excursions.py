@@ -6,6 +6,9 @@ How many passes there are differs between accounts, so it is read off the Excurs
 
 import re
 
+import cv2
+import numpy as np
+
 from src.en.daily_screens import ARK_CITY_BAR
 from src.en.daily_screens import BACK
 from src.en.daily_screens import CLOSE
@@ -48,6 +51,8 @@ SPEND_FILL = (0.69, 0.86, 0.90, 0.915)
 # The person's Affinity level and the "5/6" passes left on the same screen.
 LEVEL = (0.05, 0.87, 0.115, 0.92)
 PASSES = (0.90, 0.86, 0.98, 0.92)
+# How much the passes are enlarged for a second read. The last one spent leaves a dim red 0, which a read of the whole screen drops.
+PASSES_ZOOM = 3
 # What the dialog behind the button says when it takes a pass, and the word it has when it would take Crystals.
 ONE_PASS = "1 Communication Pass will be consumed"
 CRYSTALS = "Crystal"
@@ -94,6 +99,31 @@ def back_to_map(task) -> None:
     wait_text(task, ("Garden Cafe",), ARK_CITY_BAR)
 
 
+def enlarged(image: np.ndarray) -> np.ndarray:
+    """Enlarge the passes for OCR.
+
+    Args:
+        image: The counter, cut from the frame by `task.ocr`.
+    """
+    return cv2.resize(image, None, fx=PASSES_ZOOM, fy=PASSES_ZOOM, interpolation=cv2.INTER_CUBIC)
+
+
+def read_passes(task) -> Count | None:
+    """Read the passes off the current look at the Excursion screen.
+
+    Args:
+        task: The running task, whose `all_texts` holds the look.
+
+    Returns:
+        The passes, or None when they cannot be read.
+    """
+    passes = count_of(lines_in(task, PASSES))
+    if passes is None:
+        closer = task.ocr(*PASSES, frame=frame_of(task), frame_processor=enlarged) or []
+        passes = count_of(" ".join(box.name for box in sorted(closer, key=lambda box: box.x)))
+    return passes
+
+
 def passes_left(task) -> Count:
     """Read the passes off the Excursion screen.
 
@@ -104,7 +134,7 @@ def passes_left(task) -> Count:
         JobFailed: If they cannot be read.
     """
     for _ in looks(task, READ_LIMIT):
-        passes = count_of(lines_in(task, PASSES))
+        passes = read_passes(task)
         if passes is not None:
             return passes
     raise JobFailed("could not read how many passes are left")
@@ -141,7 +171,7 @@ def play_scene(task, passes: Count) -> None:
             tap_box(task, confirm)
             continue
         if text_in_region(task, SPEND, SPEND_CAPTION):
-            now = count_of(lines_in(task, PASSES))
+            now = read_passes(task)
             if now is not None and now.left < passes.left:
                 return
             continue

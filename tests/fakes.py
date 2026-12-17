@@ -89,6 +89,8 @@ class FakeGame:
         self.width, self.height = WIDTH, HEIGHT
         self.executor = SimpleNamespace(ocr_po_translation=None)
         self.frames = {}
+        # What an enlarged read of part of a screen sees, as `{screen: texts}`, for text that a read of the whole screen gets wrong.
+        self.close_ups = {}
         self.all_texts = []
         self.info = {}
         # Every tap, as `(screen it was made on, (x, y))`.
@@ -102,9 +104,10 @@ class FakeGame:
         """The current screen's picture, black unless `frames` has one for it."""
         return self.frames.get(self.screen, np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8))
 
-    def ocr(self, box=None):
-        """Read the current screen's texts."""
-        return [FakeBox(text, x, y) for text, x, y in self.screens[self.screen][0]]
+    def ocr(self, *region, box=None, frame=None, frame_processor=None):
+        """Read the current screen's texts, or its close-up when given a region."""
+        texts = self.close_ups.get(self.screen, []) if region else self.screens[self.screen][0]
+        return [FakeBox(text, x, y) for text, x, y in texts]
 
     def click(self, x, y, after_sleep=0):
         """Record a tap and follow it to the next screen, if it leads to one."""
