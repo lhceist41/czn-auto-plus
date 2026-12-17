@@ -125,10 +125,10 @@ class TestCursor(unittest.TestCase):
         self.assertEqual((events[0], events[-2], events[-1]), (("freeze", True), ("cursor", PLAYER), ("freeze", False)))
         up = events.index(("post", win32con.WM_LBUTTONUP))
         self.assertEqual([event for event in events[:up] if event[0] == "cursor"][-1], ("cursor", (700, 300)))
-        # No step is posted while the cursor is still somewhere else.
+        # No step is posted while the cursor is still somewhere else. Upstream may post other messages between the cursor's move and the step.
         steps = [index for index, event in enumerate(events) if event == ("post", win32con.WM_MOUSEMOVE)]
         self.assertTrue(steps)
-        self.assertTrue(all(events[index - 1][0] == "cursor" for index in steps))
+        self.assertTrue(all(any(event[0] == "cursor" for event in events[before + 1:index]) for before, index in zip([-1] + steps, steps)))
 
     def test_a_key_over_the_game_parks_the_cursor_clear_of_the_hand(self):
         events = self.run_on(Desktop(), lambda it: it.send_key("1"))

@@ -359,8 +359,10 @@ class TestTasksPage(unittest.TestCase):
         from ok.ui.qt.kit.theme import Theme, theme
 
         self.addCleanup(theme.set_theme, theme.mode)
+        # Upstream's modes live in `ok_tasks/` and the fork's own in `src/en/`.
+        sources = [path.read_text(encoding="utf-8") for folder in ("ok_tasks", "src/en") for path in (REPO_ROOT / folder).glob("*.py")]
         for name in task_list.ICON_FILES:
-            self.assertIn(f"class {name}(", (REPO_ROOT / "ok_tasks" / f"{name}.py").read_text(encoding="utf-8"))
+            self.assertTrue(any(f"class {name}(" in source for source in sources), name)
             task = type(name, (), {"name": name})()
             task_list.set_mode_icon(task)
             tile = self.tasks_page.TaskIconTile(task)
