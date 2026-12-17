@@ -56,6 +56,8 @@ NEXT_PAGE = (0.957, 0.500)
 CLOSE_HELP = (0.970, 0.052)
 # How many taps may be spent getting home or closing panels before giving up.
 MAX_TAPS = 8
+# Seconds the way home gets. The reload after the date changes is long, so a look with no text never counts as one of the `MAX_TAPS`.
+HOME_LIMIT = 60
 # Seconds between two looks at a screen that is still changing.
 LOOK_EVERY = 0.5
 # Seconds a screen's text or buttons get to become readable.
@@ -258,12 +260,20 @@ def go_home(task) -> None:
         task: The running task.
 
     Raises:
-        JobFailed: If home has not shown after `MAX_TAPS` taps.
+        JobFailed: If home has not shown within `HOME_LIMIT` seconds or after `MAX_TAPS` taps on screens with text.
     """
-    for _ in range(MAX_TAPS):
-        # Home has little or no text while it fades in, and a tap where Back goes opens the ID Card there. So it gets a second look.
-        if any(at_home(task) for _ in looks(task, LOOK_EVERY)):
+    taps, second = 0, False
+    for _ in looks(task, HOME_LIMIT):
+        if at_home(task):
             return
+        # Home has little or no text while it fades in, and a tap where Back goes opens the ID Card there. So it gets a second look.
+        second = not second
+        if second:
+            continue
+        if task.all_texts:
+            taps += 1
+            if taps > MAX_TAPS:
+                break
         confirm, cancel = (text_in_region(task, caption, EVERYWHERE) for caption in ("Confirm", "Cancel"))
         if confirm is not None and any(text_in_region(task, caption, EVERYWHERE) for caption in (DATE_CHANGED, REVIEW)):
             tap_box(task, confirm)

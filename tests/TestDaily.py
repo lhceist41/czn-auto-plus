@@ -182,6 +182,25 @@ class TestScreens(unittest.TestCase):
             daily_screens.go_home(game)
         self.assertEqual([], game.taps)
 
+    def test_the_reload_after_the_date_change_does_not_use_up_the_way_home(self):
+        # The game reloads to the lobby and then shows its notices. A failed way home fails every job after it.
+        game = FakeGame({
+            "notice": ([("The date has changed. Moving to the lobby.", 0.5, 0.45), ("Confirm", 0.5, 0.80)], [((0.5, 0.80), "loading")]),
+            "loading": ([], []),
+            "login": ([("Tap to close", 0.5, 0.93)], [(daily_screens.CLOSE, "home")]),
+            "home": HOME,
+        }, "notice")
+
+        def sleep(seconds):
+            game.now += seconds
+            if game.screen == "loading" and game.now >= 30:
+                game.screen = "login"
+
+        game.sleep = sleep
+        with mock.patch.object(daily_screens, "time", game):
+            daily_screens.go_home(game)
+        self.assertEqual("home", game.screen)
+
     def test_the_screensaver_is_woken_and_not_backed_out_of(self):
         self.assertEqual([daily_screens.WAKE], self.go_home_from([], (daily_screens.WAKE, "home")))
 
