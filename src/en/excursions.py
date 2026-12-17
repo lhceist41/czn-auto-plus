@@ -18,6 +18,7 @@ from src.en.daily_screens import count_of
 from src.en.daily_screens import EVERYWHERE
 from src.en.daily_screens import JobFailed
 from src.en.daily_screens import looks
+from src.en.daily_screens import mark_shows
 from src.en.daily_screens import open_ark_city
 from src.en.daily_screens import pressable
 from src.en.daily_screens import seek_text
@@ -53,6 +54,14 @@ LEVEL = (0.05, 0.87, 0.115, 0.92)
 PASSES = (0.90, 0.86, 0.98, 0.92)
 # How much the passes are enlarged for a second read. The last one spent leaves a dim red 0, which a read of the whole screen drops.
 PASSES_ZOOM = 3
+# The heart around that level, the red diamond on it while a level's reward waits, and the panel the heart opens: its title, its Claim All
+# button and the part of that whose colour is read, and its X.
+HEART = (0.083, 0.875)
+HEART_MARK = (0.1105, 0.797, 0.127, 0.827)
+BONUS = "Affinity Bonus"
+CLAIM_ALL = (0.790, 0.870)
+CLAIM_ALL_FILL = (0.710, 0.850, 0.755, 0.890)
+BONUS_CLOSE = (0.844, 0.092)
 # What the dialog behind the button says when it takes a pass, and the word it has when it would take Crystals.
 ONE_PASS = "1 Communication Pass will be consumed"
 CRYSTALS = "Crystal"
@@ -153,6 +162,30 @@ def reply(task):
     return min(shown, key=lambda box: centre_of(box, task.width, task.height)[1], default=None)
 
 
+def claim_affinity(task) -> None:
+    """Claim the rewards of the Affinity levels the person on screen has reached, if any wait, and come back to the Excursion screen.
+
+    Args:
+        task: The running task, on the Excursion screen.
+
+    Raises:
+        JobFailed: If the Excursion screen does not come back.
+    """
+    if not mark_shows(task, HEART_MARK):
+        return
+    tap(task, HEART)
+    if seek_text(task, (BONUS,)) is None:
+        task.log_info(f"Excursions: the heart did not open {BONUS}: {[box.name for box in task.all_texts]}")
+        return
+    if any(pressable(task, CLAIM_ALL_FILL) for _ in looks(task, READ_LIMIT)):
+        tap(task, CLAIM_ALL)
+        claimed = seek_text(task, (TAP_TO_CLOSE,)) is not None
+        close_items(task)
+        task.log_info(f"Excursions: Affinity rewards {'claimed' if claimed else 'not claimed'}")
+    tap(task, BONUS_CLOSE)
+    wait_text(task, (SPEND,), SPEND_CAPTION)
+
+
 def play_scene(task, passes: Count) -> None:
     """Confirm the one-pass dialog on screen, then get through the scene, the report and the rewards, back to the Excursion screen.
 
@@ -217,6 +250,7 @@ def visit(task, over: bool) -> str:
             if text_in_region(task, "Garden Cafe", ARK_CITY_BAR) is None:
                 back_to_map(task)
             continue
+        claim_affinity(task)
         passes = passes_left(task)
         if passes.left == 0:
             return NO_PASSES
@@ -237,6 +271,7 @@ def visit(task, over: bool) -> str:
             back_to_map(task)
             continue
         play_scene(task, passes)
+        claim_affinity(task)
         back_to_map(task)
         return VISITED
     return SKIPPED

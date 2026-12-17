@@ -140,7 +140,7 @@ class TestLaps(unittest.TestCase):
 
 class TestVisit(unittest.TestCase):
 
-    def visit(self, dialog, level="19", misses=0, opens=True, last=False):
+    def visit(self, dialog, level="19", misses=0, opens=True, last=False, reward=False):
         """Visit the one person on a map, through a scene that asks for a reply.
 
         Args:
@@ -149,6 +149,7 @@ class TestVisit(unittest.TestCase):
             misses: How many taps on Confirm the game does not notice.
             opens: Whether tapping the person opens their screen.
             last: Whether the visit takes the last pass, whose 0 only a close-up shows.
+            reward: Whether the visit reaches a level whose reward then waits behind the heart.
 
         Returns:
             A `(game, outcome)` pair, the outcome being what `visit` returned.
@@ -165,19 +166,30 @@ class TestVisit(unittest.TestCase):
             # Nobody has seen this one live, so it stands for any screen the job does not know.
             "level up": ([("Affinity Level 20", 0.200, 0.700)], [(daily_screens.CLOSE, "items")]),
             "items": ([("Items Obtained", 0.502, 0.378), ("Tap to close the window.", 0.501, 0.935)], [(daily_screens.CLOSE, "done")]),
-            "done": ([*excursion, ("/6" if last else "5/6", 0.935, 0.887)], [(daily_screens.BACK, "map")]),
+            "done": ([*excursion, ("/6" if last else "5/6", 0.935, 0.887)], [(daily_screens.BACK, "map"), (excursions.HEART, "bonus")]),
+            "bonus": ([("Affinity Bonus", 0.220, 0.097), ("Claim All", 0.791, 0.869)], [(excursions.CLAIM_ALL, "claimed")]),
+            "claimed": ([("Items Obtained", 0.502, 0.378), ("Tap to close the window.", 0.501, 0.935)], [(daily_screens.CLOSE, "empty bonus")]),
+            "empty bonus": ([("Affinity Bonus", 0.220, 0.097), ("Claim All", 0.791, 0.869)], [(excursions.BONUS_CLOSE, "finished")]),
+            "finished": ([*excursion, ("5/6", 0.935, 0.887)], [(daily_screens.BACK, "map")]),
         }
         for taps in range(misses + 1):
             screens[f"dialog {taps}"] = question, [(CANCEL, "excursion"), (CONFIRM, "reply" if taps == misses else f"dialog {taps + 1}")]
         game = FakeGame(screens, "map")
         game.close_ups["done"] = [("0/6", 0.935, 0.887)]
         with (mock.patch.object(daily_screens, "time", game), mock.patch.object(excursions, "pressable", return_value=True),
+              mock.patch.object(excursions, "mark_shows", lambda task, region: reward and task.screen == "done"),
               mock.patch.object(excursions, "people", side_effect=lambda task: [Person(19, person)])):
             return game, excursions.visit(game, False)
 
     def test_a_visit_goes_through_to_the_map(self):
         game, outcome = self.visit("1 Communication Pass will be consumed.")
         self.assertEqual((excursions.VISITED, "map"), (outcome, game.screen))
+
+    def test_an_affinity_reward_is_claimed_before_leaving(self):
+        # Nothing on the map shows it waiting, so leaving without it means nobody claims it.
+        game, outcome = self.visit("1 Communication Pass will be consumed.", reward=True)
+        self.assertEqual((excursions.VISITED, "map"), (outcome, game.screen))
+        self.assertIn(("bonus", excursions.CLAIM_ALL), game.taps)
 
     def test_the_last_pass_ends_the_visit_at_once(self):
         # Waiting for a number that never reads takes 3 minutes and then fails the job.
