@@ -1,11 +1,15 @@
 """Approve the policies waiting at Ark City's Policy Office, picking the better of the two documents each time.
 
 Upstream never visits it. Each policy is a pair of documents whose effects are written out as text, and one is approved by dragging the
-stamp onto it. A document that asks for a payment or starts a mission is never approved, and an index gain counts only up to its cap.
+stamp onto it. A document that asks for a payment or starts a mission is never approved. What the operation's objective still lacks counts
+first, since its review pays by how many targets are met.
 """
 
 import re
 from typing import NamedTuple
+
+import cv2
+import numpy as np
 
 from src.en.daily_screens import ARK_CITY_BAR
 from src.en.daily_screens import CLOSE
@@ -20,7 +24,10 @@ from src.en.daily_screens import TAP_TO_CLOSE
 from src.en.daily_screens import wait_text
 from src.en.objectives import start_operation
 from src.en.overrides import POLICY_OFFICE
+from src.en.screen import frame_of
+from src.en.screen import hsv_of
 from src.en.screen import lines_in
+from src.en.screen import patch_of
 from src.en.screen import text_in_region
 from src.en.story import tap
 
@@ -43,6 +50,18 @@ INDEXES = {"Happiness": "happi", "Administrative": "admin", "Economic Activity":
 INDEX_ROWS = (0.633, 0.723, 0.815, 0.908)
 # Half a row's height, and the right edge of the rows.
 ROW_REACH, ROW_RIGHT = 0.03, 0.25
+# Each index's bar, in the same order: the height of its middle, half of the strip read there, and where 0 and 100 sit on it.
+BARS = (0.6630, 0.7546, 0.8463, 0.9380)
+BAR_REACH = 0.0023
+BAR_LEFT, BAR_RIGHT = 0.026, 0.2297
+# How far under a bar's middle the diamond sits that marks what the operation's objective asks of that index.
+DIAMOND_DROP = 0.0176
+# The orange tick across the bar above the diamond, and the diamond's own near white, as OpenCV HSV bounds.
+TICK = (np.array((6, 90, 170), dtype=np.uint8), np.array((28, 255, 255), dtype=np.uint8))
+DIAMOND = (np.array((0, 0, 225), dtype=np.uint8), np.array((179, 90, 255), dtype=np.uint8))
+# The share of a column that has to be in colour, and the step every objective's numbers come in, which a read is rounded to.
+MIN_COLUMN = 0.75
+TARGET_STEP = 5
 # What an index cannot go over.
 INDEX_CAP = 100
 # "Increase Public Order Index by 4" and "Reduce Happiness by 1". "Reduced" is left out, as it ends the line about days above them.
@@ -104,6 +123,28 @@ def read_indexes(task) -> dict[str, int]:
     return indexes
 
 
+def read_targets(task) -> dict[str, int]:
+    """Read what the operation's objective asks of the indexes off the ticks on their bars.
+
+    Args:
+        task: The running task, whose frame shows the office or a pair of documents.
+
+    Returns:
+        Index name -> the value it has to be kept at, without the index the objective leaves out or any tick that could not be found.
+    """
+    targets = {}
+    for name, y in zip(INDEXES, BARS):
+        # A bar's empty part shows the picture behind it, which can be orange too, so the diamond has to be there as well.
+        strips = [hsv_of(patch_of(frame_of(task), (BAR_LEFT, middle - BAR_REACH, BAR_RIGHT, middle + BAR_REACH))) for middle in (y, y + DIAMOND_DROP)]
+        if any(strip is None for strip in strips):
+            continue
+        tick, diamond = (cv2.inRange(strip, *colour).mean(axis=0) >= MIN_COLUMN * 255 for strip, colour in zip(strips, (TICK, DIAMOND)))
+        columns = np.flatnonzero(tick & diamond)
+        if columns.size:
+            targets[name] = round(columns.mean() / tick.size * 100 / TARGET_STEP) * TARGET_STEP
+    return targets
+
+
 def read_document(task, region: tuple) -> Document | None:
     """Read what approving one document does.
 
@@ -139,24 +180,40 @@ def score(document: Document, indexes: dict[str, int], cap: int = INDEX_CAP) -> 
     return sum(min(amount, max(0, cap - indexes.get(name, 0))) for name, amount in document.effects.items())
 
 
-def choose(left: Document | None, right: Document | None, indexes: dict[str, int]) -> str | None:
+def progress(document: Document, indexes: dict[str, int], targets: dict[str, int]) -> int:
+    """Add up how much closer a document brings the indexes to what the objective asks for.
+
+    Args:
+        document: The document.
+        indexes: Where each index stands, from `read_indexes`.
+        targets: What the objective asks for, from `read_targets`.
+
+    Returns:
+        The total, negative when it opens a wider gap than it closes. What an index has over its target counts for nothing.
+    """
+    short = {name: target - indexes[name] for name, target in targets.items() if name in indexes}
+    return sum(max(0, gap) - max(0, gap - document.effects.get(name, 0)) for name, gap in short.items())
+
+
+def choose(left: Document | None, right: Document | None, indexes: dict[str, int], targets: dict[str, int]) -> str | None:
     """Pick the document to approve.
 
     Args:
         left: The left document, or None when it could not be read.
         right: The right document, or None when it could not be read.
         indexes: Where each index stands, from `read_indexes`.
+        targets: What the objective asks for, from `read_targets`. A review pays by how many of them are met.
 
     Returns:
-        "left" or "right", or None when neither may be approved. A tie goes to the one that raises the lowest index, then to the
-        smaller loss, then to the left.
+        "left" or "right", or None when neither may be approved. The most progress wins, then the best `score`, then the one that raises
+        the lowest index, then the smaller loss, then the left.
     """
     lowest = min(indexes, key=indexes.get) if indexes else None
 
     def worth(side):
         document = sides[side]
         loss = sum(amount for amount in document.effects.values() if amount < 0)
-        return score(document, indexes), document.effects.get(lowest, 0) > 0, loss
+        return progress(document, indexes, targets), score(document, indexes), document.effects.get(lowest, 0) > 0, loss
 
     sides = {side: document for side, document in (("left", left), ("right", right)) if document is not None and not document.avoid}
     return max(sides, key=worth, default=None)
@@ -178,9 +235,9 @@ def approve(task) -> None:
         before, left, right = (left, right), read_document(task, LEFT), read_document(task, RIGHT)
         if left is not None and right is not None and (left, right) == before:
             break
-    indexes = read_indexes(task)
-    side = choose(left, right, indexes)
-    task.log_info(f"Policies: left {left}, right {right}, indexes {indexes}, picking {side}")
+    indexes, targets = read_indexes(task), read_targets(task)
+    side = choose(left, right, indexes, targets)
+    task.log_info(f"Policies: left {left}, right {right}, indexes {indexes}, targets {targets}, picking {side}")
     if side is None:
         raise JobFailed("neither policy can be approved")
     task.swipe_relative(*STAMP, *DROPS[side], duration=DRAG_SECONDS, settle_time=0.3)

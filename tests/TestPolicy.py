@@ -6,8 +6,10 @@ The lines are the ones read off live captures, misreadings included, at the plac
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
+import cv2
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +25,9 @@ from tests.fakes import FakeGame  # noqa: E402
 from tests.fakes import HEIGHT  # noqa: E402
 from tests.fakes import WIDTH  # noqa: E402
 
+# The four index bars off a live office, with Public Order short of its target, and the crop's top-left corner in the 1080p capture.
+BARS = REPO_ROOT / "tests" / "images" / "policy_bars.png"
+BARS_CORNER = (45, 700)
 CHOOSING = ("Drag the stamp onto the document to approve it", 0.735, 0.951)
 # The C-grade pair: the left one raises Economic Activity by 3 and costs a Happiness, the right one raises it by 2.
 C_GRADE = [("1 Day(s) Reduced", 0.595, 0.312), ("Increase Economic Activity", 0.607, 0.366), ("by3", 0.531, 0.401), ("Reduce Happiness by 1", 0.595, 0.451),
@@ -60,24 +65,44 @@ class TestChoice(unittest.TestCase):
                 self.assertEqual({"Happiness": 95, "Administrative": 86, "Economic Activity": economy, "Public Order": 64}, stand)
                 pair = [policy.read_document(task, side) for side in (policy.LEFT, policy.RIGHT)]
                 self.assertEqual(scores, [policy.score(document, stand) for document in pair])
-                self.assertEqual("right", policy.choose(*pair, stand))
+                self.assertEqual("right", policy.choose(*pair, stand, {}))
 
     def test_a_tie_goes_to_the_lowest_index(self):
         stand = {"Happiness": 80, "Public Order": 64}
-        self.assertEqual("right", policy.choose(Document({"Happiness": 2}, False), Document({"Public Order": 2}, False), stand))
+        self.assertEqual("right", policy.choose(Document({"Happiness": 2}, False), Document({"Public Order": 2}, False), stand, {}))
+
+    def test_the_objectives_targets_are_read_off_the_bars(self):
+        # The objective leaves Administrative out, and a met target is drawn in other colours than a missed one.
+        bars = cv2.imread(str(BARS))
+        frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+        left, top = BARS_CORNER
+        frame[top:top + bars.shape[0], left:left + bars.shape[1]] = bars
+        for height in (1080, 720):
+            with self.subTest(height=height):
+                task = SimpleNamespace(frame=cv2.resize(frame, (height * 16 // 9, height), interpolation=cv2.INTER_AREA))
+                self.assertEqual({"Happiness": 60, "Economic Activity": 60, "Public Order": 65}, policy.read_targets(task))
+
+    def test_a_missed_target_comes_before_the_total(self):
+        targets = {"Happiness": 60, "Economic Activity": 60, "Public Order": 65}
+        stand = {"Happiness": 84, "Administrative": 86, "Economic Activity": 73, "Public Order": 41}
+        # A pair off a live run, where the 4 that went to an index nobody asked for won it.
+        pair = Document({"Public Order": 14, "Happiness": -4}, False), Document({"Public Order": 10, "Administrative": 4}, False)
+        for name, happiness, order, expected in (("short", 84, 41, "left"), ("met", 84, 80, "right"), ("would fall short", 61, 60, "right")):
+            with self.subTest(name):
+                self.assertEqual(expected, policy.choose(*pair, {**stand, "Happiness": happiness, "Public Order": order}, targets))
 
     def test_a_document_that_charges_is_avoided(self):
         free = Document({"Happiness": 1}, False)
         for line in ("Consume 1,000 Units", "Set Tax Rate to 4% for 2 hours", "Clear Battle Mission"):
             with self.subTest(line=line):
                 paid = policy.read_document(showing([("Increase Happiness by 9", 0.607, 0.366), (line, 0.595, 0.451)]), policy.LEFT)
-                self.assertEqual("right", policy.choose(paid, free, {}))
-                self.assertIsNone(policy.choose(paid, paid, {}))
+                self.assertEqual("right", policy.choose(paid, free, {}, {}))
+                self.assertIsNone(policy.choose(paid, paid, {}, {}))
 
     def test_a_document_that_moves_no_index_beats_a_loss(self):
         # It paid only items, so it read as unreadable and the one that costs an index won by default.
         items = policy.read_document(showing([("Obtain Wing Step A-", 0.607, 0.366), ("Obtain Policy Point", 0.595, 0.451)]), policy.LEFT)
-        self.assertEqual("left", policy.choose(items, Document({"Happiness": -1}, False), {}))
+        self.assertEqual("left", policy.choose(items, Document({"Happiness": -1}, False), {}, {}))
         self.assertIsNone(policy.read_document(showing([]), policy.LEFT))
 
 
