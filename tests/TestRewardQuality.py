@@ -815,14 +815,21 @@ class TestLootCardsRunOut(unittest.TestCase):
                 self.assertEqual([loot_cards.CANCEL_POINT] if handled else [], clicks)
                 self.assertIs(handled, task.node_status.get(loot_cards.OUT_OF_CARDS, False))
 
-    def test_obtain_is_skipped_for_the_rest_of_a_run_out_of_cards(self):
-        # Without this the Settlement presses Obtain again, the claim is cancelled again, and the run never leaves.
-        for out_of_cards in (False, True):
-            with self.subTest(out_of_cards=out_of_cards):
+    def test_obtain_is_pressed_only_with_cards_left(self):
+        # A cancelled claim holds for the run, or the Settlement presses Obtain again and never leaves. An unread counter still opens the claim.
+        for why, counter, out_of_cards, obtains in (
+                ("none left", "0/4", False, False),
+                ("some left", "3/4", False, True),
+                ("counter not read", "", False, True),
+                ("claim cancelled", "", True, False)):
+            with self.subTest(why):
                 pressed = []
-                task = types.SimpleNamespace(all_texts=[FakeBox("结算", 0.552, 0.067), FakeBox("获得", 0.851, 0.389)], width=WIDTH, height=HEIGHT,
+                # The counter sits where the Settlement capture read it.
+                task = types.SimpleNamespace(all_texts=[FakeBox("结算", 0.552, 0.067), FakeBox(counter, 0.879, 0.049, units="fraction"),
+                                                        FakeBox("获得", 0.851, 0.389)], width=WIDTH, height=HEIGHT,
                                              config={loot_cards.CLAIMING: True}, node_status={loot_cards.OUT_OF_CARDS: out_of_cards},
                                              click_box=lambda box: pressed.append(box.name), log_info=lambda message: None, sleep=lambda seconds: None)
                 with standing_in(utils_chaos, _finish_only_first_layer=lambda task_: True):
                     loot_cards.with_cards_only(utils_chaos.handle_chaos_reward_settlement, utils_chaos)(task)
-                self.assertEqual([] if out_of_cards else ["获得"], pressed)
+                self.assertEqual(["获得"] if obtains else [], pressed)
+                self.assertTrue(task.config[loot_cards.CLAIMING])

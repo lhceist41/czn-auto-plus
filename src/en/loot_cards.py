@@ -1,10 +1,11 @@
 """Leave the Additional Loot setting on when the Loot Certification Cards run out.
 
 Upstream's `handle_chaos_reward_claim` cancels the claim at 0 cards and saves the setting as off, so it stays off after the weekly reset
-refills them. This backs out the same way but only skips the rest of this run's loot.
+refills them. This reads the counter on the Settlement page and leaves Obtain alone at 0. A claim opened on a counter that was not read is
+backed out of the same way as upstream, but only skips the rest of this run's loot.
 """
 
-from src.en.dice import parse_currency
+from src.en.dice import find_currency, parse_currency
 from src.en.handlers import answering, insert_before, loaded, register, wrap
 
 # Where upstream reads the `2/3` card counter on the claim dialog, and its Cancel button.
@@ -20,16 +21,23 @@ _patched = False
 
 
 def claiming_with_cards(task, claiming):
-    """Read the Additional Loot setting as off once this run has found the cards gone.
+    """Read the Additional Loot setting as off while there are no cards to claim with.
 
     Args:
         task: The running task, on the Settlement page.
         claiming: The setting as upstream read it.
 
     Returns:
-        False after a 0-card claim dialog this run, otherwise the setting as it was.
+        False once the top-right counter or a claim dialog read 0 cards this run, otherwise the setting as it was.
     """
-    return claiming and not task.node_status.get(OUT_OF_CARDS)
+    if not claiming or task.node_status.get(OUT_OF_CARDS):
+        return False
+    counter = find_currency(task.all_texts, task.width, task.height)
+    if counter and counter[0] == 0:
+        task.log_info("no Loot Certification Cards left, so not opening this run's Additional Loot")
+        task.node_status[OUT_OF_CARDS] = True
+        return False
+    return claiming
 
 
 def no_cards_handler(utils_chaos):
@@ -76,7 +84,7 @@ def with_cards_only(handler, utils_chaos):
 
 
 def apply():
-    """Cancel a 0-card claim ahead of upstream, and skip Obtain for the rest of that run."""
+    """Skip Obtain with no cards left, and cancel a 0-card claim ahead of upstream."""
     global _patched
     if _patched:
         return
