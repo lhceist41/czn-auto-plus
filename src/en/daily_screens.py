@@ -13,6 +13,7 @@ import numpy as np
 
 from ok import Logger
 
+from src.en.remote import handle_remote
 from src.en.screen import centre_of
 from src.en.screen import colour_share
 from src.en.screen import frame_of
@@ -77,29 +78,38 @@ class Count(NamedTuple):
     cap: int
 
 
-def look(task) -> None:
-    """Take a fresh frame and read its text into `task.all_texts`.
+def look(task) -> float:
+    """Take a fresh frame and read its text into `task.all_texts`, first waiting for as long as the bot is held.
 
     Args:
         task: The running task.
     """
     task.next_frame()
+
+    Returns:
+        How many seconds the hold took.
     raw_ocr(task)
 
+    began = time.monotonic()
+    # The other modes reach this through their handler lists, which Daily does not have.
+    while handle_remote(task):
+        task.next_frame()
+    held = time.monotonic() - began
 
+    return held
 def looks(task, seconds: float) -> Iterator[None]:
     """Keep looking at the screen until time runs out, handing control back after each look.
 
     Args:
         task: The running task.
-        seconds: How long to keep looking. There is always at least one look.
+        seconds: How long to keep looking, not counting time spent held. There is always at least one look.
 
     Yields:
         Nothing. `task.all_texts` and `task.frame` hold the look.
     """
     give_up = time.monotonic() + seconds
     while True:
-        look(task)
+        give_up += look(task)
         yield
         if time.monotonic() >= give_up:
             return
