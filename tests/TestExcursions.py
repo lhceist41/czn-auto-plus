@@ -19,7 +19,6 @@ sys.path.insert(0, str(REPO_ROOT))
 from src.en import daily_screens  # noqa: E402
 from src.en import excursion_map  # noqa: E402
 from src.en import excursions  # noqa: E402
-from src.en.daily_screens import JobFailed  # noqa: E402
 from src.en.excursion_map import Person  # noqa: E402
 from src.en.excursion_map import TARGET  # noqa: E402
 from tests.fakes import FakeGame  # noqa: E402
@@ -129,24 +128,24 @@ class TestLaps(unittest.TestCase):
 
 class TestVisit(unittest.TestCase):
 
-    def visit(self, dialog, level="19", over=False):
+    def visit(self, dialog, level="19", misses=0, opens=True):
         """Visit the one person on a map, through a scene that asks for a reply.
 
         Args:
             dialog: What the dialog behind Spend Time Together says.
             level: The Affinity level on the person's own screen.
-            over: Passed on to `excursions.visit`.
+            misses: How many taps on Confirm the game does not notice.
+            opens: Whether tapping the person opens their screen.
 
         Returns:
-            A `(game, outcome)` pair, the outcome being what `visit` returned or the `JobFailed` raised.
+            A `(game, outcome)` pair, the outcome being what `visit` returned.
         """
         person = (0.5, 0.3)
         excursion = [(level, 0.083, 0.892), SPEND]
+        question = [*excursion, ("6/6", 0.934, 0.886), (dialog, 0.502, 0.481), ("Cancel", *CANCEL), ("Confirm", *CONFIRM)]
         screens = {
-            "map": ([BAR], [(person, "excursion")]),
-            "excursion": ([*excursion, ("6/6", 0.934, 0.886)], [(SPEND[1:], "dialog"), (daily_screens.BACK, "map")]),
-            "dialog": ([*excursion, ("6/6", 0.934, 0.886), (dialog, 0.502, 0.481), ("Cancel", *CANCEL), ("Confirm", *CONFIRM)],
-                       [(CANCEL, "excursion"), (CONFIRM, "reply")]),
+            "map": ([BAR], [(person, "excursion")] if opens else []),
+            "excursion": ([*excursion, ("6/6", 0.934, 0.886)], [(SPEND[1:], "dialog 0"), (daily_screens.BACK, "map")]),
             "reply": ([("Let's make it into a stew.", 0.501, 0.494), ("Let's grill it over a fire.", 0.500, 0.376), ("Rossweisse", 0.153, 0.754)],
                       [((0.500, 0.376), "report")]),
             "report": ([("Excursion Report", 0.549, 0.641)], [(excursions.MIDDLE, "level up")]),
@@ -155,13 +154,12 @@ class TestVisit(unittest.TestCase):
             "items": ([("Items Obtained", 0.502, 0.378), ("Tap to close the window.", 0.501, 0.935)], [(daily_screens.CLOSE, "done")]),
             "done": ([*excursion, ("5/6", 0.935, 0.887)], [(daily_screens.BACK, "map")]),
         }
+        for taps in range(misses + 1):
+            screens[f"dialog {taps}"] = question, [(CANCEL, "excursion"), (CONFIRM, "reply" if taps == misses else f"dialog {taps + 1}")]
         game = FakeGame(screens, "map")
         with (mock.patch.object(daily_screens, "time", game), mock.patch.object(excursions, "pressable", return_value=True),
               mock.patch.object(excursions, "people", side_effect=lambda task: [Person(19, person)])):
-            try:
-                return game, excursions.visit(game, over)
-            except JobFailed as reason:
-                return game, reason
+            return game, excursions.visit(game, False)
 
     def test_a_visit_goes_through_to_the_map(self):
         game, outcome = self.visit("1 Communication Pass will be consumed.")
@@ -171,14 +169,24 @@ class TestVisit(unittest.TestCase):
         # Out of passes, the game offers to take Crystals in the same place.
         game, outcome = self.visit("Insufficient Communication Passes. Consume 100 Crystals to proceed?")
         self.assertEqual((excursions.NO_PASSES, "excursion"), (outcome, game.screen))
-        game, outcome = self.visit("2 Communication Passes will be consumed.")
-        self.assertIsInstance(outcome, JobFailed)
-        self.assertEqual("dialog", game.screen)
+        # Any other question costs that person their visit, not everyone after them.
+        game, outcome = self.visit("Would you like to recall this memory?")
+        self.assertEqual((excursions.SKIPPED, "map"), (outcome, game.screen))
+
+    def test_a_missed_confirm_is_pressed_again(self):
+        # The button and the passes still read through the dialog, which looks like the Excursion screen for 3 minutes otherwise.
+        game, outcome = self.visit("1 Communication Pass will be consumed.", misses=1)
+        self.assertEqual(excursions.VISITED, outcome)
+        self.assertLess(game.now, 30)
+
+    def test_a_pin_that_does_not_open_is_passed_over(self):
+        game, outcome = self.visit("", opens=False)
+        self.assertEqual((excursions.SKIPPED, "map"), (outcome, game.screen))
 
     def test_a_misread_pin_is_caught_before_a_pass_is_spent(self):
         game, outcome = self.visit("1 Communication Pass will be consumed.", level=str(TARGET))
         self.assertEqual((excursions.SKIPPED, "map"), (outcome, game.screen))
-        self.assertNotIn("dialog", [screen for screen, _ in game.taps])
+        self.assertNotIn("dialog 0", [screen for screen, _ in game.taps])
 
 
 if __name__ == "__main__":

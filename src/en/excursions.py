@@ -17,6 +17,7 @@ from src.en.daily_screens import JobFailed
 from src.en.daily_screens import looks
 from src.en.daily_screens import open_ark_city
 from src.en.daily_screens import pressable
+from src.en.daily_screens import seek_text
 from src.en.daily_screens import tap_box
 from src.en.daily_screens import TAP_TO_CLOSE
 from src.en.daily_screens import wait_text
@@ -123,7 +124,7 @@ def reply(task):
 
 
 def play_scene(task, passes: Count) -> None:
-    """Get through the scene, the report and the rewards, back to the Excursion screen.
+    """Confirm the one-pass dialog on screen, then get through the scene, the report and the rewards, back to the Excursion screen.
 
     Args:
         task: The running task.
@@ -134,6 +135,11 @@ def play_scene(task, passes: Count) -> None:
     """
     unknown = 0
     for _ in looks(task, SCENE_LIMIT):
+        confirm = text_in_region(task, "Confirm", EVERYWHERE)
+        if confirm is not None and text_in_region(task, ONE_PASS, EVERYWHERE):
+            # Still up after a tap means the game missed it, and no pass is gone yet.
+            tap_box(task, confirm)
+            continue
         if text_in_region(task, SPEND, SPEND_CAPTION):
             now = count_of(lines_in(task, PASSES))
             if now is not None and now.left < passes.left:
@@ -169,14 +175,18 @@ def visit(task, over: bool) -> str:
         `VISITED`, `SKIPPED` when nobody here can be, or `NO_PASSES`.
 
     Raises:
-        JobFailed: If a screen never shows, or the game asks for anything but one pass.
+        JobFailed: If the map never comes back or a visit does not finish.
     """
     found = everyone(task)
     task.log_info(f"Excursions: Affinity levels here are {[person.level for person in found]}")
     while (person := choose(found, over)) is not None:
         found.remove(person)
         tap(task, person.tap)
-        wait_text(task, (SPEND,), SPEND_CAPTION)
+        if seek_text(task, (SPEND,), SPEND_CAPTION) is None:
+            task.log_info(f"Excursions: no {SPEND} here, trying the next person: {[box.name for box in task.all_texts]}")
+            if text_in_region(task, "Garden Cafe", ARK_CITY_BAR) is None:
+                back_to_map(task)
+            continue
         passes = passes_left(task)
         if passes.left == 0:
             return NO_PASSES
@@ -187,11 +197,15 @@ def visit(task, over: bool) -> str:
             back_to_map(task)
             continue
         tap_box(task, wait_text(task, (SPEND,), SPEND_CAPTION))
-        wait_text(task, (CRYSTALS, ONE_PASS))
-        if text_in_region(task, CRYSTALS, EVERYWHERE):
+        asked = seek_text(task, (CRYSTALS, ONE_PASS))
+        selling = text_in_region(task, CRYSTALS, EVERYWHERE) is not None
+        if asked is None or selling:
+            task.log_info(f"Excursions: refusing a dialog that is not for one pass: {[box.name for box in task.all_texts]}")
             tap_box(task, wait_text(task, ("Cancel",)))
-            return NO_PASSES
-        tap_box(task, wait_text(task, ("Confirm",)))
+            if selling:
+                return NO_PASSES
+            back_to_map(task)
+            continue
         play_scene(task, passes)
         back_to_map(task)
         return VISITED

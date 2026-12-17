@@ -163,9 +163,11 @@ def approve(task) -> None:
         JobFailed: If neither may be approved, or the stamp does not land. It is never dragged a second time, since the first may have
             gone through behind a slow screen.
     """
+    left = right = None
     for _ in looks(task, READ_LIMIT):
-        left, right = read_document(task, LEFT), read_document(task, RIGHT)
-        if left is not None and right is not None:
+        # Two looks have to agree, since a document still fading in can be missing a line.
+        before, left, right = (left, right), read_document(task, LEFT), read_document(task, RIGHT)
+        if left is not None and right is not None and (left, right) == before:
             break
     indexes = read_indexes(task)
     side = choose(left, right, indexes)

@@ -116,8 +116,28 @@ def tap_box(task, box) -> None:
     tap(task, centre_of(box, task.width, task.height))
 
 
+def seek_text(task, needles: tuple[str, ...], region: tuple = EVERYWHERE, seconds: float = 10):
+    """Look for one of several captions until one shows or time runs out.
+
+    Args:
+        task: The running task.
+        needles: The captions, any of which will do.
+        region: Where to look, as `(left, top, right, bottom)` screen fractions.
+        seconds: How long to wait.
+
+    Returns:
+        The OCR box of the first caption found, or None when none shows in time.
+    """
+    for _ in looks(task, seconds):
+        for needle in needles:
+            box = text_in_region(task, needle, region)
+            if box is not None:
+                return box
+    return None
+
+
 def wait_text(task, needles: tuple[str, ...], region: tuple = EVERYWHERE, seconds: float = 10):
-    """Wait for one of several captions to show.
+    """Wait for one of several captions that has to show for the job to go on.
 
     Args:
         task: The running task.
@@ -131,12 +151,10 @@ def wait_text(task, needles: tuple[str, ...], region: tuple = EVERYWHERE, second
     Raises:
         JobFailed: If none shows in time.
     """
-    for _ in looks(task, seconds):
-        for needle in needles:
-            box = text_in_region(task, needle, region)
-            if box is not None:
-                return box
-    raise JobFailed(f"{needles[0]} never showed")
+    box = seek_text(task, needles, region, seconds)
+    if box is None:
+        raise JobFailed(f"{needles[0]} never showed")
+    return box
 
 
 def at_home(task) -> bool:
