@@ -173,14 +173,17 @@ class TestScreens(unittest.TestCase):
 
     def test_a_tutorial_is_paged_through_to_the_screen_behind_it(self):
         # A new device shows one over the cafe and the areas. Back does nothing there, so every later job would fail too.
-        game = FakeGame({
-            "first": ([("Excursion", 0.5, 0.067)], [(daily_screens.NEXT_PAGE, "last")]),
-            "last": ([("Excursion Collection", 0.5, 0.067), ("Confirm", 0.505, 0.911)], [((0.505, 0.911), "area")]),
-            "area": ([("Garden Cafe", 0.444, 0.922)], []),
-        }, "first")
-        game.frames = dict.fromkeys(("first", "last"), frame_with(TUTORIAL, TUTORIAL_CORNER))
-        daily_screens.look(game)
-        self.assertEqual(("area", ["Garden Cafe"]), (game.screen, [box.name for box in game.all_texts]))
+        # Opened from the "?" instead, the last page has an X and no Confirm.
+        for name, texts, button in (("tutorial", [("Confirm", 0.505, 0.911)], (0.505, 0.911)), ("help", [], daily_screens.CLOSE_HELP)):
+            with self.subTest(name=name):
+                game = FakeGame({
+                    "first": ([("Excursion", 0.5, 0.067)], [(daily_screens.NEXT_PAGE, "last")]),
+                    "last": ([("Excursion Collection", 0.5, 0.067), *texts], [(button, "area")]),
+                    "area": ([("Garden Cafe", 0.444, 0.922)], []),
+                }, "first")
+                game.frames = dict.fromkeys(("first", "last"), frame_with(TUTORIAL, TUTORIAL_CORNER))
+                daily_screens.look(game)
+                self.assertEqual(("area", ["Garden Cafe"]), (game.screen, [box.name for box in game.all_texts]))
 
     def test_the_screensaver_is_woken_and_not_backed_out_of(self):
         self.assertEqual([daily_screens.WAKE], self.go_home_from([], (daily_screens.WAKE, "home")))

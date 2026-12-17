@@ -49,9 +49,11 @@ DOT_COLOUR, PILL_COLOUR = (41, 120, 239), (34, 34, 34)
 # The least share of each region those colours fill. Measured 0.031 and 0.36 at the lowest over three pages at 1080p, 900p and 720p. No other
 # capture of 950 had both.
 MIN_DOT, MIN_PILL = 0.015, 0.2
-# Where a tutorial's last page has Confirm, and the arrow every page before it has.
+# Where a tutorial's last page has Confirm, and the arrow every page before it has. Opened again from a screen's "?", the same pages have an X
+# in place of Confirm.
 TUTORIAL_CONFIRM = (0.39, 0.88, 0.61, 0.94)
 NEXT_PAGE = (0.957, 0.500)
+CLOSE_HELP = (0.970, 0.052)
 # How many taps may be spent getting home or closing panels before giving up.
 MAX_TAPS = 8
 # Seconds between two looks at a screen that is still changing.
@@ -145,12 +147,12 @@ def look(task) -> float:
     """
     held = see(task)
     began = time.monotonic()
-    for _ in range(MAX_TAPS):
+    for attempt in range(MAX_TAPS):
         if not tutorial_shows(frame_of(task)):
             break
         confirm = text_in_region(task, "Confirm", TUTORIAL_CONFIRM)
         logger.info(f"tapping a tutorial page away: {[box.name for box in task.all_texts]}")
-        tap(task, NEXT_PAGE if confirm is None else centre_of(confirm, task.width, task.height))
+        tap(task, (NEXT_PAGE, CLOSE_HELP)[attempt % 2] if confirm is None else centre_of(confirm, task.width, task.height))
         see(task)
     return held + time.monotonic() - began
 
