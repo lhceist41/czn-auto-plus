@@ -30,6 +30,9 @@ from tests.fakes import WIDTH  # noqa: E402
 # A strip of Ark City's bottom bar with and without something to claim at the cafe, and where its top left corner sits at 1080p.
 BARS = {name: REPO_ROOT / "tests" / "images" / f"ark_city_bar_{name}.png" for name in ("todo", "done")}
 BAR_CORNER = (440, 870)
+# The page dots of a tutorial, and where their top left corner sits at 1080p.
+TUTORIAL = REPO_ROOT / "tests" / "images" / "tutorial_dots.png"
+TUTORIAL_CORNER = (840, 670)
 HOME = ([("Operational Command", 0.829, 0.268), ("Ark City", 0.883, 0.521)], [((0.883, 0.521), "ark city")])
 
 
@@ -53,18 +56,19 @@ def job(key, outcome, ran):
     return daily.Job(key, run)
 
 
-def ark_city_frame(name):
-    """Build a full frame that is black but for one of the saved bar strips.
+def frame_with(image, corner):
+    """Build a full frame that is black but for one saved crop.
 
     Args:
-        name: Which strip of `BARS`.
+        image: The crop's file.
+        corner: Where its top left corner goes, in 1080p pixels.
 
     Returns:
         The frame, at 1080p.
     """
     frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
-    strip = cv2.imread(str(BARS[name]))
-    left, top = BAR_CORNER
+    strip = cv2.imread(str(image))
+    left, top = corner
     frame[top:top + strip.shape[0], left:left + strip.shape[1]] = strip
     return frame
 
@@ -129,7 +133,7 @@ class TestScreens(unittest.TestCase):
         for name, region, expected in (("todo", daily_screens.CAFE_MARK, True), ("done", daily_screens.CAFE_MARK, False),
                                        ("todo", daily_screens.POLICY_MARK, True), ("done", daily_screens.POLICY_MARK, True)):
             with self.subTest(bar=name, region=region):
-                self.assertEqual(expected, daily_screens.marked(ark_city_frame(name), region))
+                self.assertEqual(expected, daily_screens.marked(frame_with(BARS[name], BAR_CORNER), region))
 
     def go_home_from(self, texts, *taps):
         """Go home from one screen and return the taps it took."""
@@ -167,6 +171,17 @@ class TestScreens(unittest.TestCase):
             self.assertIsNone(daily_screens.seek_text(game, ("Nothing",), seconds=5))
         self.assertGreaterEqual(game.now, 35)
 
+    def test_a_tutorial_is_paged_through_to_the_screen_behind_it(self):
+        # A new device shows one over the cafe and the areas. Back does nothing there, so every later job would fail too.
+        game = FakeGame({
+            "first": ([("Excursion", 0.5, 0.067)], [(daily_screens.NEXT_PAGE, "last")]),
+            "last": ([("Excursion Collection", 0.5, 0.067), ("Confirm", 0.505, 0.911)], [((0.505, 0.911), "area")]),
+            "area": ([("Garden Cafe", 0.444, 0.922)], []),
+        }, "first")
+        game.frames = dict.fromkeys(("first", "last"), frame_with(TUTORIAL, TUTORIAL_CORNER))
+        daily_screens.look(game)
+        self.assertEqual(("area", ["Garden Cafe"]), (game.screen, [box.name for box in game.all_texts]))
+
     def test_the_screensaver_is_woken_and_not_backed_out_of(self):
         self.assertEqual([daily_screens.WAKE], self.go_home_from([], (daily_screens.WAKE, "home")))
 
@@ -195,7 +210,7 @@ class TestCafe(unittest.TestCase):
             "claimed": ([("Order", 0.783, 0.913)], []),
         }
         game = FakeGame(screens, "home", {CAFE_ORDER: wanted})
-        game.frames["ark city"] = ark_city_frame(bar)
+        game.frames["ark city"] = frame_with(BARS[bar], BAR_CORNER)
         # The menu's Order button turns orange, and the cafe's own carries a red diamond until the order is in.
         for screen, (left, top, right, bottom), colour in (("ready", cafe.MENU_ORDER_FILL, (30, 120, 240)), ("cafe", daily_screens.ORDER_MARK, (30, 20, 230))):
             frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)

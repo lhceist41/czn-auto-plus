@@ -41,6 +41,17 @@ REVIEW = "Achievement Reward"
 # The line under every reward panel, and where it sits.
 TAP_TO_CLOSE = "Tap to close"
 CLOSE = (0.5, 0.935)
+# The row of page dots under a tutorial page's picture. The game shows one the first time a device opens a screen, and only its own buttons
+# close it. The middle of the row is the flat dark pill the dots sit in, and the current page's dot is orange. Both are BGR colours.
+TUTORIAL_DOTS = (0.44, 0.632, 0.56, 0.6425)
+TUTORIAL_PILL = (0.490, 0.632, 0.510, 0.6425)
+DOT_COLOUR, PILL_COLOUR = (41, 120, 239), (34, 34, 34)
+# The least share of each region those colours fill. Measured 0.031 and 0.36 at the lowest over three pages at 1080p, 900p and 720p. No other
+# capture of 950 had both.
+MIN_DOT, MIN_PILL = 0.015, 0.2
+# Where a tutorial's last page has Confirm, and the arrow every page before it has.
+TUTORIAL_CONFIRM = (0.39, 0.88, 0.61, 0.94)
+NEXT_PAGE = (0.957, 0.500)
 # How many taps may be spent getting home or closing panels before giving up.
 MAX_TAPS = 8
 # Seconds between two looks at a screen that is still changing.
@@ -80,7 +91,31 @@ class Count(NamedTuple):
     cap: int
 
 
-def look(task) -> float:
+def filled(frame, region: tuple, colour: tuple[int, int, int], slack: int) -> float:
+    """Measure how much of a region is one flat colour.
+
+    Args:
+        frame: The current capture.
+        region: Where to look, as `(left, top, right, bottom)` screen fractions.
+        colour: The BGR colour.
+        slack: How far each channel may be off it.
+
+    Returns:
+        The share of the region's pixels, from 0 to 1.
+    """
+    return float((np.abs(patch_of(frame, region).astype(int) - colour).max(axis=2) <= slack).mean())
+
+
+def tutorial_shows(frame) -> bool:
+    """Say whether the screen is a tutorial page.
+
+    Args:
+        frame: The current capture, or None when there is none.
+    """
+    return frame is not None and filled(frame, TUTORIAL_DOTS, DOT_COLOUR, 25) >= MIN_DOT and filled(frame, TUTORIAL_PILL, PILL_COLOUR, 8) >= MIN_PILL
+
+
+def see(task) -> float:
     """Take a fresh frame and read its text into `task.all_texts`, first waiting for as long as the bot is held.
 
     Args:
@@ -97,6 +132,27 @@ def look(task) -> float:
     held = time.monotonic() - began
     raw_ocr(task)
     return held
+
+
+def look(task) -> float:
+    """Look at the screen, with any tutorial the game has put over it tapped away first.
+
+    Args:
+        task: The running task. Its `all_texts` and `frame` hold the look afterwards.
+
+    Returns:
+        How many seconds went on being held and on tutorials, which no wait should count.
+    """
+    held = see(task)
+    began = time.monotonic()
+    for _ in range(MAX_TAPS):
+        if not tutorial_shows(frame_of(task)):
+            break
+        confirm = text_in_region(task, "Confirm", TUTORIAL_CONFIRM)
+        logger.info(f"tapping a tutorial page away: {[box.name for box in task.all_texts]}")
+        tap(task, NEXT_PAGE if confirm is None else centre_of(confirm, task.width, task.height))
+        see(task)
+    return held + time.monotonic() - began
 
 
 def looks(task, seconds: float) -> Iterator[None]:
