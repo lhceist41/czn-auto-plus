@@ -103,6 +103,8 @@ class TestRun(unittest.TestCase):
             "policy": ([CHOOSING, *C_GRADE, *indexes(99)], [(policy.DROPS["right"], landed)]),
             "result": ([("Items Obtained", 0.599, 0.420)], [(policy.BUBBLE, "policy")]),
             "last result": ([("Items Obtained", 0.599, 0.420)], [(policy.BUBBLE, "review")]),
+            "final result": ([("Items Obtained", 0.599, 0.420)], [(policy.BUBBLE, "empty")]),
+            "empty": ([("Add Policy", 0.778, 0.585), ("Current Grade", 0.119, 0.562), ("0 / 8", 0.936, 0.926)], []),
             "review": ([("Achievement Reward", 0.651, 0.703), ("Confirm", 0.918, 0.918)], [((0.918, 0.918), "ark city")]),
             "alert": ([("Plasma Explosion Occurrence", 0.339, 0.440), ("Tap to close the window.", 0.502, 0.939)], [(daily_screens.CLOSE, "objectives")]),
             "objectives": (offered, [(card, "picked") for card in objectives.CARDS]),
@@ -124,6 +126,14 @@ class TestRun(unittest.TestCase):
         # The office can refill while it is open, and the screen goes straight to the next pair, so only the count ends the job.
         game, outcome = self.approve("result")
         self.assertEqual(("2 approved", 2), (outcome, len(game.drags)))
+
+    def test_an_empty_office_is_left_alone(self):
+        # Its Add Policy card sits under both the folder and the bubble, and spends an item.
+        for landed, opens, approved in (("final result", "office", 1), ("result", "empty", 0)):
+            with self.subTest(opens=opens):
+                game, outcome = self.approve(landed, opens)
+                self.assertEqual(f"{approved} approved", outcome)
+                self.assertNotIn("empty", [screen for screen, _ in game.taps])
 
     def test_a_stamp_that_does_not_land_is_not_dragged_again(self):
         # The first may have gone through behind a slow screen, and a second would approve a pair nobody read.

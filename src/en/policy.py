@@ -57,7 +57,8 @@ PAYS = "policy point"
 CHOOSING = "Drag the stamp"
 RESULT = "Items Obtained"
 PROPOSE = "Propose policy"
-NONE_LEFT = "no pending policies"
+# The card an empty office draws where the folder was, which spends a stored policy item when tapped, and what the bubble says there.
+NONE_LEFT = ("Add Policy", "no pending policies")
 ON_MISSION = "Currently on mission"
 # Seconds the next pair gets to open, which can take a review and the next operation's alert, and both documents get to become readable.
 OPEN_LIMIT, READ_LIMIT = 60, 4
@@ -229,7 +230,7 @@ def approve_next(task) -> bool:
         if text_in_region(task, CHOOSING, EVERYWHERE):
             approve(task)
             return True
-        if text_in_region(task, NONE_LEFT, EVERYWHERE):
+        if any(text_in_region(task, caption, EVERYWHERE) for caption in NONE_LEFT):
             return False
         if text_in_region(task, ON_MISSION, EVERYWHERE):
             raise JobFailed("a policy mission is still running")
