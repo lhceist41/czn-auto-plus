@@ -1,5 +1,6 @@
 """Check that the game modes run from a Start button, that the scaffold tabs are gone, and that the list draws."""
 
+import json
 import os
 import sys
 import tempfile
@@ -16,7 +17,7 @@ from ok.util.config import Config  # noqa: E402
 
 from src import config as src_config  # noqa: E402
 from src.config import config  # noqa: E402
-from src.en import android, devices, game_language, kept_forms, monitors, shell, shutdown, task_list  # noqa: E402
+from src.en import android, devices, game_language, kept_forms, monitors, shell, shutdown, task_list, update_notes  # noqa: E402
 from src.en.framework import import_ui  # noqa: E402
 from tests.fakes import EchoApp  # noqa: E402
 
@@ -454,6 +455,31 @@ class TestSettingsPage(unittest.TestCase):
         self.assertIsNotNone(app)
         self.assertEqual([game_language.APP_LABEL, game_language.LABEL], titles[-2:])
         self.assertEqual(game_language.ENGLISH, rows[-1].combo_box.currentText())
+
+
+class TestUpdateNotes(unittest.TestCase):
+    """The real update card on the About page, which listed the installed version's notes as part of every update."""
+
+    def test_the_card_lists_each_note_once(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import pyappify
+        from PySide6.QtWidgets import QApplication
+
+        # Held on the class, since Qt needs the application to outlive the card.
+        type(self).qt_app = QApplication.instance() or QApplication([])
+        update_notes.apply()
+        versions = [{"version": f"v{number}.0.0", "update_note": [f"note {number}"]} for number in (3, 2, 1)]
+        # Why, the version updated from, the installed one, the picked one, what "Update success" lists, and what the card should show.
+        cases = (("an update lists only what it adds", "v2.0.0", "v2.0.0", "v3.0.0", [], "\u2022 note 3"),
+                 ("a downgrade lists only what it takes away", "v3.0.0", "v3.0.0", "v2.0.0", [], "\u2022 note 3"),
+                 ("the page already lists the installed notes", "v2.0.0", "v3.0.0", "v3.0.0", ["note 3"], ""),
+                 ("a fresh install has them nowhere else", "v3.0.0", "v3.0.0", "v3.0.0", [], "\u2022 note 3"))
+        for why, started, installed, picked, listed, expected in cases:
+            with self.subTest(why), mock.patch.multiple(pyappify, app_starting_version=started, app_version=installed, update_note=json.dumps(listed)):
+                card = import_ui("about.UpdateCard", "UpdateCard")(installed, pyappify)
+                card._apply_versions((True, versions))
+                card.version_combo.setCurrentIndex([entry["version"] for entry in versions].index(picked))
+                self.assertEqual(expected, card.notes_edit.toPlainText())
 
 
 class TestAndroidInput(unittest.TestCase):
