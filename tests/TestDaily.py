@@ -149,6 +149,24 @@ class TestScreens(unittest.TestCase):
         texts = [("Insufficient Communication Passes. Consume 100 Crystals to proceed?", 0.5, 0.45), ("Cancel", 0.347, 0.632), ("Confirm", 0.666, 0.632)]
         self.assertEqual(1, len(self.go_home_from(texts, ((0.347, 0.632), "home"))))
 
+    def test_a_finished_operation_is_confirmed_on_the_way_home(self):
+        # The last policy of the day can end one, and Back does nothing on its review.
+        game = FakeGame({"review": ([("Achievement Reward", 0.651, 0.703), ("Confirm", 0.918, 0.918)], [((0.918, 0.918), "home")]), "home": HOME}, "review")
+        daily_screens.go_home(game)
+        self.assertEqual("home", game.screen)
+
+    def test_a_hold_stops_the_job_without_using_up_its_wait(self):
+        game = FakeGame({"map": ([("Garden Cafe", 0.444, 0.922)], [])}, "map")
+        held = iter([True] * 30)
+
+        def hold(task):
+            task.sleep(1)
+            return next(held, False)
+
+        with mock.patch.object(daily_screens, "time", game), mock.patch.object(daily_screens, "handle_remote", hold):
+            self.assertIsNone(daily_screens.seek_text(game, ("Nothing",), seconds=5))
+        self.assertGreaterEqual(game.now, 35)
+
     def test_the_screensaver_is_woken_and_not_backed_out_of(self):
         self.assertEqual([daily_screens.WAKE], self.go_home_from([], (daily_screens.WAKE, "home")))
 

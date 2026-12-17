@@ -36,6 +36,8 @@ BACK = (0.042, 0.047)
 WAKE = (0.4, 0.2)
 # The notice the game raises at the daily reset, which only Confirm gets past.
 DATE_CHANGED = "date has changed"
+# The review that ends a Policy Office operation, which only Confirm gets past. The screen that picks the next one says it too.
+REVIEW = "Achievement Reward"
 # The line under every reward panel, and where it sits.
 TAP_TO_CLOSE = "Tap to close"
 CLOSE = (0.5, 0.935)
@@ -83,20 +85,20 @@ def look(task) -> float:
 
     Args:
         task: The running task.
-    """
-    task.next_frame()
 
     Returns:
         How many seconds the hold took.
-    raw_ocr(task)
-
+    """
+    task.next_frame()
     began = time.monotonic()
     # The other modes reach this through their handler lists, which Daily does not have.
     while handle_remote(task):
         task.next_frame()
     held = time.monotonic() - began
-
+    raw_ocr(task)
     return held
+
+
 def looks(task, seconds: float) -> Iterator[None]:
     """Keep looking at the screen until time runs out, handing control back after each look.
 
@@ -211,7 +213,7 @@ def go_home(task) -> None:
         if at_home(task):
             return
         confirm, cancel = (text_in_region(task, caption, EVERYWHERE) for caption in ("Confirm", "Cancel"))
-        if confirm is not None and text_in_region(task, DATE_CHANGED, EVERYWHERE):
+        if confirm is not None and any(text_in_region(task, caption, EVERYWHERE) for caption in (DATE_CHANGED, REVIEW)):
             tap_box(task, confirm)
         elif cancel is not None:
             tap_box(task, cancel)

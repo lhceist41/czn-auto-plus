@@ -7,11 +7,16 @@ stamp onto it. A document that asks for a payment or starts a mission is never a
 import re
 from typing import NamedTuple
 
+from src.en.daily_screens import ARK_CITY_BAR
+from src.en.daily_screens import CLOSE
 from src.en.daily_screens import count_of
 from src.en.daily_screens import EVERYWHERE
 from src.en.daily_screens import JobFailed
 from src.en.daily_screens import looks
 from src.en.daily_screens import open_ark_city
+from src.en.daily_screens import REVIEW
+from src.en.daily_screens import tap_box
+from src.en.daily_screens import TAP_TO_CLOSE
 from src.en.daily_screens import wait_text
 from src.en.overrides import POLICY_OFFICE
 from src.en.screen import lines_in
@@ -45,14 +50,18 @@ CHANGE = re.compile(r"(increase|reduce(?!d))\s*([a-z ]{3,30}?)\s*by\s*(\d+)")
 COST = re.compile(r"([a-z ]{3,30}?)\s*value\s*decreased\s*by\s*(\d+)")
 # What a document that takes a payment or starts a mission says.
 CHARGES = re.compile(r"consume\s*\d|tax\s*rate|battle\s*mission")
+# What every document pays, which tells one that moves no index from one that could not be read.
+PAYS = "policy point"
 # Shown while a pair of documents waits for the stamp, once it has landed, on the office, when none are left and during a mission.
 CHOOSING = "Drag the stamp"
 RESULT = "Items Obtained"
 PROPOSE = "Propose policy"
 NONE_LEFT = "no pending policies"
 ON_MISSION = "Currently on mission"
-# Seconds the next pair gets to open, and both its documents get to become readable.
-OPEN_LIMIT, READ_LIMIT = 30, 4
+# Shown where a new operation's objective is picked, which sets what its review pays.
+OBJECTIVE = "operations objective"
+# Seconds the next pair gets to open, which can take a review and the next operation's alert, and both documents get to become readable.
+OPEN_LIMIT, READ_LIMIT = 60, 4
 # How many looks in a row may know nothing on screen before the bubble is tapped.
 UNKNOWN_LOOKS = 3
 
@@ -103,7 +112,7 @@ def read_document(task, region: tuple) -> Document | None:
         region: The document, `LEFT` or `RIGHT`.
 
     Returns:
-        The document, or None when nothing known is written on it.
+        The document, or None when it could not be read.
     """
     text = lines_in(task, region).casefold()
     effects = {}
@@ -113,7 +122,7 @@ def read_document(task, region: tuple) -> Document | None:
         if index is not None:
             effects[index] = effects.get(index, 0) + amount
     avoid = CHARGES.search(text) is not None
-    return Document(effects, avoid) if effects or avoid else None
+    return Document(effects, avoid) if effects or avoid or PAYS in text else None
 
 
 def score(document: Document, indexes: dict[str, int], cap: int = INDEX_CAP) -> int:
@@ -178,6 +187,32 @@ def approve(task) -> None:
     wait_text(task, (RESULT,))
 
 
+def change_operation(task) -> bool:
+    """Take one step from a finished operation's review, through Ark City and the next one's alert, back towards the office.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current look.
+
+    Returns:
+        False when the screen is none of those, so nothing was tapped.
+
+    Raises:
+        JobFailed: If the next operation is waiting for its objective, which is the player's to pick.
+    """
+    if text_in_region(task, OBJECTIVE, EVERYWHERE):
+        raise JobFailed("pick the next operation's objective at the Policy Office")
+    confirm = text_in_region(task, "Confirm", EVERYWHERE)
+    if confirm is not None and text_in_region(task, REVIEW, EVERYWHERE):
+        tap_box(task, confirm)
+    elif text_in_region(task, TAP_TO_CLOSE, EVERYWHERE):
+        tap(task, CLOSE)
+    elif text_in_region(task, "Garden Cafe", ARK_CITY_BAR):
+        tap(task, OFFICE)
+    else:
+        return False
+    return True
+
+
 def approve_next(task) -> bool:
     """Get to the next pair of documents, from the office or from the last result, and approve one.
 
@@ -203,7 +238,7 @@ def approve_next(task) -> bool:
             tap(task, BUBBLE)
         elif text_in_region(task, PROPOSE, EVERYWHERE):
             tap(task, FOLDER)
-        else:
+        elif not change_operation(task):
             unknown += 1
             if unknown % UNKNOWN_LOOKS == 0:
                 tap(task, BUBBLE)
@@ -225,8 +260,12 @@ def run(task) -> str:
         JobFailed: If the office cannot be read or a policy cannot be approved. The message says how many were approved first.
     """
     open_ark_city(task)
-    tap(task, OFFICE)
-    wait_text(task, (PROPOSE, "Current Grade"))
+    for _ in looks(task, OPEN_LIMIT):
+        if any(text_in_region(task, caption, EVERYWHERE) for caption in (PROPOSE, "Current Grade")):
+            break
+        change_operation(task)
+    else:
+        raise JobFailed("the Policy Office never opened")
     waiting = next((count for _ in looks(task, READ_LIMIT) if (count := count_of(lines_in(task, WAITING)))), None)
     if waiting is None:
         raise JobFailed("could not read how many policies are waiting")

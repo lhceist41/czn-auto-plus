@@ -64,14 +64,21 @@ class TestChoice(unittest.TestCase):
                 self.assertEqual("right", policy.choose(paid, free, {}))
                 self.assertIsNone(policy.choose(paid, paid, {}))
 
+    def test_a_document_that_moves_no_index_beats_a_loss(self):
+        # It paid only items, so it read as unreadable and the one that costs an index won by default.
+        items = policy.read_document(showing([("Obtain Wing Step A-", 0.607, 0.366), ("Obtain Policy Point", 0.595, 0.451)]), policy.LEFT)
+        self.assertEqual("left", policy.choose(items, Document({"Happiness": -1}, False), {}))
+        self.assertIsNone(policy.read_document(showing([]), policy.LEFT))
+
 
 class TestRun(unittest.TestCase):
 
-    def approve(self, landed):
+    def approve(self, landed, opens="office"):
         """Run the job with 2 policies waiting.
 
         Args:
             landed: The screen a dragged stamp leads to.
+            opens: The screen that tapping the Policy Office leads to.
 
         Returns:
             A `(game, outcome)` pair, the outcome being the summary or the `JobFailed` raised.
@@ -79,10 +86,14 @@ class TestRun(unittest.TestCase):
         office = [("Propose policy", 0.655, 0.494), ("Current Grade", 0.119, 0.562), ("2 / 8", 0.936, 0.926)]
         screens = {
             "home": ([("Operational Command", 0.829, 0.268), ("Ark City", 0.883, 0.521)], [((0.883, 0.521), "ark city")]),
-            "ark city": ([("Garden Cafe", 0.444, 0.922)], [(policy.OFFICE, "office")]),
+            "ark city": ([("Garden Cafe", 0.444, 0.922)], [(policy.OFFICE, opens)]),
             "office": (office, [(policy.FOLDER, "policy")]),
             "policy": ([CHOOSING, *C_GRADE, *indexes(99)], [(policy.DROPS["right"], landed)]),
             "result": ([("Items Obtained", 0.599, 0.420)], [(policy.BUBBLE, "policy")]),
+            "last result": ([("Items Obtained", 0.599, 0.420)], [(policy.BUBBLE, "review")]),
+            "review": ([("Achievement Reward", 0.651, 0.703), ("Confirm", 0.918, 0.918)], [((0.918, 0.918), "ark city")]),
+            "alert": ([("Plasma Explosion Occurrence", 0.339, 0.440), ("Tap to close the window.", 0.502, 0.939)], [(daily_screens.CLOSE, "objectives")]),
+            "objectives": ([("Select an operations objective for damage relief.", 0.219, 0.934), ("Achievement Reward", 0.122, 0.706)], []),
         }
         game = FakeGame(screens, "home")
         with mock.patch.object(daily_screens, "time", game):
@@ -101,6 +112,17 @@ class TestRun(unittest.TestCase):
         game, outcome = self.approve("policy")
         self.assertIsInstance(outcome, JobFailed)
         self.assertEqual(1, len(game.drags))
+
+    def test_a_finished_operation_is_confirmed_and_the_next_left_to_the_player(self):
+        # The review only leaves by Confirm, and what follows it sets the next operation's rewards.
+        for landed, opens, approved in (("last result", "alert", 0), ("last result", "office", 2)):
+            with self.subTest(landed=landed, opens=opens):
+                game, outcome = self.approve(landed, opens)
+                self.assertEqual(approved, len(game.drags))
+                if opens == "alert":
+                    self.assertEqual(("objectives", True), (game.screen, "objective" in str(outcome)))
+                else:
+                    self.assertEqual("2 approved", outcome)
 
 
 if __name__ == "__main__":
