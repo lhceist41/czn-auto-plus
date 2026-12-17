@@ -119,6 +119,17 @@ class TestCursor(unittest.TestCase):
         # The player's input is frozen across the whole trip, and always released after it.
         self.assertEqual((events[0], events[-1]), (("freeze", True), ("freeze", False)))
 
+    def test_a_drag_over_the_game_takes_the_cursor_along(self):
+        # The game follows the real cursor, so one left resting on the wrong policy would pull the stamp onto it.
+        events = self.run_on(Desktop(), lambda it: it.swipe(300, 400, 600, 100, 100))
+        self.assertEqual((events[0], events[-2], events[-1]), (("freeze", True), ("cursor", PLAYER), ("freeze", False)))
+        up = events.index(("post", win32con.WM_LBUTTONUP))
+        self.assertEqual([event for event in events[:up] if event[0] == "cursor"][-1], ("cursor", (700, 300)))
+        # No step is posted while the cursor is still somewhere else.
+        steps = [index for index, event in enumerate(events) if event == ("post", win32con.WM_MOUSEMOVE)]
+        self.assertTrue(steps)
+        self.assertTrue(all(events[index - 1][0] == "cursor" for index in steps))
+
     def test_a_key_over_the_game_parks_the_cursor_clear_of_the_hand(self):
         events = self.run_on(Desktop(), lambda it: it.send_key("1"))
         park = (round(cursor.PARK[0] * WIDTH) + ORIGIN[0], round(cursor.PARK[1] * HEIGHT) + ORIGIN[1])
