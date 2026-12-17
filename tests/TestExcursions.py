@@ -152,7 +152,7 @@ class TestLaps(unittest.TestCase):
 
 class TestVisit(unittest.TestCase):
 
-    def visit(self, dialog, level="19", misses=0, opens=True, last=False, reward=False):
+    def visit(self, dialog, level="19", misses=0, opens=True, last=False, reward=False, asks_skip=False):
         """Visit the one person on a map, through a scene that asks for a reply.
 
         Args:
@@ -162,6 +162,7 @@ class TestVisit(unittest.TestCase):
             opens: Whether tapping the person opens their screen.
             last: Whether the visit takes the last pass, whose 0 only a close-up shows.
             reward: Whether the visit reaches a level whose reward then waits behind the heart.
+            asks_skip: Whether the scene asks before it is skipped.
 
         Returns:
             A `(game, outcome)` pair, the outcome being what `visit` returned.
@@ -172,6 +173,8 @@ class TestVisit(unittest.TestCase):
         screens = {
             "map": ([BAR], [(person, "excursion")] if opens else []),
             "excursion": ([*excursion, ("6/6", 0.934, 0.886)], [(SPEND[1:], "dialog 0"), (daily_screens.BACK, "map")]),
+            "skip": ([("Do you want to skip this story?", 0.501, 0.411), ("Cancel", 0.348, 0.633), ("Confirm", 0.666, 0.633)],
+                     [((0.666, 0.633), "reply")]),
             "reply": ([("Let's make it into a stew.", 0.501, 0.494), ("Let's grill it over a fire.", 0.500, 0.376), ("Rossweisse", 0.153, 0.754)],
                       [((0.500, 0.376), "report")]),
             "report": ([("Excursion Report", 0.549, 0.641)], [(excursions.MIDDLE, "level up")]),
@@ -185,7 +188,8 @@ class TestVisit(unittest.TestCase):
             "finished": ([*excursion, ("5/6", 0.935, 0.887)], [(daily_screens.BACK, "map")]),
         }
         for taps in range(misses + 1):
-            screens[f"dialog {taps}"] = question, [(CANCEL, "excursion"), (CONFIRM, "reply" if taps == misses else f"dialog {taps + 1}")]
+            after = ("skip" if asks_skip else "reply") if taps == misses else f"dialog {taps + 1}"
+            screens[f"dialog {taps}"] = question, [(CANCEL, "excursion"), (CONFIRM, after)]
         game = FakeGame(screens, "map")
         game.close_ups["done"] = [("0/6", 0.935, 0.887)]
         with (mock.patch.object(daily_screens, "time", game), mock.patch.object(excursions, "pressable", return_value=True),
@@ -194,8 +198,11 @@ class TestVisit(unittest.TestCase):
             return game, excursions.visit(game, False)
 
     def test_a_visit_goes_through_to_the_map(self):
-        game, outcome = self.visit("1 Communication Pass will be consumed.")
-        self.assertEqual((excursions.VISITED, "map"), (outcome, game.screen))
+        # The skip question sits where replies are drawn, and tapping it as one held a live run for 3 minutes.
+        for asks_skip in (False, True):
+            with self.subTest(asks_skip=asks_skip):
+                game, outcome = self.visit("1 Communication Pass will be consumed.", asks_skip=asks_skip)
+                self.assertEqual((excursions.VISITED, "map"), (outcome, game.screen))
 
     def test_an_affinity_reward_is_claimed_before_leaving(self):
         # Nothing on the map shows it waiting, so leaving without it means nobody claims it.

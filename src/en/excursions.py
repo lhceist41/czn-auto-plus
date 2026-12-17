@@ -64,6 +64,8 @@ CLAIM_ALL_FILL = (0.710, 0.850, 0.755, 0.890)
 BONUS_CLOSE = (0.844, 0.092)
 # What the dialog behind the button says when it takes a pass, and the word it has when it would take Crystals.
 ONE_PASS = "1 Communication Pass will be consumed"
+# What Skip on the scene's bar asks, unless "Do not show until next login" was ticked before. Its question sits where replies are drawn.
+SKIP_STORY = "Do you want to skip this story"
 CRYSTALS = "Crystal"
 # The report after the scene, which a tap anywhere moves past.
 REPORT = "Excursion Report"
@@ -199,7 +201,7 @@ def play_scene(task, passes: Count) -> None:
     unknown = 0
     for _ in looks(task, SCENE_LIMIT):
         confirm = text_in_region(task, "Confirm", EVERYWHERE)
-        if confirm is not None and text_in_region(task, ONE_PASS, EVERYWHERE):
+        if confirm is not None and any(text_in_region(task, question, EVERYWHERE) for question in (ONE_PASS, SKIP_STORY)):
             # Still up after a tap means the game missed it, and no pass is gone yet.
             tap_box(task, confirm)
             continue
