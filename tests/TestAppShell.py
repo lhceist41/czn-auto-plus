@@ -503,6 +503,15 @@ class TestAndroidInput(unittest.TestCase):
         self.assertEqual("input motionevent DOWN 500 500", sent[0])
         self.assertEqual(f"input motionevent UP 500 {500 - 3 * android.NOTCH}", sent[-1])
 
+    def test_a_drag_takes_as_long_as_asked(self):
+        # The policy stamp is dropped early when the moves all arrive at once.
+        clock = types.SimpleNamespace(now=0)
+        interaction = types.SimpleNamespace(device_manager=types.SimpleNamespace(shell=lambda command: None), use_u2=False, capture=None)
+        with (mock.patch.object(android.time, "sleep", side_effect=lambda seconds: setattr(clock, "now", clock.now + seconds)),
+              mock.patch.object(android.time, "monotonic", side_effect=lambda: clock.now)):
+            android.settling(None)(interaction, 100, 800, 600, 400, 1000, settle_time=0.3)
+        self.assertAlmostEqual(1.3, clock.now)
+
     def test_only_the_measured_screen_is_accepted(self):
         cases = (
             ("the measured screen", "Physical size: 1920x1080", "Physical density: 240", True),

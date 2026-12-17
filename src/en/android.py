@@ -46,7 +46,7 @@ def touch(interaction, action, x, y):
     interaction.device_manager.shell(f"input motionevent {action} {round(x)} {round(y)}")
 
 
-def drag(interaction, from_x, from_y, to_x, to_y, rest):
+def drag(interaction, from_x, from_y, to_x, to_y, rest, seconds=0):
     """Drag a finger between two points and hold it at the end before lifting.
 
     Args:
@@ -56,10 +56,13 @@ def drag(interaction, from_x, from_y, to_x, to_y, rest):
         to_x: End x in device pixels.
         to_y: End y in device pixels.
         rest: Seconds to hold at the end point.
+        seconds: How long the moves take at least. The time it takes to send them counts towards it.
     """
     touch(interaction, "DOWN", from_x, from_y)
+    start = time.monotonic()
     try:
         for step in range(1, STEPS + 1):
+            time.sleep(max(0, start + seconds * step / STEPS - time.monotonic()))
             touch(interaction, "MOVE", from_x + (to_x - from_x) * step / STEPS, from_y + (to_y - from_y) * step / STEPS)
         time.sleep(rest)
     finally:
@@ -80,7 +83,7 @@ def settling(original):
 
         if settle_time <= 0 or self.use_u2 or isinstance(self.capture, NemuIpcCaptureMethod):
             return original(self, from_x, from_y, to_x, to_y, duration, settle_time=settle_time)
-        drag(self, from_x, from_y, to_x, to_y, settle_time)
+        drag(self, from_x, from_y, to_x, to_y, settle_time, duration / 1000)
 
     return swipe
 
