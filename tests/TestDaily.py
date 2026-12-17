@@ -185,6 +185,19 @@ class TestScreens(unittest.TestCase):
                 daily_screens.look(game)
                 self.assertEqual(("area", ["Garden Cafe"]), (game.screen, [box.name for box in game.all_texts]))
 
+    def test_home_still_fading_in_is_not_backed_out_of(self):
+        # Where Back goes on other screens, home has the button to the ID Card.
+        game = FakeGame({"fading": ([("Upon the Snow", 0.85, 0.89)], []), "home": HOME}, "fading")
+
+        def sleep(seconds):
+            game.now += seconds
+            game.screen = "home"
+
+        game.sleep = sleep
+        with mock.patch.object(daily_screens, "time", game):
+            daily_screens.go_home(game)
+        self.assertEqual([], game.taps)
+
     def test_the_screensaver_is_woken_and_not_backed_out_of(self):
         self.assertEqual([daily_screens.WAKE], self.go_home_from([], (daily_screens.WAKE, "home")))
 

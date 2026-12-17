@@ -258,17 +258,9 @@ def go_home(task) -> None:
     Raises:
         JobFailed: If home has not shown after `MAX_TAPS` taps.
     """
-    blank = False
     for _ in range(MAX_TAPS):
-        look(task)
-        if not task.all_texts and not blank:
-            # One textless look can be a screen still fading in. Two is the screensaver.
-            blank = True
-            task.sleep(LOOK_EVERY)
-            look(task)
-        else:
-            blank = False
-        if at_home(task):
+        # Home has little or no text while it fades in, and a tap where Back goes opens the ID Card there. So it gets a second look.
+        if any(at_home(task) for _ in looks(task, LOOK_EVERY)):
             return
         confirm, cancel = (text_in_region(task, caption, EVERYWHERE) for caption in ("Confirm", "Cancel"))
         if confirm is not None and any(text_in_region(task, caption, EVERYWHERE) for caption in (DATE_CHANGED, REVIEW)):
