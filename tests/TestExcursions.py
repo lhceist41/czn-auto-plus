@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 import cv2
-import numpy as np
 from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +22,8 @@ from src.en.daily_screens import Count  # noqa: E402
 from src.en.excursion_map import Person  # noqa: E402
 from src.en.excursion_map import TARGET  # noqa: E402
 from tests.fakes import FakeGame  # noqa: E402
+from tests.fakes import frame_with  # noqa: E402
+from tests.fakes import HOME  # noqa: E402
 
 # Four pins from the Academy, one with a 17 and one with pink hair, and the crop's top-left corner in the 1080p capture.
 PINS = REPO_ROOT / "tests" / "images" / "excursion_pins.png"
@@ -57,10 +58,7 @@ class MapTask:
             image: The crop's file.
             corner: The crop's top-left corner in the 1080p capture.
         """
-        crop = cv2.imread(str(image))
-        self.frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
-        left, top = corner
-        self.frame[top:top + crop.shape[0], left:left + crop.shape[1]] = crop
+        self.frame = frame_with(image, corner)
         self.all_texts = []
         if height != 1080:
             self.frame = cv2.resize(self.frame, (height * 16 // 9, height), interpolation=cv2.INTER_AREA)
@@ -118,7 +116,7 @@ class TestLaps(unittest.TestCase):
         """
         areas = excursions.AREAS
         screens = {area: ([(area, 0.101, 0.141), BAR], [(excursions.NEXT_AREA, after)]) for area, after in zip(areas, areas[1:] + areas[:1])}
-        screens["home"] = ([("Operational Command", 0.829, 0.268), ("Ark City", 0.883, 0.521)], [((0.883, 0.521), "ark city")])
+        screens["home"] = HOME
         screens["ark city"] = ([("Main Street", 0.308, 0.246), BAR], [((0.308, 0.246), "Main Street")])
         game = FakeGame(screens, "home")
         left = {area: [Person(level, (0.5, 0.5)) for level in here] for area, here in zip(areas, levels)}

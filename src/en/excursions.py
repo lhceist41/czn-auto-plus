@@ -21,6 +21,7 @@ from src.en.daily_screens import looks
 from src.en.daily_screens import mark_shows
 from src.en.daily_screens import open_ark_city
 from src.en.daily_screens import pressable
+from src.en.daily_screens import READ_LIMIT
 from src.en.daily_screens import seek_text
 from src.en.daily_screens import tap_box
 from src.en.daily_screens import TAP_TO_CLOSE
@@ -35,9 +36,7 @@ from src.en.screen import frame_of
 from src.en.screen import in_region
 from src.en.screen import lines_in
 from src.en.screen import text_in_region
-from src.en.story import find_icon
-from src.en.story import SKIP_IMAGE
-from src.en.story import SKIP_MATCH
+from src.en.story import handle_skip_story
 from src.en.story import tap
 
 # The four areas, in the order the right arrow goes through them.
@@ -72,8 +71,8 @@ REPORT = "Excursion Report"
 MIDDLE = (0.5, 0.5)
 # Where the replies to pick from are drawn, one above the other. Speech and names are lower down and off to the left.
 REPLIES = (0.45, 0.28, 0.55, 0.60)
-# Seconds the map gets to stop moving, the Excursion screen to become readable, and the scene to finish.
-MAP_LIMIT, READ_LIMIT, SCENE_LIMIT = 4, 4, 180
+# Seconds the map gets to stop moving and the scene to finish.
+MAP_LIMIT, SCENE_LIMIT = 4, 180
 # How many looks in a row may know nothing on screen before it is tapped. It comes to about 8 seconds.
 UNKNOWN_LOOKS = 10
 
@@ -210,13 +209,12 @@ def play_scene(task, passes: Count) -> None:
             if now is not None and now.left < passes.left:
                 return
             continue
-        skip = find_icon(frame_of(task), SKIP_IMAGE, SKIP_MATCH)
         if text_in_region(task, TAP_TO_CLOSE, EVERYWHERE):
             close_items(task)
         elif text_in_region(task, REPORT, EVERYWHERE):
             tap(task, MIDDLE)
-        elif skip is not None:
-            tap(task, skip)
+        elif handle_skip_story(task):
+            pass
         elif (answer := reply(task)) is not None:
             tap_box(task, answer)
         else:

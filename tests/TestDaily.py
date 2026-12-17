@@ -12,7 +12,6 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from ok import TaskDisabledException  # noqa: E402
 
@@ -24,6 +23,8 @@ from src.en.overrides import CAFE_ORDER  # noqa: E402
 from src.en.overrides import FOR_HERE  # noqa: E402
 from src.en.overrides import TO_GO  # noqa: E402
 from tests.fakes import FakeGame  # noqa: E402
+from tests.fakes import frame_with  # noqa: E402
+from tests.fakes import HOME  # noqa: E402
 from tests.fakes import HEIGHT  # noqa: E402
 from tests.fakes import WIDTH  # noqa: E402
 
@@ -33,7 +34,6 @@ BAR_CORNER = (440, 870)
 # The page dots of a tutorial, and where their top left corner sits at 1080p.
 TUTORIAL = REPO_ROOT / "tests" / "images" / "tutorial_dots.png"
 TUTORIAL_CORNER = (840, 670)
-HOME = ([("Operational Command", 0.829, 0.268), ("Ark City", 0.883, 0.521)], [((0.883, 0.521), "ark city")])
 
 
 def job(key, outcome, ran):
@@ -54,23 +54,6 @@ def job(key, outcome, ran):
         return outcome
 
     return daily.Job(key, run)
-
-
-def frame_with(image, corner):
-    """Build a full frame that is black but for one saved crop.
-
-    Args:
-        image: The crop's file.
-        corner: Where its top left corner goes, in 1080p pixels.
-
-    Returns:
-        The frame, at 1080p.
-    """
-    frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
-    strip = cv2.imread(str(image))
-    left, top = corner
-    frame[top:top + strip.shape[0], left:left + strip.shape[1]] = strip
-    return frame
 
 
 class TestDailyMode(unittest.TestCase):
@@ -143,15 +126,16 @@ class TestScreens(unittest.TestCase):
         self.assertEqual("home", game.screen)
         return [point for _, point in game.taps]
 
-    def test_the_date_change_notice_is_confirmed_on_the_way_home(self):
-        # Nothing else gets past it, so every job after the daily reset would fail.
-        texts = [("The date has changed. Moving to the lobby.", 0.5, 0.45), ("Confirm", 0.5, 0.80)]
-        self.assertEqual(1, len(self.go_home_from(texts, ((0.5, 0.80), "home"))))
-
-    def test_any_other_confirm_is_cancelled_on_the_way_home(self):
-        # This one pays Crystals.
-        texts = [("Insufficient Communication Passes. Consume 100 Crystals to proceed?", 0.5, 0.45), ("Cancel", 0.347, 0.632), ("Confirm", 0.666, 0.632)]
-        self.assertEqual(1, len(self.go_home_from(texts, ((0.347, 0.632), "home"))))
+    def test_a_dialog_on_the_way_home_is_answered_with_the_right_button(self):
+        # Nothing else gets past the date change, so every job after the daily reset would fail. Any other dialog is cancelled, as this one
+        # pays Crystals.
+        dialogs = (
+            ("date change", [("The date has changed. Moving to the lobby.", 0.5, 0.45), ("Confirm", 0.5, 0.80)], (0.5, 0.80)),
+            ("crystals", [("Insufficient Communication Passes. Consume 100 Crystals to proceed?", 0.5, 0.45), ("Cancel", 0.347, 0.632),
+                          ("Confirm", 0.666, 0.632)], (0.347, 0.632)))
+        for name, texts, button in dialogs:
+            with self.subTest(name):
+                self.assertEqual(1, len(self.go_home_from(texts, (button, "home"))))
 
     def test_a_finished_operation_is_confirmed_on_the_way_home(self):
         # The last policy of the day can end one, and Back does nothing on its review.

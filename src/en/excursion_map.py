@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from src.en.screen import frame_of
+from src.en.screen import hsv_of
 
 # The heart, cut from a 1080p capture. Every pixel size below is at 1080p too, so a frame of another size is scaled to it first.
 HEART_IMAGE = Path(__file__).with_name("images") / "affinity_heart.png"
@@ -57,7 +58,7 @@ def heart_template() -> tuple[np.ndarray, np.ndarray]:
         An `(image, mask)` pair.
     """
     image = cv2.imread(str(HEART_IMAGE))
-    pink = cv2.inRange(cv2.cvtColor(image, cv2.COLOR_BGR2HSV), PINK_LOW, PINK_HIGH)
+    pink = cv2.inRange(hsv_of(image), PINK_LOW, PINK_HIGH)
     mask = cv2.dilate(cv2.morphologyEx(pink, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), np.ones((5, 5), np.uint8))
     mask[NUMBER_ROWS, NUMBER_COLUMNS] = 0
     return image, mask

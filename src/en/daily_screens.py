@@ -58,6 +58,8 @@ CLOSE_HELP = (0.970, 0.052)
 MAX_TAPS = 8
 # Seconds between two looks at a screen that is still changing.
 LOOK_EVERY = 0.5
+# Seconds a screen's text or buttons get to become readable.
+READ_LIMIT = 4
 
 # The red diamonds that mark something to claim, as `(left, top, right, bottom)`: above the bar's Policy Office and Garden Cafe, and above
 # the cafe's own Order button.
@@ -311,14 +313,17 @@ def mark_shows(task, region: tuple) -> bool:
     return any(marked(frame_of(task), region) for _ in looks(task, MARK_WAIT))
 
 
-def pressable(task, region: tuple) -> bool:
-    """Say whether a button is orange, which the game fills one with only while it can be pressed.
+def pressable(task, region: tuple, low: np.ndarray = ORANGE_LOW, high: np.ndarray = ORANGE_HIGH, minimum: float = MIN_ORANGE) -> bool:
+    """Say whether a button is filled with the colour the game gives it only while it can be pressed, orange unless told otherwise.
 
     Args:
         task: The running task.
         region: The button, as `(left, top, right, bottom)` screen fractions.
+        low: The colour's lower OpenCV HSV bound.
+        high: The colour's upper OpenCV HSV bound.
+        minimum: The share of the button that has to be that colour.
     """
-    return colour_share(patch_of(frame_of(task), region), ORANGE_LOW, ORANGE_HIGH) >= MIN_ORANGE
+    return colour_share(patch_of(frame_of(task), region), low, high) >= minimum
 
 
 def count_of(text: str) -> Count | None:

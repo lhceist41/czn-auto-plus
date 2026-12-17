@@ -18,6 +18,7 @@ from src.en.daily_screens import EVERYWHERE
 from src.en.daily_screens import JobFailed
 from src.en.daily_screens import looks
 from src.en.daily_screens import open_ark_city
+from src.en.daily_screens import READ_LIMIT
 from src.en.daily_screens import REVIEW
 from src.en.daily_screens import tap_box
 from src.en.daily_screens import TAP_TO_CLOSE
@@ -79,8 +80,8 @@ PROPOSE = "Propose policy"
 # The card an empty office draws where the folder was, which spends a stored policy item when tapped, and what the bubble says there.
 NONE_LEFT = ("Add Policy", "no pending policies")
 ON_MISSION = "Currently on mission"
-# Seconds the next pair gets to open, which can take a review and the next operation's alert, and both documents get to become readable.
-OPEN_LIMIT, READ_LIMIT = 60, 4
+# Seconds the next pair gets to open, which can take a review and the next operation's alert.
+OPEN_LIMIT = 60
 # How many looks in a row may know nothing on screen before the bubble is tapped.
 UNKNOWN_LOOKS = 3
 
@@ -209,13 +210,13 @@ def choose(left: Document | None, right: Document | None, indexes: dict[str, int
         the lowest index, then the smaller loss, then the left.
     """
     lowest = min(indexes, key=indexes.get) if indexes else None
+    sides = {side: document for side, document in (("left", left), ("right", right)) if document is not None and not document.avoid}
 
     def worth(side):
         document = sides[side]
         loss = sum(amount for amount in document.effects.values() if amount < 0)
         return progress(document, indexes, targets), score(document, indexes), document.effects.get(lowest, 0) > 0, loss
 
-    sides = {side: document for side, document in (("left", left), ("right", right)) if document is not None and not document.avoid}
     return max(sides, key=worth, default=None)
 
 

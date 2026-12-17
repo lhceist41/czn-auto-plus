@@ -11,11 +11,10 @@ import numpy as np
 from src.en.daily_screens import EVERYWHERE
 from src.en.daily_screens import JobFailed
 from src.en.daily_screens import looks
+from src.en.daily_screens import pressable
+from src.en.daily_screens import READ_LIMIT
 from src.en.overrides import OBJECTIVE_REWARDS
-from src.en.screen import colour_share
-from src.en.screen import frame_of
 from src.en.screen import lines_in
-from src.en.screen import patch_of
 from src.en.screen import text_in_region
 from src.en.story import tap
 
@@ -58,8 +57,6 @@ COMPLETE_FILL = (0.68, 0.905, 0.96, 0.960)
 BLUE_LOW = np.array((95, 130, 130), dtype=np.uint8)
 BLUE_HIGH = np.array((115, 255, 255), dtype=np.uint8)
 MIN_BLUE = 0.5
-# Seconds the three titles get to become readable.
-READ_LIMIT = 4
 
 
 def letters(text: str) -> str:
@@ -136,7 +133,7 @@ def start_operation(task) -> bool:
     picking = text_in_region(task, OBJECTIVE, EVERYWHERE)
     if not picking and not text_in_region(task, AIDES, EVERYWHERE):
         return False
-    if colour_share(patch_of(frame_of(task), COMPLETE_FILL), BLUE_LOW, BLUE_HIGH) >= MIN_BLUE:
+    if pressable(task, COMPLETE_FILL, BLUE_LOW, BLUE_HIGH, MIN_BLUE):
         tap(task, COMPLETE)
     elif picking:
         pick_card(task)

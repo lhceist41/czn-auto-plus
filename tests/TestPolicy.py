@@ -22,6 +22,8 @@ from src.en.daily_screens import JobFailed  # noqa: E402
 from src.en.overrides import OBJECTIVE_REWARDS  # noqa: E402
 from src.en.policy import Document  # noqa: E402
 from tests.fakes import FakeGame  # noqa: E402
+from tests.fakes import frame_with  # noqa: E402
+from tests.fakes import HOME  # noqa: E402
 from tests.fakes import HEIGHT  # noqa: E402
 from tests.fakes import WIDTH  # noqa: E402
 
@@ -73,10 +75,7 @@ class TestChoice(unittest.TestCase):
 
     def test_the_objectives_targets_are_read_off_the_bars(self):
         # The objective leaves Administrative out, and a met target is drawn in other colours than a missed one.
-        bars = cv2.imread(str(BARS))
-        frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
-        left, top = BARS_CORNER
-        frame[top:top + bars.shape[0], left:left + bars.shape[1]] = bars
+        frame = frame_with(BARS, BARS_CORNER)
         for height in (1080, 720):
             with self.subTest(height=height):
                 task = SimpleNamespace(frame=cv2.resize(frame, (height * 16 // 9, height), interpolation=cv2.INTER_AREA))
@@ -122,7 +121,7 @@ class TestRun(unittest.TestCase):
         """
         office = [("Propose policy", 0.655, 0.494), ("Current Grade", 0.119, 0.562), ("2 / 8", 0.936, 0.926)]
         screens = {
-            "home": ([("Operational Command", 0.829, 0.268), ("Ark City", 0.883, 0.521)], [((0.883, 0.521), "ark city")]),
+            "home": HOME,
             "ark city": ([("Garden Cafe", 0.444, 0.922)], [(policy.OFFICE, opens)]),
             "office": (office, [(policy.FOLDER, "policy")]),
             "policy": ([CHOOSING, *C_GRADE, *indexes(99)], [(policy.DROPS["right"], landed)]),

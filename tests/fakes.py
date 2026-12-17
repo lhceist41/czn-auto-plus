@@ -11,12 +11,15 @@ fraction of the screen or a pixel position, and the file has to say which.
 import atexit
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import shiboken6
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import QComboBox
 
 WIDTH, HEIGHT = 1920, 1080
+# The home screen as a `FakeGame` screen, whose Ark City entry opens the "ark city" screen.
+HOME = ([("Operational Command", 0.829, 0.268), ("Ark City", 0.883, 0.521)], [((0.883, 0.521), "ark city")])
 
 
 def delete_open_widgets():
@@ -67,6 +70,23 @@ class FakeBox:
             Width times height.
         """
         return self.width * self.height
+
+
+def frame_with(image, corner):
+    """Build a full frame that is black but for one saved crop.
+
+    Args:
+        image: The crop's file.
+        corner: Where its top left corner goes, in 1080p pixels.
+
+    Returns:
+        The frame, at 1080p.
+    """
+    frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+    crop = cv2.imread(str(image))
+    left, top = corner
+    frame[top:top + crop.shape[0], left:left + crop.shape[1]] = crop
+    return frame
 
 
 class FakeGame:

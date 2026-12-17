@@ -23,9 +23,7 @@ from src.en.overrides import TO_GO
 from src.en.screen import frame_of
 from src.en.screen import lines_in
 from src.en.screen import text_in_region
-from src.en.story import find_icon
-from src.en.story import SKIP_IMAGE
-from src.en.story import SKIP_MATCH
+from src.en.story import handle_skip_story
 from src.en.story import tap
 
 # Garden Cafe on Ark City's bottom bar.
@@ -92,9 +90,7 @@ def run(task) -> str:
         if text_in_region(task, TAP_TO_CLOSE, EVERYWHERE):
             close_items(task)
             break
-        skip = find_icon(frame_of(task), SKIP_IMAGE, SKIP_MATCH)
-        if skip is not None:
-            tap(task, skip)
+        handle_skip_story(task)
     else:
         raise JobFailed("the cafe order never finished")
     wait_text(task, ("Order",), ORDER_CAPTION)
