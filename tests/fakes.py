@@ -93,6 +93,8 @@ class FakeGame:
         self.info = {}
         # Every tap, as `(screen it was made on, (x, y))`.
         self.taps = []
+        # Every drag, as `(screen it was made on, (x, y) it ended at)`.
+        self.drags = []
         self.now = 0.0
 
     @property
@@ -105,8 +107,17 @@ class FakeGame:
         return [FakeBox(text, x, y) for text, x, y in self.screens[self.screen][0]]
 
     def click(self, x, y, after_sleep=0):
-        """Record a tap and follow it to the next screen, when it lands within a button's reach of one of this screen's taps."""
+        """Record a tap and follow it to the next screen, if it leads to one."""
         self.taps.append((self.screen, (x, y)))
+        self.follow(x, y)
+
+    def swipe_relative(self, from_x, from_y, to_x, to_y, duration=0.5, settle_time=0):
+        """Record a drag and follow it to the next screen by where it ends."""
+        self.drags.append((self.screen, (to_x, to_y)))
+        self.follow(to_x, to_y)
+
+    def follow(self, x, y):
+        """Move to the next screen, when a point is within a button's reach of one of this screen's taps."""
         for (left, top), target in self.screens[self.screen][1]:
             if abs(x - left) < 0.03 and abs(y - top) < 0.03:
                 self.screen = target

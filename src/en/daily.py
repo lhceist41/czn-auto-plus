@@ -13,6 +13,7 @@ from ok import TaskDisabledException
 from ok import TriggerTask
 
 from src.en import cafe
+from src.en import policy
 from src.en.daily_screens import JobFailed
 from src.en.dashboard import give_up
 from src.en.overrides import CAFE_ORDER
@@ -35,6 +36,7 @@ class Job(NamedTuple):
 # Every chore, in the order a run does them.
 JOBS: list[Job] = [
     Job(GARDEN_CAFE, cafe.run),
+    Job(POLICY_OFFICE, policy.run),
 ]
 
 
