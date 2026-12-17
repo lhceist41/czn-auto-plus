@@ -265,7 +265,8 @@ class TestAppShell(unittest.TestCase):
         self.assertEqual([None], communicate.task.emitted)
 
     def test_the_scaffold_tasks_are_no_longer_registered(self):
-        """Configuration Demo Task and Diagnosis Performance Test are gone from the Tasks page."""
+        """Configuration Demo Task and Diagnosis Performance Test are gone from the Tasks page, and Daily is the config's only task."""
+        self.assertEqual([["src.en.daily", "DailyMode"]], config["trigger_tasks"])
         self.assertEqual([], config["onetime_tasks"])
 
     def test_the_demo_hotkey_setting_is_gone_from_the_settings_page(self):

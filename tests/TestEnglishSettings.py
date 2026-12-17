@@ -26,6 +26,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import build_game_data  # noqa: E402
 from src.en import etched_memory, forms, overrides, picker, row_hints, sections, shop, upload, zero_system  # noqa: E402
+from src.en.daily import DailyMode  # noqa: E402
 from src.en.game_data import CARDS, COMBATANTS, EQUIPMENT, NODE_TYPES, RISK_MODIFIERS  # noqa: E402
 from src.en.game_text import DESCRIPTIONS  # noqa: E402
 from src.en.framework import import_ui  # noqa: E402
@@ -385,6 +386,7 @@ class TestSeasonSections(unittest.TestCase):
         for name in ("ChaosMode", "SortieMode"):
             task = reshaped({key: "" for key in declared_keys(name)})
             shown |= {key for key in task.default_config if not key.startswith("_") and not task.config_type.get(key, {}).get("hidden")}
+        shown |= {key for key in DailyMode(types.SimpleNamespace(scene=None), None).default_config if not key.startswith("_")}
         self.assertEqual(set(), shown - set(laid_out) - {upload.ROW_KEY})
         self.assertEqual(set(), set(laid_out) - shown)
 

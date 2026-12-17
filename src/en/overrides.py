@@ -9,6 +9,7 @@ from ok import Logger
 from ok.util.config import Config
 from ok.util.file import get_relative_path, read_json_file, write_json_file
 
+from src.en.daily_screens import CAFE_ORDER, EXCURSIONS, GARDEN_CAFE, POLICY_OFFICE
 from src.en.desire import DEFAULT_FACTION, FACTIONS
 from src.en.etched_memory import BONUSES, ENTER_MEMORY_END, ETCHED_MEMORY, KEEP_BONUS, MEMORIES, MEMORY_BONUS
 from src.en.game_data import CARDS, COMBATANTS, EQUIPMENT, RISK_MODIFIERS, SORTIE_LEVELS
@@ -167,6 +168,10 @@ DESCRIPTIONS = {
     EXTRACT_SPARE: "Extract every piece of equipment for Credits instead of equipping it, except a Mythic.",
     MEDITATE: "At a Safe Zone, pay for Meditation to re-roll the Epiphany on a card your build preset pinned.",
     "只打第一层": "Leave after the first floor instead of running the whole map.",
+    GARDEN_CAFE: "Order the free daily drink at Ark City's Garden Cafe.",
+    CAFE_ORDER: "For Here restores Aether right away, To Go gives a bottle to use later.",
+    POLICY_OFFICE: "Approve every policy waiting at Ark City's Policy Office, picking the better of the two each time.",
+    EXCURSIONS: "Spend the day's Communication Passes with people around Ark City.",
 }
 # The rest of a description trimmed to two lines, shown when the row is hovered.
 TOOLTIPS = {
@@ -194,6 +199,11 @@ TOOLTIPS = {
     EXTRACT_SPARE: "The Equipment Slot lists are ignored and the Dellang Shop buys no equipment while this is on.",
     MEDITATE: f"Only with HP at {MIN_HP_PERCENT}% or more and every combatant under {MAX_STRESS:.0%} Stress. With no pinned card, or this off,"
               " the run rests.",
+    CAFE_ORDER: "For Here goes over the Aether cap, so nothing is lost. To Go falls back to it once you hold all the bottles you can.",
+    POLICY_OFFICE: "It picks the policy that raises your indexes the most, counting nothing over 100. One that asks for a payment or starts a"
+                   " mission is never approved.",
+    EXCURSIONS: "Visits people under Affinity 20 first. 20 and up only get passes once nobody under 20 is left. It never pays Crystals for"
+                " more passes.",
 }
 # Setup a mode needs before its first run, shown behind its Instructions button. A mode with nothing to set up gets no button.
 INSTRUCTIONS = {"ChaosMode": "Turn on the event/dialogue Fast Forward in-game before starting a run."}

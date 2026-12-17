@@ -19,6 +19,7 @@ from ok.ui.qt.kit.icons import icon
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.theme import theme
 
+from src.en.daily_screens import CAFE_ORDER, GARDEN_CAFE
 from src.en.etched_memory import ETCHED_MEMORY, MEMORY_BONUS, MEMORY_CARD
 from src.en.overrides import EXTRACT_SPARE, TOOLTIPS
 from src.en.reobserve import MODIFIER_BLACKLIST, REOBSERVE
@@ -66,6 +67,7 @@ class Rule:
 # Dependent row key -> its `Rule`. Farm Starting Card is not greyed by Farm Gaps in return, so a config saved with both set
 # still leaves one row the user can clear.
 RULES = {
+    CAFE_ORDER: Rule(GARDEN_CAFE, operator.not_),
     BUY_CARDS: Rule(SHOP_SETTING, operator.not_),
     PAID_THRESHOLD: Rule(SHOP_SETTING, operator.not_),
     "装备1号位优先级": Rule(EXTRACT_SPARE, bool),

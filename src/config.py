@@ -174,7 +174,8 @@ config = {
     },
     'version': version, #版本
     'my_app': ['src.globals', 'Globals'], #可选. 全局单例对象, 可以存放加载的模型, 使用og.my_app调用
-    # The three game modes are the only tasks. They are declared by `ok_tasks/` as trigger tasks and moved
-    # into this list by `src/en/shell.py`, which is what gives them a Start button.
+    # Daily is the fork's own mode. The other three are declared by `ok_tasks/` as trigger tasks too, and `src/en/shell.py` moves
+    # all four into the one-time list below, which is what gives them a Start button.
+    'trigger_tasks': [['src.en.daily', 'DailyMode']],
     'onetime_tasks': [],
 }
