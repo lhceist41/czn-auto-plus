@@ -21,9 +21,9 @@ PINK_LOW = np.array((160, 80, 150), dtype=np.uint8)
 PINK_HIGH = np.array((179, 255, 255), dtype=np.uint8)
 # The part of the heart its number is drawn over, as rows and columns. It differs from person to person, so it is left out of the match.
 NUMBER_ROWS, NUMBER_COLUMNS = slice(11, 33), slice(10, 39)
-# The furthest a heart may be from the image, in colour levels per pixel. Over 6 captures all 59 hearts were within 24, and nothing else
-# came under 49, pink hair and blossom included.
-MAX_DIFFERENCE = 35
+# The furthest a heart may be from the image, in colour levels per pixel. Over 10 captures all hearts were within 24, but for one at 38 up in
+# the header's shade. Nothing else came under 49, pink hair and blossom included.
+MAX_DIFFERENCE = 43
 # How close two matches can be and still be the same heart.
 APART = 25
 # What is cut out around the number for OCR, from the heart's corner as `(left, top, right, bottom)`.
