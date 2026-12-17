@@ -1,0 +1,233 @@
+"""Spend the day's Communication Passes on excursions around Ark City, one visit in each area before moving to the next.
+
+Upstream never opens the areas. Visits go to people under Affinity 20 first, and to anyone else only once a whole lap finds nobody under it.
+How many passes there are differs between accounts, so it is read off the Excursion screen. The game's offer to sell more is always refused.
+"""
+
+import re
+
+from src.en.daily_screens import ARK_CITY_BAR
+from src.en.daily_screens import BACK
+from src.en.daily_screens import CLOSE
+from src.en.daily_screens import close_items
+from src.en.daily_screens import Count
+from src.en.daily_screens import count_of
+from src.en.daily_screens import EVERYWHERE
+from src.en.daily_screens import JobFailed
+from src.en.daily_screens import looks
+from src.en.daily_screens import open_ark_city
+from src.en.daily_screens import pressable
+from src.en.daily_screens import tap_box
+from src.en.daily_screens import TAP_TO_CLOSE
+from src.en.daily_screens import wait_text
+from src.en.excursion_map import choose
+from src.en.excursion_map import people
+from src.en.excursion_map import Person
+from src.en.excursion_map import TARGET
+from src.en.overrides import EXCURSIONS
+from src.en.screen import centre_of
+from src.en.screen import frame_of
+from src.en.screen import in_region
+from src.en.screen import lines_in
+from src.en.screen import text_in_region
+from src.en.story import find_icon
+from src.en.story import SKIP_IMAGE
+from src.en.story import SKIP_MATCH
+from src.en.story import tap
+
+# The four areas, in the order the right arrow goes through them.
+AREAS = ("Main Street", "Academy", "Administrative District", "Vacation Spot")
+NEXT_AREA = (0.975, 0.500)
+# Where an area's name reads, at the top left. The longer two wrap, so only a name's first word is looked for.
+AREA_NAME = (0.05, 0.10, 0.18, 0.18)
+# The Excursion screen's button, where its caption reads and the part of it whose colour is read.
+SPEND = "Spend Time Together"
+SPEND_CAPTION = (0.70, 0.86, 0.90, 0.92)
+SPEND_FILL = (0.69, 0.86, 0.90, 0.915)
+# The person's Affinity level and the "5/6" passes left on the same screen.
+LEVEL = (0.05, 0.87, 0.115, 0.92)
+PASSES = (0.90, 0.86, 0.98, 0.92)
+# What the dialog behind the button says when it takes a pass, and the word it has when it would take Crystals.
+ONE_PASS = "1 Communication Pass will be consumed"
+CRYSTALS = "Crystal"
+# The report after the scene, which a tap anywhere moves past.
+REPORT = "Excursion Report"
+MIDDLE = (0.5, 0.5)
+# Where the replies to pick from are drawn, one above the other. Speech and names are lower down and off to the left.
+REPLIES = (0.45, 0.28, 0.55, 0.60)
+# Seconds the map gets to stop moving, the Excursion screen to become readable, and the scene to finish.
+MAP_LIMIT, READ_LIMIT, SCENE_LIMIT = 4, 4, 180
+# How many looks in a row may know nothing on screen before it is tapped. It comes to about 8 seconds.
+UNKNOWN_LOOKS = 10
+
+# How a visit to an area ended.
+VISITED = "visited"
+SKIPPED = "skipped"
+NO_PASSES = "no passes"
+
+
+def everyone(task) -> list[Person]:
+    """Read the map once its pins have stopped moving.
+
+    Args:
+        task: The running task.
+
+    Returns:
+        Everyone on the map, from the first two looks in a row that agree, or the last look when none do.
+    """
+    found = []
+    for _ in looks(task, MAP_LIMIT):
+        before, found = found, people(task)
+        if found and found == before:
+            break
+    return found
+
+
+def back_to_map(task) -> None:
+    """Leave the Excursion screen for the area it was opened from.
+
+    Args:
+        task: The running task.
+    """
+    tap(task, BACK)
+    wait_text(task, ("Garden Cafe",), ARK_CITY_BAR)
+
+
+def passes_left(task) -> Count:
+    """Read the passes off the Excursion screen.
+
+    Args:
+        task: The running task.
+
+    Raises:
+        JobFailed: If they cannot be read.
+    """
+    for _ in looks(task, READ_LIMIT):
+        passes = count_of(lines_in(task, PASSES))
+        if passes is not None:
+            return passes
+    raise JobFailed("could not read how many passes are left")
+
+
+def reply(task):
+    """Find the top one of the replies the scene is waiting on.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current look.
+
+    Returns:
+        The reply's OCR box, or None when there is nothing to pick.
+    """
+    shown = [box for box in task.all_texts if in_region(box, REPLIES, task.width, task.height)]
+    return min(shown, key=lambda box: centre_of(box, task.width, task.height)[1], default=None)
+
+
+def play_scene(task, passes: Count) -> None:
+    """Get through the scene, the report and the rewards, back to the Excursion screen.
+
+    Args:
+        task: The running task.
+        passes: The passes there were before this visit. The visit is in once the screen shows fewer.
+
+    Raises:
+        JobFailed: If the scene does not finish in time.
+    """
+    unknown = 0
+    for _ in looks(task, SCENE_LIMIT):
+        if text_in_region(task, SPEND, SPEND_CAPTION):
+            now = count_of(lines_in(task, PASSES))
+            if now is not None and now.left < passes.left:
+                return
+            continue
+        skip = find_icon(frame_of(task), SKIP_IMAGE, SKIP_MATCH)
+        if text_in_region(task, TAP_TO_CLOSE, EVERYWHERE):
+            close_items(task)
+        elif text_in_region(task, REPORT, EVERYWHERE):
+            tap(task, MIDDLE)
+        elif skip is not None:
+            tap(task, skip)
+        elif (answer := reply(task)) is not None:
+            tap_box(task, answer)
+        else:
+            unknown += 1
+            if unknown % UNKNOWN_LOOKS == 0:
+                task.log_info(f"Excursions: tapping past a screen nothing here knows: {[box.name for box in task.all_texts]}")
+                tap(task, CLOSE)
+            continue
+        unknown = 0
+    raise JobFailed("the excursion never finished")
+
+
+def visit(task, over: bool) -> str:
+    """Visit one person in the area on screen.
+
+    Args:
+        task: The running task.
+        over: Whether people already at `TARGET` may be visited when nobody is under it.
+
+    Returns:
+        `VISITED`, `SKIPPED` when nobody here can be, or `NO_PASSES`.
+
+    Raises:
+        JobFailed: If a screen never shows, or the game asks for anything but one pass.
+    """
+    found = everyone(task)
+    task.log_info(f"Excursions: Affinity levels here are {[person.level for person in found]}")
+    while (person := choose(found, over)) is not None:
+        found.remove(person)
+        tap(task, person.tap)
+        wait_text(task, (SPEND,), SPEND_CAPTION)
+        passes = passes_left(task)
+        if passes.left == 0:
+            return NO_PASSES
+        # The level is read again here, since a pin can be misread and two close ones can open each other's person.
+        level = re.search(r"\d+", lines_in(task, LEVEL))
+        allowed = over or (int(level.group()) if level else person.level) < TARGET
+        if not allowed or not any(pressable(task, SPEND_FILL) for _ in looks(task, READ_LIMIT)):
+            back_to_map(task)
+            continue
+        tap_box(task, wait_text(task, (SPEND,), SPEND_CAPTION))
+        wait_text(task, (CRYSTALS, ONE_PASS))
+        if text_in_region(task, CRYSTALS, EVERYWHERE):
+            tap_box(task, wait_text(task, ("Cancel",)))
+            return NO_PASSES
+        tap_box(task, wait_text(task, ("Confirm",)))
+        play_scene(task, passes)
+        back_to_map(task)
+        return VISITED
+    return SKIPPED
+
+
+def run(task) -> str:
+    """Go around the areas until the passes are gone.
+
+    Args:
+        task: The running task.
+
+    Returns:
+        How many visits were made.
+
+    Raises:
+        JobFailed: If a screen never shows or a visit does not finish. The message says how many visits were made first.
+    """
+    open_ark_city(task)
+    tap_box(task, wait_text(task, AREAS[:1]))
+    visits, over = 0, False
+    try:
+        while True:
+            before = visits
+            for area in AREAS:
+                wait_text(task, (area.split()[0],), AREA_NAME)
+                outcome = visit(task, over)
+                if outcome == NO_PASSES:
+                    return f"{visits} visits" if visits else "no passes left"
+                if outcome == VISITED:
+                    visits += 1
+                    task.info_set(EXCURSIONS, f"{visits} visits")
+                tap(task, NEXT_AREA)
+            if visits == before:
+                if over:
+                    return f"{visits} visits"
+                over = True
+    except JobFailed as reason:
+        raise JobFailed(f"{reason}, {visits} visits") from reason

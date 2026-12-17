@@ -13,6 +13,7 @@ from ok import TaskDisabledException
 from ok import TriggerTask
 
 from src.en import cafe
+from src.en import excursions
 from src.en import policy
 from src.en.daily_screens import JobFailed
 from src.en.dashboard import give_up
@@ -37,6 +38,7 @@ class Job(NamedTuple):
 JOBS: list[Job] = [
     Job(GARDEN_CAFE, cafe.run),
     Job(POLICY_OFFICE, policy.run),
+    Job(EXCURSIONS, excursions.run),
 ]
 
 

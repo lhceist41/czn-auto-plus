@@ -7,6 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -15,14 +16,23 @@ from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from src.en import daily_screens  # noqa: E402
 from src.en import excursion_map  # noqa: E402
+from src.en import excursions  # noqa: E402
+from src.en.daily_screens import JobFailed  # noqa: E402
 from src.en.excursion_map import Person  # noqa: E402
+from src.en.excursion_map import TARGET  # noqa: E402
+from tests.fakes import FakeGame  # noqa: E402
 
 # Four pins from the Academy, one with a 17 and one with pink hair, and the crop's top-left corner in the 1080p capture.
 PINS = REPO_ROOT / "tests" / "images" / "excursion_pins.png"
 CORNER = (160, 330)
 # Each pin's portrait as 1080p pixels, with the number in its heart.
 PEOPLE = {(227, 477): 15, (301, 393): 18, (542, 485): 15, (843, 440): 17}
+# Ark City's bottom bar, which its areas draw too, and the Excursion screen's button and passes.
+BAR = ("Garden Cafe", 0.444, 0.922)
+SPEND = ("Spend Time Together", 0.797, 0.888)
+CANCEL, CONFIRM = (0.348, 0.631), (0.666, 0.629)
 
 
 class MapTask:
@@ -68,6 +78,107 @@ class TestMap(unittest.TestCase):
             with self.subTest(levels=levels, over=over):
                 chosen = excursion_map.choose([Person(level, (0.5, 0.5)) for level in levels], over)
                 self.assertEqual(expected, chosen and chosen.level)
+
+
+
+class TestLaps(unittest.TestCase):
+
+    def lap(self, levels, passes):
+        """Run the job over a city where each visit takes its person off the map, as the game does.
+
+        Args:
+            levels: Each area's Affinity levels, in the order of `excursions.AREAS`.
+            passes: How many passes the account has.
+
+        Returns:
+            A `(summary, visits)` pair, the visits as `(area, level)`.
+        """
+        areas = excursions.AREAS
+        screens = {area: ([(area, 0.101, 0.141), BAR], [(excursions.NEXT_AREA, after)]) for area, after in zip(areas, areas[1:] + areas[:1])}
+        screens["home"] = ([("Operational Command", 0.829, 0.268), ("Ark City", 0.883, 0.521)], [((0.883, 0.521), "ark city")])
+        screens["ark city"] = ([("Main Street", 0.308, 0.246), BAR], [((0.308, 0.246), "Main Street")])
+        game = FakeGame(screens, "home")
+        left = {area: [Person(level, (0.5, 0.5)) for level in here] for area, here in zip(areas, levels)}
+        visits = []
+
+        def visit(task, over):
+            person = excursion_map.choose(left[task.screen], over)
+            if person is None:
+                return excursions.SKIPPED
+            if len(visits) == passes:
+                return excursions.NO_PASSES
+            left[task.screen].remove(person)
+            visits.append((task.screen, person.level))
+            return excursions.VISITED
+
+        with mock.patch.object(daily_screens, "time", game), mock.patch.object(excursions, "visit", visit):
+            return excursions.run(game), visits
+
+    def test_one_visit_per_area_then_on_to_the_right(self):
+        summary, visits = self.lap([(15, 19)] * 4, 4)
+        self.assertEqual(("4 visits", [(area, 19) for area in excursions.AREAS]), (summary, visits))
+
+    def test_over_twenty_only_after_an_empty_lap(self):
+        # The second lap still finds a 15, so the third is the one that comes up empty.
+        _, visits = self.lap([(16, 15, 21), (25,), (), ()], 4)
+        self.assertEqual([16, 15, 21, 25], [level for _, level in visits])
+
+    def test_unread_hearts_do_not_loop_forever(self):
+        self.assertEqual(("0 visits", []), self.lap([(None,)] * 4, 4))
+
+
+class TestVisit(unittest.TestCase):
+
+    def visit(self, dialog, level="19", over=False):
+        """Visit the one person on a map, through a scene that asks for a reply.
+
+        Args:
+            dialog: What the dialog behind Spend Time Together says.
+            level: The Affinity level on the person's own screen.
+            over: Passed on to `excursions.visit`.
+
+        Returns:
+            A `(game, outcome)` pair, the outcome being what `visit` returned or the `JobFailed` raised.
+        """
+        person = (0.5, 0.3)
+        excursion = [(level, 0.083, 0.892), SPEND]
+        screens = {
+            "map": ([BAR], [(person, "excursion")]),
+            "excursion": ([*excursion, ("6/6", 0.934, 0.886)], [(SPEND[1:], "dialog"), (daily_screens.BACK, "map")]),
+            "dialog": ([*excursion, ("6/6", 0.934, 0.886), (dialog, 0.502, 0.481), ("Cancel", *CANCEL), ("Confirm", *CONFIRM)],
+                       [(CANCEL, "excursion"), (CONFIRM, "reply")]),
+            "reply": ([("Let's make it into a stew.", 0.501, 0.494), ("Let's grill it over a fire.", 0.500, 0.376), ("Rossweisse", 0.153, 0.754)],
+                      [((0.500, 0.376), "report")]),
+            "report": ([("Excursion Report", 0.549, 0.641)], [(excursions.MIDDLE, "level up")]),
+            # Nobody has seen this one live, so it stands for any screen the job does not know.
+            "level up": ([("Affinity Level 20", 0.200, 0.700)], [(daily_screens.CLOSE, "items")]),
+            "items": ([("Items Obtained", 0.502, 0.378), ("Tap to close the window.", 0.501, 0.935)], [(daily_screens.CLOSE, "done")]),
+            "done": ([*excursion, ("5/6", 0.935, 0.887)], [(daily_screens.BACK, "map")]),
+        }
+        game = FakeGame(screens, "map")
+        with (mock.patch.object(daily_screens, "time", game), mock.patch.object(excursions, "pressable", return_value=True),
+              mock.patch.object(excursions, "people", side_effect=lambda task: [Person(19, person)])):
+            try:
+                return game, excursions.visit(game, over)
+            except JobFailed as reason:
+                return game, reason
+
+    def test_a_visit_goes_through_to_the_map(self):
+        game, outcome = self.visit("1 Communication Pass will be consumed.")
+        self.assertEqual((excursions.VISITED, "map"), (outcome, game.screen))
+
+    def test_confirm_is_only_for_one_pass(self):
+        # Out of passes, the game offers to take Crystals in the same place.
+        game, outcome = self.visit("Insufficient Communication Passes. Consume 100 Crystals to proceed?")
+        self.assertEqual((excursions.NO_PASSES, "excursion"), (outcome, game.screen))
+        game, outcome = self.visit("2 Communication Passes will be consumed.")
+        self.assertIsInstance(outcome, JobFailed)
+        self.assertEqual("dialog", game.screen)
+
+    def test_a_misread_pin_is_caught_before_a_pass_is_spent(self):
+        game, outcome = self.visit("1 Communication Pass will be consumed.", level=str(TARGET))
+        self.assertEqual((excursions.SKIPPED, "map"), (outcome, game.screen))
+        self.assertNotIn("dialog", [screen for screen, _ in game.taps])
 
 
 if __name__ == "__main__":
