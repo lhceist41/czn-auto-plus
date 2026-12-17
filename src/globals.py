@@ -20,7 +20,7 @@ class Globals(QObject):
         from src.en import (  # noqa: E501
             android, battle, boss, claims, cursor, dashboard, deck, delegate, desire, devices, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_start, fates, forms, frame_log, game_language, heal, hide_notice,
             humanize, kept_forms, log_text, loot_cards, meditation, memory_limit, monitors, navigation, obtain, observe, ocr_text, overrides, pauses, persona, picker, piles, pins, reobserve, remote, rest,
-            rewards, storage_full, sections, reason, route, shell, shop, shutdown, sortie_loop, stall, story, summary, task_list, templates, notify, stuck, upload, zero_system,
+            rewards, storage_full, sections, reason, route, shell, shop, shutdown, sortie_loop, stall, story, summary, task_list, templates, notify, stuck, update_notes, upload, zero_system,
         )
 
         # Neither does anything outside a debug run, and nothing else depends on when they start.
@@ -99,4 +99,5 @@ class Globals(QObject):
         claims.apply()
         # Re-shapes the task lists, so it hooks the window rather than the tasks.
         shell.apply()
+        update_notes.apply()
         install_sponsor_dialog()
