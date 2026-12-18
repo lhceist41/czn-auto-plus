@@ -20,18 +20,20 @@ from src.en.story_relay import NODE, NODE_REGION, chapter_map
 logger = Logger.get_logger(__name__)
 
 # Set on Story while it stands on a chapter map nothing else takes: the node numbers in view, when they were first and
-# last offered, the pans of this stretch, and the node numbers a coarse pan started from.
+# last offered, the coarse pans of this stretch, the fine pans since its last coarse one, and the node numbers a coarse
+# pan started from.
 IDLE = "_en_story_map_idle"
-# Set on Story: the pans of the whole run.
+# Set on Story: the coarse pans of the whole run, and its fine pans.
 PANS = "_en_story_map_pans"
-MARKS = (IDLE, PANS)
+FINES = "_en_story_map_fines"
+MARKS = (IDLE, PANS, FINES)
 # How long the same nodes have to be offered before Story pans: an entrance fades in 0.6-1.4 s after an episode. A longer
 # gap than `SETTLE_GAP` between offers means another handler took the screen, which starts a new stretch.
 SETTLE = 3.0
 SETTLE_GAP = 5.0
 # The drags, as screen fractions along a row below every node and label (they sit at y 0.28-0.73). The coarse one moved the
-# map 0.82-1.01 of the screen, the fine one 0.15, so a node at the right edge walks in instead of being thrown past x 0.10,
-# left of where Story looks for Observe.
+# map 0.82-1.01 of the screen, the fine one 0.065-0.081, so a node at the right edge walks in instead of being thrown past
+# x 0.10, left of where Story looks for Observe.
 DRAG_Y = 0.85
 COARSE = (0.70, 0.40)
 FINE = (0.55, 0.47)
@@ -43,9 +45,15 @@ OBSERVE = "观测"
 # Seconds handed to ok-script's swipe, as for the measured pans, and how long the map takes to spring back and settle after.
 DRAG_DURATION = 2
 AFTER_DRAG = 1.5
-# Pans before Story gives up: per stretch twice the widest map seen (Chapter 2 spans three coarse pans end to end), and per run.
-STRETCH_CAP = 6
+# Coarse pans before Story gives up: per stretch twice what Chapter 2 needs from its left end (four), and per run. Fine
+# pans count toward neither; at most `FINE_STREAK` follow each other, so a map that does not move still gets the coarse
+# pan that tells its end. A node reads at x 0.98 at most, and three fine pans move it under `EDGE`. A frame that misses
+# the chapter title starts a new stretch and so a new streak, so fine pans have a cap of their own per run: the streak
+# each coarse pan may follow, with room for such breaks.
+STRETCH_CAP = 8
 RUN_CAP = 20
+FINE_STREAK = 3
+FINE_CAP = (FINE_STREAK + 1) * RUN_CAP
 NOTHING_LEFT = "Story has nothing left to play on this chapter: every episode in reach is cleared or locked. Start Story again when a new episode opens."
 PANNED = "Story panned the chapter map {n} times and found nothing to play. Check the map, then start Story again."
 NO_DRAG = "Story cannot pan the chapter map with this input setting. Switch the interaction to PostMessage in the app's settings, then start Story again."
@@ -109,7 +117,7 @@ def handle_chapter_map_idle(task):
     nodes = frozenset(found)
     idle = vars(task).get(IDLE)
     if idle is None or now - idle["last"] > SETTLE_GAP:
-        setattr(task, IDLE, {"nodes": nodes, "since": now, "last": now, "pans": 0, "panned_from": None})
+        setattr(task, IDLE, {"nodes": nodes, "since": now, "last": now, "pans": 0, "fine": 0, "panned_from": None})
         return False
     idle["last"] = now
     if nodes != idle["nodes"]:
@@ -122,17 +130,25 @@ def handle_chapter_map_idle(task):
     pans = vars(task).get(PANS, 0)
     if idle["pans"] >= STRETCH_CAP or pans >= RUN_CAP:
         return stop(task, PANNED.format(n=idle["pans"] if idle["pans"] >= STRETCH_CAP else pans))
+    fines = vars(task).get(FINES, 0)
+    if fines >= FINE_CAP:
+        # Every drag of the run, so the message never names fewer pans than the player saw.
+        return stop(task, PANNED.format(n=pans + fines))
     # Only PostMessage lets go where the drag ends; other interactions can let go mid-screen, on a node.
     if not isinstance(getattr(getattr(task, "executor", None), "interaction", None), PostMessageInteraction):
         return stop(task, NO_DRAG)
-    fine = at_edge(task, found)
+    fine = idle["fine"] < FINE_STREAK and at_edge(task, found)
     start, end = FINE if fine else COARSE
     skip_tutorial.check(task, [(int(task.width * start), int(task.height * DRAG_Y)), (int(task.width * end), int(task.height * DRAG_Y))], "drag")
     task.log_info("nothing to play on the chapter map in view, panning right")
     task.swipe_relative(start, DRAG_Y, end, DRAG_Y, duration=DRAG_DURATION)
     task.sleep(AFTER_DRAG)
-    idle["pans"] += 1
-    setattr(task, PANS, pans + 1)
+    if fine:
+        idle["fine"] += 1
+        setattr(task, FINES, fines + 1)
+    else:
+        idle.update(pans=idle["pans"] + 1, fine=0)
+        setattr(task, PANS, pans + 1)
     # A fine drag can move the map without bringing a node in or pushing one out, so only a coarse one tells the right end.
     # The gap that starts a new stretch counts from the last offer or, as here, from the end of the pan's own drag.
     after = time.monotonic()

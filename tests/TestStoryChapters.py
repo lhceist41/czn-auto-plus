@@ -1,7 +1,7 @@
 """Check that Story pans an idle chapter map right to its next node, and stops as Done once the chapter has none left.
 
-The screens are what OCR read off Chapter 2's map while it was dragged by hand, before and after each drag, once the
-catalog has mapped them. What the pan must never do: act before the map has settled or ahead of a handler that plays the
+The screens are what OCR read off Chapter 2's map while it was dragged by hand or by Story, before and after each drag,
+once the catalog has mapped them. What the pan must never do: act before the map has settled or ahead of a handler that plays the
 node in view, throw a node at the right edge out of reach, call the chapter done after a drag too small to tell, drag
 with an input that lets go mid-screen, or pan without end.
 """
@@ -92,9 +92,65 @@ OBSERVE_AT_LEFT_EDGE = (
     ("故事", 0.106, 0.048), ("4", 0.261, 0.044), ("N", 0.275, 0.024), ("Chapter 2", 0.403, 0.04), ("N", 0.447, 0.022), ("△", 0.745, 0.04),
     ("企", 0.899, 0.049), ("N", 0.973, 0.031), ("We Are Wolf Platoon!", 0.481, 0.435), ("观测", 0.027, 0.505), ("#08", 0.537, 0.502),
 )
+# Chapter 2 walked from its left end by Story itself: the frame each of its first six pans was chosen on, fine, fine,
+# coarse, fine, fine, coarse.
+FROM_LEFT_END = (
+    (("N", 0.649, 0.023), ("N", 0.76, 0.023), ("4", 0.261, 0.043), ("Chapter 1", 0.403, 0.04), ("Chapter2", 0.605, 0.038), ("D", 0.745, 0.043),
+     ("故事", 0.106, 0.047), ("02 Wolf's Requiem", 0.174, 0.423), ("Uninvited Guests", 0.477, 0.435), ("Contingency Plan", 0.877, 0.435),
+     ("Progress: 85%", 0.127, 0.471), ("#01", 0.554, 0.504), ("#02", 0.953, 0.503), ("The SS Nightmare heads for the Holy", 0.202, 0.547),
+     ("City Haven. Before passing through the", 0.21, 0.585), ("兴Ark City", 0.714, 0.59), ("lawless zone, Renoa sends word to an", 0.206, 0.622),
+     ("old acquaintance.", 0.138, 0.661), ("EP", 0.814, 0.658)),
+    (("N", 0.644, 0.023), ("N", 0.76, 0.023), ("4", 0.261, 0.043), ("Chapter 1", 0.399, 0.04), ("Chapter 2", 0.601, 0.04), ("D", 0.745, 0.043),
+     ("故事", 0.106, 0.047), ("02 Wolf's Requiem", 0.1, 0.425), ("Uninvited Guests", 0.403, 0.435), ("Contingency Plan", 0.803, 0.436),
+     ("Progress: 85%", 0.053, 0.471), ("#01", 0.473, 0.504), ("#02", 0.876, 0.503), ("The SS Nightmare heads for the Holy", 0.128, 0.546),
+     ("City Haven. Before passing through the", 0.135, 0.584), ("兴Ark City", 0.641, 0.591), ("lawless zone, Renoa sends word to an", 0.131, 0.623),
+     ("old acquaintance.", 0.062, 0.66), ("EP", 0.743, 0.655)),
+    (("N", 0.64, 0.023), ("N", 0.76, 0.023), ("4", 0.261, 0.043), ("Chapter1", 0.393, 0.04), ("Chapter2", 0.596, 0.04), ("D", 0.745, 0.043),
+     ("故事", 0.106, 0.047), ("Bound N", 0.963, 0.28), ("Ilf's Requiem", 0.061, 0.433), ("Uninvited Guests", 0.327, 0.434),
+     ("Contingency Plan", 0.727, 0.437), ("35%", 0.014, 0.471), ("#01", 0.405, 0.503), ("#02", 0.803, 0.503), ("ghtmare heads for the Holy", 0.089, 0.547),
+     ("1. Before passing through the", 0.096, 0.584), ("兴Ark City", 0.564, 0.591), ("Truth of", 0.963, 0.592), ("ne, Renoa sends word to an", 0.092, 0.621),
+     ("ntance.", 0.024, 0.662), ("EP", 0.663, 0.658)),
+    (("N", 0.572, 0.023), ("N", 0.76, 0.023), ("4", 0.261, 0.043), ("hapter 1", 0.328, 0.04), ("Chapter2", 0.529, 0.04), ("C", 0.704, 0.04),
+     ("D", 0.745, 0.043), ("故事", 0.106, 0.047), ("nories", 0.019, 0.281), ("EP", 0.044, 0.346), ("兴Wolf?", 0.075, 0.436),
+     ("City of Outlaws", 0.365, 0.436), ("Making Friends!", 0.634, 0.436), ("Never to be Forgotten", 0.917, 0.438), ("#03", 0.171, 0.503),
+     ("#04", 0.439, 0.505), ("#05", 0.704, 0.503), ("#06", 0.971, 0.504), ("e Report", 0.026, 0.593), ("khianon Daily Life on the", 0.266, 0.593),
+     ("#02-1", 0.034, 0.657), ("#02-2", 0.299, 0.657)),
+    (("N", 0.567, 0.023), ("N", 0.76, 0.023), ("4", 0.261, 0.043), ("hapter 1", 0.326, 0.042), ("Chapter 2", 0.523, 0.038), ("CI", 0.701, 0.041),
+     ("D", 0.746, 0.043), ("故事", 0.106, 0.047), ("Wolf?", 0.018, 0.436), ("当City of Outlaws", 0.29, 0.437), ("Making Friends!", 0.557, 0.436),
+     ("Never to be Forgotten", 0.841, 0.437), ("#03", 0.094, 0.503), ("#04", 0.362, 0.503), ("#05", 0.627, 0.503), ("#06", 0.894, 0.504),
+     (" the Arkhianon Daily Life", 0.191, 0.591), ("#02-2", 0.223, 0.658)),
+    (("N", 0.562, 0.023), ("N", 0.76, 0.023), ("4", 0.261, 0.043), ("lapter 1", 0.324, 0.039), ("Chapter2", 0.518, 0.038), ("Ch", 0.698, 0.041),
+     ("D", 0.745, 0.043), ("故事", 0.106, 0.047), ("Making Friends!", 0.481, 0.435), ("当City of Outlaws", 0.214, 0.437),
+     ("Never to be Forgotten", 0.764, 0.436), ("#03", 0.02, 0.503), ("#04", 0.286, 0.502), ("#05", 0.552, 0.502), ("#06", 0.819, 0.503),
+     ("y Life on the Arkhianon", 0.106, 0.592), ("D", 0.201, 0.591), ("#02-2", 0.146, 0.658)),
+)
+# Where those six pans left the map, `#08` at the right edge and the Chaos stage's label left of the middle.
+AFTER_SIX_PANS = (
+    ("N", 0.496, 0.023), ("N", 0.698, 0.023), ("N", 0.759, 0.023), ("Chapter 2", 0.452, 0.04), ("Chapter 3", 0.656, 0.04), ("D", 0.745, 0.043),
+    ("故事", 0.106, 0.048), ("We Are Wolf Platoon!", 0.821, 0.436), ("atoon", 0.332, 0.494), ("#07", 0.469, 0.494), ("#08", 0.877, 0.505),
+    ("Twin Star's Shadow ", 0.231, 0.631), ("Exploration Archive Lv.01", 0.192, 0.684), ("Medium", 0.143, 0.728),
+)
+# The same view on a later start, and the frame after its fine pan, `#08` inside the edge.
+STARTED_AT_08 = (
+    ("N", 0.496, 0.024), ("N", 0.698, 0.022), ("N", 0.759, 0.023), ("4", 0.261, 0.043), ("Chapter2", 0.452, 0.04), ("Chapter 3", 0.656, 0.04),
+    ("D", 0.745, 0.043), ("故事", 0.106, 0.048), ("We Are Wolf Platoon!", 0.821, 0.436), ("01#07", 0.457, 0.494), ("#08", 0.877, 0.504),
+    ("Twin Star's Shadow D", 0.232, 0.631), ("Exploration Archive Lv.01", 0.193, 0.683), ("Medium", 0.145, 0.73),
+)
+AFTER_FINE_AT_08 = (
+    ("N", 0.491, 0.023), ("N", 0.694, 0.023), ("N", 0.76, 0.023), ("4", 0.261, 0.044), ("Chapter2", 0.447, 0.038), ("Chapter 3", 0.651, 0.04),
+    ("D", 0.745, 0.043), ("故事", 0.106, 0.049), ("兴YouRe", 0.968, 0.28), ("We Are Wolf Platoon!", 0.746, 0.435), (")n: Saving Wolf Plai #07", 0.319, 0.492),
+    ("#08", 0.812, 0.504), ("Twin Star's Shadow D", 0.154, 0.63), ("Exploration Archive Lv.01", 0.117, 0.684), ("Medium", 0.068, 0.729),
+)
+# Chapter 2's right end with every node played: the link to Chapter 3 reads in the node band but carries no node number.
+RIGHT_END_WITH_HAVEN = (
+    ("故事", 0.106, 0.047), ("Chapter 2", 0.403, 0.04), ("N", 0.447, 0.022), ("Chapter 3", 0.606, 0.04), ("N", 0.65, 0.023), ("N", 0.76, 0.023),
+    ("企", 0.899, 0.049), ("😜", 0.973, 0.031), ("You Reap What You Sow", 0.361, 0.282), ("N", 0.461, 0.306), ("#08-1", 0.395, 0.347),
+    ("We Are Wolf Platoon!", 0.084, 0.436), ("#08", 0.14, 0.503), ("03", 0.903, 0.469), ("Holy City Haven", 0.838, 0.533), ("创伤中心", 0.46, 0.591),
+    ("N", 0.593, 0.617), ("EP", 0.538, 0.657),
+)
 
 # How far the fine drag moved the map, and the drags as `(x1, y1, x2, y2)`.
-FINE_STEP = 0.15
+FINE_STEP = 0.075
 COARSE_DRAG = (0.70, 0.85, 0.40, 0.85)
 FINE_DRAG = (0.55, 0.85, 0.47, 0.85)
 
@@ -288,17 +344,17 @@ class TestEnd(Pan):
 
     def test_the_end_wins_over_the_stretch_cap_on_the_same_settled_offer(self):
         at = 0.0
-        for pan in range(5):
-            self.settle((TOWARD_07, MIDDLE)[pan % 2], at)
+        for pan in range(7):
+            self.settle((TOWARD_07, BEFORE_LAST_DRAG)[pan % 2], at)
             at = self.after_pan()
-        # The sixth pan is a coarse one at the right end, which brings back the same node.
+        # The eighth coarse pan is at the right end, which brings back the same node.
         self.settle(RIGHT_END[0], at)
         self.settle(RIGHT_END[2], self.after_pan())
-        self.assertEqual(6, len(self.story.swipes))
+        self.assertEqual([COARSE_DRAG] * 8, self.story.swipes)
         self.assertEqual([(story_chapters.NOTHING_LEFT, False)], self.story.stops)
 
     def test_a_fine_drag_that_shows_the_same_nodes_is_no_end(self):
-        # A fine drag moved the map 0.15 and left `#06, #07` in view, mid-chapter.
+        # A fine drag moved the map 0.075 and left `#05, #06` in view, mid-chapter.
         self.settle(CHAPTER_OPEN)
         self.settle(shifted(CHAPTER_OPEN, -FINE_STEP), self.after_pan())
         self.assertEqual([], self.story.stops)
@@ -322,29 +378,99 @@ class TestObserve(Pan):
 
 class TestCaps(Pan):
 
-    def test_six_pans_in_one_stretch_stop_failed(self):
-        screens = (TOWARD_07, MIDDLE)
+    def test_eight_coarse_pans_in_one_stretch_stop_failed(self):
+        screens = (TOWARD_07, BEFORE_LAST_DRAG)
         at = 0.0
-        for pan in range(6):
+        for pan in range(8):
             self.settle(screens[pan % 2], at)
             at = self.after_pan()
         self.assertEqual([], self.story.stops)
         self.settle(screens[0], at)
-        self.assertEqual(6, len(self.story.swipes))
-        self.assertEqual([(story_chapters.PANNED.format(n=6), True)], self.story.stops)
+        self.assertEqual([COARSE_DRAG] * 8, self.story.swipes)
+        self.assertEqual([(story_chapters.PANNED.format(n=8), True)], self.story.stops)
 
-    def test_twenty_pans_in_one_run_stop_failed_across_stretches(self):
+    def test_twenty_coarse_pans_in_one_run_stop_failed_across_stretches_whatever_the_fine_ones(self):
+        # `#05` at the edge of the middle takes a fine pan, the next two screens a coarse one each.
+        screens = (MIDDLE, TOWARD_07, BEFORE_LAST_DRAG)
         at = 0.0
-        for pan in range(20):
-            if pan % 5 == 0:
+        for pan in range(30):
+            if pan % 6 == 0:
                 # Another handler played something: the next stretch starts after the gap.
                 at += story_chapters.SETTLE_GAP + 1
-            self.settle((TOWARD_07, MIDDLE)[pan % 2], at)
+            self.settle(screens[pan % 3], at)
             at = self.after_pan()
         self.assertEqual([], self.story.stops)
         self.settle(TOWARD_07, at + story_chapters.SETTLE_GAP + 1)
-        self.assertEqual(20, len(self.story.swipes))
+        self.assertEqual([FINE_DRAG, COARSE_DRAG, COARSE_DRAG] * 10, self.story.swipes)
         self.assertEqual([(story_chapters.PANNED.format(n=20), True)], self.story.stops)
+
+    def test_fine_pans_stop_failed_at_their_own_cap_when_frames_miss_the_chapter_title(self):
+        # A frame without the title ends the stretch after every pan, so the streak never forces a coarse pan.
+        dead = FROM_LEFT_END[0]
+        titleless = tuple(text for text in dead if not text[0].startswith("Chapter"))
+        self.settle(TOWARD_07)
+        at = self.after_pan() + story_chapters.SETTLE_GAP + 1
+        for _ in range(story_chapters.FINE_CAP):
+            self.settle(dead, at)
+            self.assertFalse(self.offer(titleless, self.after_pan() + 1))
+            at = self.after_pan() + 1
+        self.assertEqual([], self.story.stops)
+        self.settle(dead, at)
+        self.assertEqual([COARSE_DRAG] + [FINE_DRAG] * 80, self.story.swipes)
+        # The message counts every drag of the run, the coarse one too.
+        self.assertEqual([(story_chapters.PANNED.format(n=81), True)], self.story.stops)
+
+
+class TestWalk(Pan):
+    """Whole walks over the map, each screen offered every 2 s and swapped for the next one after a pan."""
+
+    def walk(self, screens):
+        """Offer the screens in turn until Story stops, the last one staying on screen.
+
+        Returns:
+            The pans made, `F` for the fine drag, `C` for the coarse one and `?` for any other.
+        """
+        kinds = {FINE_DRAG: "F", COARSE_DRAG: "C"}
+        screens = list(screens)
+        at = 0.0
+        for _ in range(100):
+            before = len(self.story.swipes)
+            self.offer(screens[0], at)
+            if self.story.stops:
+                return "".join(kinds.get(swipe, "?") for swipe in self.story.swipes)
+            if len(self.story.swipes) > before:
+                if len(screens) > 1:
+                    screens.pop(0)
+                at = self.after_pan()
+            at += 2
+        self.fail(f"Story never stopped after {len(self.story.swipes)} pans")
+
+    def test_chapter_2_from_its_left_end_reaches_the_right_end_and_stops_done(self):
+        # The fine step after six pans is modelled on the one measured there on a later start.
+        screens = FROM_LEFT_END + (AFTER_SIX_PANS, shifted(AFTER_SIX_PANS, -0.075), RIGHT_END_WITH_HAVEN)
+        self.assertEqual("FFCFFCFCC", self.walk(screens))
+        self.assertEqual([(story_chapters.NOTHING_LEFT, False)], self.story.stops)
+
+    def test_a_start_with_08_at_the_edge_steps_it_in_then_finds_the_right_end(self):
+        self.assertEqual("FCC", self.walk((STARTED_AT_08, AFTER_FINE_AT_08, RIGHT_END_WITH_HAVEN)))
+        self.assertEqual([(story_chapters.NOTHING_LEFT, False)], self.story.stops)
+
+    def test_a_map_that_does_not_move_under_fine_pans_gets_a_coarse_one_then_stops_done(self):
+        self.assertEqual("FFFC", self.walk(FROM_LEFT_END[:1]))
+        self.assertEqual([(story_chapters.NOTHING_LEFT, False)], self.story.stops)
+
+    def test_a_new_stretch_starts_a_new_fine_streak(self):
+        at = 0.0
+        for _ in range(3):
+            self.settle(FROM_LEFT_END[0], at)
+            at = self.after_pan() + 1
+        # Another handler held the screen past the gap: the fourth pan is fine again.
+        self.settle(FROM_LEFT_END[0], at + story_chapters.SETTLE_GAP + 1)
+        self.assertEqual([FINE_DRAG] * 4, self.story.swipes)
+
+    def test_the_right_end_with_the_next_chapters_link_in_view_pans_once_then_stops_done(self):
+        self.assertEqual("C", self.walk((RIGHT_END_WITH_HAVEN,)))
+        self.assertEqual([(story_chapters.NOTHING_LEFT, False)], self.story.stops)
 
 
 class TestMarks(Pan):
@@ -355,6 +481,13 @@ class TestMarks(Pan):
         self.story.disable()
         self.assertFalse(hasattr(self.story, story_chapters.IDLE))
         self.assertFalse(hasattr(self.story, story_chapters.PANS))
+
+    def test_a_stop_forgets_the_fine_pans_of_the_run(self):
+        self.settle(LEFT_END)
+        self.assertEqual(1, getattr(self.story, story_chapters.FINES))
+        self.assertFalse(hasattr(self.story, story_chapters.PANS))
+        self.story.disable()
+        self.assertFalse(hasattr(self.story, story_chapters.FINES))
 
     def test_another_screen_ends_the_stretch_and_keeps_the_run_count(self):
         self.settle(TOWARD_07)
@@ -390,7 +523,7 @@ class TestMarks(Pan):
             BaseTask.enable = lambda task: started.append(task)
             with mock.patch.object(story_chapters, "_patched", False), mock.patch.object(story_chapters, "register"):
                 story_chapters.apply()
-            task = types.SimpleNamespace(**{story_chapters.PANS: 19})
+            task = types.SimpleNamespace(**{story_chapters.PANS: 19, story_chapters.FINES: 79})
             BaseTask.enable(task)
         finally:
             BaseTask.enable, BaseTask.disable = originals
@@ -451,7 +584,7 @@ class TestStoryList(Pan):
         story = Story(self.clock, frame=frame)
         story.show(texts + extra)
         setattr(story, story_chapters.IDLE, {"nodes": frozenset(story_chapters.nodes_in_view(story)), "since": 990.0, "last": 999.0,
-                                             "pans": 0, "panned_from": None})
+                                             "pans": 0, "fine": 0, "panned_from": None})
         return story
 
     def test_a_map_that_settled_is_panned_by_the_last_entry(self):
