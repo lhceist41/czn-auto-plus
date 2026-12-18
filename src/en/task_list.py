@@ -1,7 +1,7 @@
 """Draw the Tasks page's list as a narrow column of mode names, each with the game's own icon.
 
 Upstream's list is built for many scripts: a wide column, a description on every row, a monogram for a task with no icon, and a section titled
-On-demand. With three modes, the descriptions repeat what the detail pane beside them already says and the title means nothing to a player.
+On-demand. With so few modes, the descriptions repeat what the detail pane beside them already says and the title means nothing to a player.
 """
 
 from pathlib import Path
@@ -13,7 +13,7 @@ from src.en.framework import import_ui
 # Absolute, because a desktop shortcut can start the app from anywhere.
 ICON_DIR = Path(__file__).resolve().parent.parent.parent / "icons" / "tasks"
 # Which file in `ICON_DIR` each mode draws, by class name. A mode missing here keeps the framework's monogram.
-ICON_FILES = {"ChaosMode": "chaos.svg", "SortieMode": "sortie.svg", "StoryMode": "story.svg"}
+ICON_FILES = {"ChaosMode": "chaos.svg", "DailyMode": "daily.svg", "SortieMode": "sortie.svg", "StoryMode": "story.svg"}
 # The list column's width. Upstream's 372 px only pays off with a description on each row.
 LIST_WIDTH = 260
 # The one list section's title. This fork has no triggers for On-demand to contrast with.

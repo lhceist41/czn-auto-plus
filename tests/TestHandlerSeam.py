@@ -10,6 +10,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -103,6 +104,19 @@ class TestHandlerSeam(unittest.TestCase):
         self.assertEqual(0, handlers.replace("handle_that_was_renamed", named("ours")))
         self.assertEqual(0, handlers.insert_before("handle_that_was_renamed", named("ours")))
         self.assertEqual(before, self.names())
+
+    def test_installs_wait_until_a_mode_is_loaded(self):
+        """Daily loads before any file in `ok_tasks/`, and an install run then logs every handler as missing."""
+        from ok.task.task import BaseTask
+
+        runs = []
+        with (mock.patch.object(BaseTask, "after_init", lambda task: None), mock.patch.object(handlers, "_pending", []),
+              mock.patch.object(handlers, "_hooked", False)):
+            handlers.register(lambda: runs.append("ran"))
+            for lists, expected in (([], []), ([("utils_chaos", [named("handle_close_page")])], ["ran"])):
+                with self.subTest(lists=lists), mock.patch.object(handlers, "each_list", lambda: iter(lists)):
+                    BaseTask.after_init(types.SimpleNamespace())
+                    self.assertEqual(expected, runs)
 
     def test_a_module_without_a_handler_list_is_skipped(self):
         """Most of sys.modules has no PAGE_HANDLERS, and one mode's list holds neither handler we touch."""

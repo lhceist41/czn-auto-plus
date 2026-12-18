@@ -6,8 +6,8 @@
   </h1>
 
   <p>
-    Automation for the Global (English) PC client of Chaos Zero Nightmare. It plays Chaos Manifestation, Sortie and Story
-    for you by reading the screen and pressing buttons, built on <a href="https://github.com/ok-oldking/ok-script">ok-script</a>.
+    Automation for the Global (English) PC client of Chaos Zero Nightmare. It plays Chaos Manifestation, Sortie, Story
+    and your daily chores for you by reading the screen and pressing buttons, built on <a href="https://github.com/ok-oldking/ok-script">ok-script</a>.
   </p>
 
   <p><i>It only simulates mouse and keyboard input. It never reads game memory or touches game files.</i></p>
@@ -68,6 +68,13 @@ time elapsed, the last thing the bot did, floor, credits, runs finished, the tea
 
 ### Story
 - Skips through the story while playing out story battles as well.
+
+### Daily
+- Does the day's chores in Ark City, starting from the home screen. Each one has its own switch.
+- Orders the free drink at the Garden Cafe, as Aether right away or as a bottle to keep.
+- Approves the waiting policies at the Policy Office, picking the document of each pair that helps the operation's targets most. A new operation's objective is picked by your list of rewards.
+- Uses up your Communication Passes on excursions. Combatants under Affinity 20 go first, and their Affinity level rewards are claimed.
+- Never spends Crystals.
 
 ## Cards and equipment
 

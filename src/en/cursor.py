@@ -2,7 +2,7 @@
 
 Upstream posts clicks and keys straight to the game window, which works with the game behind other windows. The game follows the real
 mouse instead whenever it is over the window, so a click lands wherever the player's cursor is, and a card the cursor rests on stays hovered
-and refuses every card key. A click now borrows the cursor and puts it back, and a key parks it in an empty strip of the screen. Input
+and refuses every card key. A click or a drag now borrows the cursor and puts it back, and a key parks it in an empty strip. Input
 posted while the player holds the title bar is read as the drag's new position and flings the window, so it waits for the window to be let go.
 """
 
@@ -174,6 +174,39 @@ def borrowing_cursor(original):
     return click
 
 
+def carrying_cursor(original):
+    """Wrap `PostMessageInteraction.swipe` so a drag with the cursor over the game takes the cursor along and puts it back after.
+
+    Args:
+        original: Upstream's `swipe`, which makes every step through `self.move`.
+
+    Returns:
+        The wrapped method.
+    """
+    def swipe(self, *args, **kwargs):
+        was = over_game(self)
+        if was is None:
+            return original(self, *args, **kwargs)
+        move = self.move
+
+        def carry(x, y, *move_args, **move_kwargs):
+            move_cursor(screen_point(self, x, y))
+            return move(x, y, *move_args, **move_kwargs)
+
+        logger.debug(f"the cursor is over the game, so the drag takes it along from {was} and back")
+        freeze(True)
+        self.move = carry
+        try:
+            return original(self, *args, **kwargs)
+        finally:
+            del self.move
+            time.sleep(HOLD)
+            move_cursor(was)
+            freeze(False)
+
+    return swipe
+
+
 def parking_cursor(original):
     """Wrap `PostMessageInteraction.send_key` so a key with the cursor over the game first parks it at `PARK`.
 
@@ -198,6 +231,7 @@ def waiting_out_holds(original):
     """Wrap `PostMessageInteraction.post`, the one call every posted click, key and scroll goes through, to wait while the window is held.
 
     Frozen input skips the wait, since the player could not let go then. A title bar grab never freezes, as the cursor is outside the client area.
+    So does a move with a button down, which only the bot's own drag posts. The capture it would wait on is the one the drag's press took.
 
     Args:
         original: Upstream's `post`.
@@ -205,8 +239,9 @@ def waiting_out_holds(original):
     Returns:
         The wrapped method.
     """
-    def post(self, message, *args, **kwargs):
-        if message not in RELEASES and not _frozen and held_by_player(self):
+    def post(self, message, wParam=0, *args, **kwargs):
+        dragging = message == win32con.WM_MOUSEMOVE and wParam
+        if message not in RELEASES and not dragging and not _frozen and held_by_player(self):
             logger.info("the game window is being held, so input waits until it is let go")
             give_up = time.monotonic() + WAIT_LIMIT
             while held_by_player(self):
@@ -214,20 +249,21 @@ def waiting_out_holds(original):
                     logger.warning(f"the game window was still held after {WAIT_LIMIT}s, so input goes anyway")
                     break
                 time.sleep(WAIT_STEP)
-        return original(self, message, *args, **kwargs)
+        return original(self, message, wParam, *args, **kwargs)
 
     return post
 
 
 def apply():
-    """Keep the real cursor from overriding the bot's clicks and keys, and hold input while the game window is dragged."""
+    """Keep the real cursor from overriding the bot's clicks, drags and keys, and hold input while the game window is dragged."""
     global _patched
     if _patched:
         return
     from ok.device.interaction import PostMessageInteraction
 
     PostMessageInteraction.click = borrowing_cursor(PostMessageInteraction.click)
+    PostMessageInteraction.swipe = carrying_cursor(PostMessageInteraction.swipe)
     PostMessageInteraction.send_key = parking_cursor(PostMessageInteraction.send_key)
     PostMessageInteraction.post = waiting_out_holds(PostMessageInteraction.post)
     _patched = True
-    logger.info("clicks and keys move the real cursor out of the way while it is over the game")
+    logger.info("clicks, drags and keys move the real cursor out of the way while it is over the game")

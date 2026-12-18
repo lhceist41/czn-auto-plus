@@ -265,7 +265,8 @@ class TestAppShell(unittest.TestCase):
         self.assertEqual([None], communicate.task.emitted)
 
     def test_the_scaffold_tasks_are_no_longer_registered(self):
-        """Configuration Demo Task and Diagnosis Performance Test are gone from the Tasks page."""
+        """Configuration Demo Task and Diagnosis Performance Test are gone from the Tasks page, and Daily is the config's only task."""
+        self.assertEqual([["src.en.daily", "DailyMode"]], config["trigger_tasks"])
         self.assertEqual([], config["onetime_tasks"])
 
     def test_the_demo_hotkey_setting_is_gone_from_the_settings_page(self):
@@ -358,8 +359,10 @@ class TestTasksPage(unittest.TestCase):
         from ok.ui.qt.kit.theme import Theme, theme
 
         self.addCleanup(theme.set_theme, theme.mode)
+        # Upstream's modes live in `ok_tasks/` and the fork's own in `src/en/`.
+        sources = [path.read_text(encoding="utf-8") for folder in ("ok_tasks", "src/en") for path in (REPO_ROOT / folder).glob("*.py")]
         for name in task_list.ICON_FILES:
-            self.assertIn(f"class {name}(", (REPO_ROOT / "ok_tasks" / f"{name}.py").read_text(encoding="utf-8"))
+            self.assertTrue(any(f"class {name}(" in source for source in sources), name)
             task = type(name, (), {"name": name})()
             task_list.set_mode_icon(task)
             tile = self.tasks_page.TaskIconTile(task)
@@ -501,6 +504,15 @@ class TestAndroidInput(unittest.TestCase):
             android.scroll(interaction, 500, 500, -3)
         self.assertEqual("input motionevent DOWN 500 500", sent[0])
         self.assertEqual(f"input motionevent UP 500 {500 - 3 * android.NOTCH}", sent[-1])
+
+    def test_a_drag_takes_as_long_as_asked(self):
+        # The policy stamp is dropped early when the moves all arrive at once.
+        clock = types.SimpleNamespace(now=0)
+        interaction = types.SimpleNamespace(device_manager=types.SimpleNamespace(shell=lambda command: None), use_u2=False, capture=None)
+        with (mock.patch.object(android.time, "sleep", side_effect=lambda seconds: setattr(clock, "now", clock.now + seconds)),
+              mock.patch.object(android.time, "monotonic", side_effect=lambda: clock.now)):
+            android.settling(None)(interaction, 100, 800, 600, 400, 1000, settle_time=0.3)
+        self.assertAlmostEqual(1.3, clock.now)
 
     def test_only_the_measured_screen_is_accepted(self):
         cases = (
