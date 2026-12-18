@@ -11,6 +11,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from src.en.hide_notice import handle_hide_notice  # noqa: E402
 from src.en.memory_limit import STATE, handle_divine_epiphany, handle_memory_limit  # noqa: E402
 from src.en.storage_full import StorageFull, handle_storage_full  # noqa: E402
 from src.en.summary import handle_run_summary, handle_save_data  # noqa: E402
@@ -52,12 +53,14 @@ SAVING = [FakeBox("Saving battle data", 0.500, 0.060, width=300, units="fraction
 COLLECTED = [FakeBox("存储数据收集完成", 0.505, 0.111, width=500, units="fraction"), FakeBox("42060TB", 0.559, 0.785, units="fraction")]
 SAVE_DETAILS = [FakeBox("Save Data", 0.230, 0.170, width=150, units="fraction"), FakeBox("42060 TB", 0.320, 0.405, units="fraction"),
                 FakeBox("Can Apply Mutation", 0.243, 0.819, width=230, units="fraction")]
+HIDE_TODAY = FakeBox("Do not show again for today.", 0.500, 0.600, width=330, units="fraction")
 DIVINE_CONFIRM_BUTTON = FakeBox("确认", 0.666, 0.690, units="fraction")
 # The Divine Epiphany notice, as OCR read it on the Global client. It shares the warning's Faint Memory row and buttons.
 DIVINE_NOTICE = [
     FakeBox("When obtaining a Card with Divine Epiphany, Faint Memory increases by 20 points.", 0.500, 0.353, width=1000, units="fraction"),
     FakeBox("Would you like to select this card?", 0.500, 0.393, width=420, units="fraction"),
     FakeBox("Faint Memory", 0.411, 0.486, width=180, units="fraction"),
+    HIDE_TODAY,
     FakeBox("取消", 0.347, 0.690, units="fraction"),
     DIVINE_CONFIRM_BUTTON,
 ]
@@ -157,6 +160,20 @@ class TestMemoryLimit(unittest.TestCase):
         self.assertFalse(handle_memory_limit(task))
         self.assertTrue(handle_divine_epiphany(task))
         self.assertEqual([DIVINE_CONFIRM_BUTTON], task.clicked)
+
+    def test_the_notice_is_hidden_for_the_day_once(self):
+        """A second tap would untick the box, so the next frame has to fall through to Confirm."""
+        task = FakeTask(DIVINE_NOTICE)
+        self.assertTrue(handle_hide_notice(task))
+        self.assertFalse(handle_hide_notice(task))
+        self.assertEqual([HIDE_TODAY], task.clicked)
+
+    def test_the_end_of_turn_warning_is_not_hidden(self):
+        """`battle.py` reads this warning to take back a turn ended too early, so it has to keep coming."""
+        task = FakeTask([FakeBox("Cards in your hand can still be used.", 0.500, 0.400, width=600, units="fraction"),
+                         FakeBox("Do not show until next login", 0.500, 0.500, width=330, units="fraction")])
+        self.assertFalse(handle_hide_notice(task))
+        self.assertEqual([], task.clicked)
 
 
 class TestStorageFull(unittest.TestCase):

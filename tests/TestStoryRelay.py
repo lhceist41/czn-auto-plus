@@ -211,6 +211,10 @@ class Mode:
     # As `apply` wraps `BaseTask.disable` in the app.
     disable = forgetting(story_relay.MARKS, _disable)
 
+    def is_adb(self):
+        # The run loop checks an emulator's display first; the game here is a Windows window.
+        return False
+
     def log_info(self, message, notify=False):
         self.logged.append(message)
 
@@ -897,9 +901,9 @@ class TestRelayedSettings(unittest.TestCase):
     def test_a_relayed_run_never_re_observes_for_event_currency(self):
         """The story Chaos offered a Storage Limit of 110 against the default minimum of 120, which re-observes on its own."""
         self.task.show((("Season Info Chaos", 0.19, 0.05), ("Save Data Storage Limit 110", 0.83, 0.40), ("[Plague 1] Decrease Max HP", 0.83, 0.45)))
-        self.assertEqual(2, len(reobserve.reasons_to_reobserve(self.task, self.chaos_module)))
+        self.assertEqual(2, len(reobserve.reasons_to_reobserve(self.task, self.chaos_module, None)))
         setattr(self.task, story_relay.RELAYED, True)
-        self.assertEqual([], reobserve.reasons_to_reobserve(self.task, self.chaos_module))
+        self.assertEqual([], reobserve.reasons_to_reobserve(self.task, self.chaos_module, None))
 
     def test_a_relayed_run_never_spends_a_loot_certification_card(self):
         """The Settlement only opens the claim dialog when the setting reads on, and no card is spent without the dialog."""

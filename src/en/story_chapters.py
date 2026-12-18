@@ -42,8 +42,9 @@ EDGE = 0.85
 CHAOS_LABEL = "explorationarchivelv"
 # The pill on a node to play.
 OBSERVE = "观测"
-# Seconds handed to ok-script's swipe, as for the measured pans, and how long the map takes to spring back and settle after.
-DRAG_DURATION = 2
+# Seconds handed to ok-script's swipe, which glides one step per 10 ms of it: 0.2 s makes the 20 quick steps the pans were measured
+# with. Then how long the map takes to spring back and settle after.
+DRAG_DURATION = 0.2
 AFTER_DRAG = 1.5
 # Coarse pans before Story gives up: per stretch twice what Chapter 2 needs from its left end (four), and per run. Fine
 # pans count toward neither; at most `FINE_STREAK` follow each other, so a map that does not move still gets the coarse

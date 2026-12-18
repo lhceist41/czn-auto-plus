@@ -286,7 +286,7 @@ class TestSettle(Pan):
 
     def test_a_drag_waits_for_the_map_to_spring_back(self):
         self.settle(TOWARD_07)
-        self.assertEqual([("check", [(1344, 918), (768, 918)], "drag"), ("swipe", COARSE_DRAG, 2), ("sleep", 1.5)], self.story.journal)
+        self.assertEqual([("check", [(1344, 918), (768, 918)], "drag"), ("swipe", COARSE_DRAG, 0.2), ("sleep", 1.5)], self.story.journal)
 
 
 class TestStep(Pan):

@@ -2299,7 +2299,7 @@ class TestHappyDayTrip(Park):
         self.show(SKILL_FULL_WIDTH_LV6)
         self.assertEqual([6], self.park()["skill_levels"])
         self.assertPressed(daily.SKILL_UPGRADE)
-        self.assertEqual([(0.80, 0.70, 0.80, 0.55, 2)], self.task.swipes)
+        self.assertEqual([(0.80, 0.70, 0.80, 0.55, 0.2)], self.task.swipes)
         self.tick()
         self.show(SKILL_HAPPY_DAY)
         self.assertPressed(daily.SKILL_UPGRADE)
@@ -2448,7 +2448,7 @@ class TestScroll(Park):
         self.tick(daily.SETTLE)
         self.show(FACILITIES_HAPPINESS_LAGS)
         self.assertDragged(1)
-        self.assertEqual([(0.80, 0.70, 0.80, 0.55, 2)], self.task.swipes)
+        self.assertEqual([(0.80, 0.70, 0.80, 0.55, 0.2)], self.task.swipes)
         self.assertEqual([], self.task.clicks)
         self.assertEqual(1, self.park()["scrolls"])
         self.tick()
@@ -2511,8 +2511,8 @@ class TestScroll(Park):
         self.assertDragged(2)
 
     def test_the_drag_takes_as_long_as_the_debug_ports_drag(self):
-        """2 s makes 20 steps, which moved the list without a fling; a faster drag flings it."""
-        self.assertEqual(2, daily.DRAG_DURATION)
+        """0.2 s makes 20 steps 10 ms apart, which moved the list without a fling; a faster drag flings it."""
+        self.assertEqual(0.2, daily.DRAG_DURATION)
         self.assertEqual(remote.DRAG_DURATION, daily.DRAG_DURATION)
 
     def test_a_return_to_the_list_forgets_the_names_read_before_the_drag(self):

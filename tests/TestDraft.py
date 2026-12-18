@@ -25,13 +25,14 @@ import utils_sortie  # noqa: E402
 
 from tests.fakes import FakeBox as Box  # noqa: E402
 
-from src.en import analysis, tested  # noqa: E402
+from src.en import analysis, piles, tested  # noqa: E402
 from src.en.battle import PARTY  # noqa: E402
 from src.en.dashboard import COMBATANTS, TEAM_GEAR  # noqa: E402
 from src.en.handlers import insert_before  # noqa: E402
-from src.en.draft import DRAFTED, ROLES, badges, choose, confirming_our_pick, drafting, rank, rerollable, role_for, role_of, wanted  # noqa: E402
+from src.en.draft import DRAFT_TEAM_BUTTON, DRAFTED, FULL_ROW_WAIT, ROLES, badges, choose, confirming_our_pick, drafting, rank, rerollable, role_for, role_of, wanted  # noqa: E402
 from src.en.game_quality import COMBATANT_ROLE  # noqa: E402
 from src.en.game_data import RISK_MODIFIERS  # noqa: E402
+from src.en.navigation import TEAM_TAPPED  # noqa: E402
 from src.en.sortie_loop import (HARDCORE_CLOSE, HARDCORE_SWITCH, HIGHER, KNOB_END, LIST_CLOSE, LOWER, MAX_STEPS, LEVEL_STATE, RISK_STATE, SLOT_CARD,  # noqa: E402
                                 TOGGLE_HALF, TOGGLE_LEFT, TOGGLE_RIGHT, TOGGLE_X, closing_list, drafted_pick, hardcore_handler,
                                 handle_send_coordinates, least_played, lobby_handler, modifier_rows, risk_handler, roster_only,
@@ -221,7 +222,8 @@ class TestDraft(unittest.TestCase):
                                       _get_game_text=lambda task, text: text, _get_card_list=lambda task, key: [],
                                       _move_and_click=lambda task, x, y: None)
         handle_member_draft = drafting(utils, types.SimpleNamespace(_read_member_slots=lambda task: offered))
-        task = types.SimpleNamespace(width=WIDTH, height=HEIGHT, all_texts=screen.all_texts, node_status={}, info={},
+        # The team was read off the information page this layer.
+        task = types.SimpleNamespace(width=WIDTH, height=HEIGHT, all_texts=screen.all_texts, node_status={TEAM_TAPPED: (1, 0.0)}, info={},
                                      log_info=lambda message: None, sleep=lambda seconds: None)
         task.info_set = task.info.__setitem__
         setattr(task, PARTY, frozenset({"Owen", "Hugo"}))
@@ -232,6 +234,66 @@ class TestDraft(unittest.TestCase):
         self.assertEqual("Mika", task.node_status[DRAFTED])
         self.assertEqual("Hugo, Owen, Mika", task.info[COMBATANTS])
         self.assertEqual("Legend/Legend/Legend, -/-/-, -/-/-", getattr(task, TEAM_GEAR))
+
+    def draft_task(self, offered, taps, node_status):
+        """Build a draft screen's handler and task, the team as the last run left it.
+
+        Args:
+            offered: The slot dicts the reader returns.
+            taps: A list each tap's point is appended to.
+            node_status: The task's starting `node_status`.
+
+        Returns:
+            The handler and the task.
+        """
+        utils = types.SimpleNamespace(find_box_at_point=lambda task, x, y: types.SimpleNamespace(name="请选择加入的主战员"),
+                                      _get_game_text=lambda task, text: text, _get_card_list=lambda task, key: [],
+                                      _move_and_click=lambda task, x, y: taps.append((x, y)))
+        task = types.SimpleNamespace(width=WIDTH, height=HEIGHT, all_texts=draft_screen().all_texts, node_status=node_status, info={},
+                                     log_info=lambda message: None, sleep=lambda seconds: None)
+        task.info_set = task.info.__setitem__
+        setattr(task, PARTY, frozenset({"Fei", "Kayron", "Mei Lin"}))
+        return drafting(utils, types.SimpleNamespace(_read_member_slots=lambda task: offered)), task
+
+    def test_a_run_that_opens_on_a_draft_reads_its_team_first(self):
+        """Live, a run opened on a draft and drafted for the last run's three combatants, wanting damage for a lone Fei."""
+        taps = []
+        handle_member_draft, task = self.draft_task([slot(name, x) for name, x in CARDS], taps, {})
+        self.assertTrue(handle_member_draft(task))
+        self.assertEqual([DRAFT_TEAM_BUTTON], taps)
+        self.assertEqual(frozenset(), getattr(task, PARTY), "the last run's team is dropped before the read")
+        self.assertNotIn(DRAFTED, task.node_status)
+
+    def test_a_row_still_animating_in_is_waited_for(self):
+        """Live, a frame read Yuki alone while the cards animated in, and drafted her over Arabella, a Core."""
+        taps = []
+        offered = [slot("Magna", 0.851)]
+        handle_member_draft, task = self.draft_task(offered, taps, {TEAM_TAPPED: (1, 0.0)})
+        with mock.patch("src.en.draft.time.monotonic", return_value=100.0):
+            self.assertTrue(handle_member_draft(task))
+        self.assertEqual([], taps)
+        offered[:0] = [slot(name, x) for name, x in CARDS[:2]]
+        with mock.patch("src.en.draft.time.monotonic", return_value=100.5):
+            self.assertTrue(handle_member_draft(task))
+        self.assertEqual("Rin", task.node_status[DRAFTED], "the Core, once the whole row reads")
+
+    def test_a_row_that_never_fills_is_settled_for(self):
+        """An offer whose name never reads must not hold the draft forever."""
+        taps = []
+        handle_member_draft, task = self.draft_task([slot("Magna", 0.851)], taps, {TEAM_TAPPED: (1, 0.0)})
+        with mock.patch("src.en.draft.time.monotonic", return_value=100.0):
+            handle_member_draft(task)
+        with mock.patch("src.en.draft.time.monotonic", return_value=100.0 + FULL_ROW_WAIT):
+            self.assertTrue(handle_member_draft(task))
+        self.assertTrue(taps, "it rerolls or picks from what it read")
+
+    def test_a_draft_in_a_layer_whose_team_was_read_drafts_without_opening_the_page(self):
+        """The team read off another screen this layer is the one in play, so the draft goes on with it."""
+        taps = []
+        handle_member_draft, task = self.draft_task([slot(name, x) for name, x in CARDS], taps, {piles.READ: True})
+        self.assertTrue(handle_member_draft(task))
+        self.assertNotIn(DRAFT_TEAM_BUTTON, taps)
+        self.assertIn(DRAFTED, task.node_status)
 
     def test_a_pick_moved_out_of_its_row_stands(self):
         """Live, Renoa's card opened a details panel once clicked, the slot reader lost her, and the next pass drafted Tressa over her."""

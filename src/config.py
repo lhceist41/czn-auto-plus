@@ -138,6 +138,12 @@ config = {
         # optional, if set, will start the pacakge and ensure installed
         #'packages': ['com.abc.efg1', 'com.abc.efg1']
     },
+    # ok-script's own MCP server stays off and its Settings switch hidden (`src/en/forms.py`): its tools run any Python in the
+    # bot, outside the czn bridge's hold rules. The port is upstream's, kept so a later merge stays small.
+    'mcp': {
+        'enabled': False,
+        'port': 8774,
+    },
     'start_timeout': 120,  # default 60
     'window_size': { #ok-script窗口大小
         'width': 1200,

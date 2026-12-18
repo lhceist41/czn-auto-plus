@@ -359,7 +359,7 @@ SCROLL_CAP = 3
 SCROLL_VISIT_CAP = 12
 SKILL_SCROLL_CAP = 2
 SCROLL_MOVED = 0.01
-DRAG_DURATION = 2
+DRAG_DURATION = 0.2
 # How often each target may be pressed in one run. Claim All, the wake tap, Rank Up and Claim Reward get one retry for a
 # tap the game ignored, and the skip dialog's box is tapped once a run; the rest allow two retries for a screen slow to
 # change. A target leading to another screen counts only until that screen shows (`ARRIVALS`), so a later step, or the

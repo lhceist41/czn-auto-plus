@@ -386,7 +386,9 @@ class TestSeasonSections(unittest.TestCase):
             task = reshaped({key: "" for key in declared_keys(name)})
             shown |= {key for key in task.default_config if not key.startswith("_") and not task.config_type.get(key, {}).get("hidden")}
         self.assertEqual(set(), shown - set(laid_out) - {upload.ROW_KEY})
-        self.assertEqual(set(), set(laid_out) - shown)
+        # Upstream's Daily rows keep their place for a later port. This fork's Daily carries none of them yet, so none is drawn.
+        upstream_daily = {overrides.GARDEN_CAFE, overrides.CAFE_ORDER, overrides.POLICY_OFFICE, overrides.OBJECTIVE_REWARDS, overrides.EXCURSIONS}
+        self.assertEqual(set(), set(laid_out) - shown - upstream_daily)
 
     def test_every_rule_greys_a_row_under_its_controller(self):
         # A rule whose controller is in another section, or below it, greys a row for a reason the user cannot see.
@@ -527,6 +529,14 @@ class TestSettingsForm(unittest.TestCase):
                 with self.subTest(key):
                     self.assertFalse(saved[key])
                     self.assertNotIn(key, shown)
+
+    def test_ok_scripts_own_mcp_server_stays_off(self):
+        """ok-script serves its MCP when the config or the Settings switch says so, and its tools run any Python in the bot."""
+        from ok.util.GlobalConfig import ENABLE_MCP_SERVER, basic_options
+        from src.config import config
+
+        self.assertIs(False, config["mcp"]["enabled"])
+        self.assertIn(ENABLE_MCP_SERVER, forms.HIDDEN_SETTINGS[basic_options.name])
 
 
 class TestReshape(unittest.TestCase):

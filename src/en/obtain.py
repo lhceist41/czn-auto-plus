@@ -20,11 +20,12 @@ SETTLE = 0.25
 _patched = False
 
 
-def quick(original):
-    """Wrap upstream's Obtain handler so each of its waits is cut to `SETTLE`.
+def quick(original, limit=SETTLE):
+    """Wrap a handler so each of its waits is cut to `limit`.
 
     Args:
-        original: Upstream's `handle_obtain_reward`, or another patch's wrapper of it.
+        original: The handler currently installed, upstream's own or another patch's wrapper of it.
+        limit: The longest one wait may run in seconds.
 
     Returns:
         The wrapped handler.
@@ -32,7 +33,7 @@ def quick(original):
     def handler(task):
         sleep = task.sleep
         # `click_box` waits through `task.sleep` too, so this one stand-in shortens both.
-        with standing_in(task, sleep=lambda seconds: sleep(min(seconds, SETTLE))):
+        with standing_in(task, sleep=lambda seconds: sleep(min(seconds, limit))):
             return original(task)
 
     return handler

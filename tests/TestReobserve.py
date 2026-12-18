@@ -1,4 +1,5 @@
-"""Check that the Chaos start page and Zero System Codices are rerolled for a blacklisted modifier, within what may be spent.
+"""Check that the Chaos start page and Zero System Codices are rerolled for a blacklisted modifier, within what may be spent,
+and that Delegate spends only free uses.
 
 The panel boxes are the OCR of the Celestial Bulwark start page on the Global client, 2026-10-29, and of the Zero System
 screens, 2026-11-19.
@@ -8,10 +9,12 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from src.en import delegate  # noqa: E402
 from src.en.reobserve import MODIFIER_BLACKLIST, REOBSERVE, SAVE_LIMIT_KEY, modifiers_in, reobserving  # noqa: E402
 from src.en.zero_system import (ANY, CHAOS_MERGE, CODEX, CODEX_MERGE, CODEX_SEASON, CONFIRM, MAX_MERGES, NORMAL_MERGE, REROLL, SLOTS,  # noqa: E402
                                 hunt_of, judge, merge_handler, obtained_handler, select_handler)
@@ -50,13 +53,18 @@ NEGLECT_LOSS_GANGRENE = [
 
 
 class FakeTask:
-    """The Chaos start page, recording the boxes clicked on it."""
+    """The Chaos start page, recording the boxes clicked on it and showing `hidden` once its list is scrolled."""
 
-    def __init__(self, boxes, **config):
+    def __init__(self, boxes, hidden=(), **config):
         self.all_texts = boxes
         self.width, self.height = WIDTH, HEIGHT
         self.config = {SAVE_LIMIT_KEY: 0, REOBSERVE: True, MODIFIER_BLACKLIST: ["Anxiety", "Plague"], **config}
+        self.hidden = list(hidden)
         self.clicked = []
+        self.tapped = []
+
+    def ocr(self):
+        return self.all_texts + self.hidden
 
     def click_box(self, box, *args, **kwargs):
         self.clicked.append(box)
@@ -68,12 +76,15 @@ class FakeTask:
         pass
 
 
-# Upstream's config reader, as far as this handler leans on it.
+# Upstream's config reader and scroll helper, as far as these handlers lean on them.
 UTILS_CHAOS = types.SimpleNamespace(_get_config_value=lambda task, key, default: task.config.get(key, default))
+UTILS = types.SimpleNamespace(_scroll_card_page=lambda task, x, y, amount, page: task.tapped.append(("scroll", amount)))
+# A fifth modifier below Tyrant, only on screen once the panel is scrolled.
+HIDDEN_PLAGUE = FakeBox("[Plague 2] Decrease Max HP by 40%", 0.827, 0.700, width=560, units="fraction")
 
 
-def start_page(panel, currency=TOP_BAR, **config):
-    return FakeTask([TITLE, *currency, *panel, REOBSERVE_BUTTON, COST], **config)
+def start_page(panel, currency=TOP_BAR, hidden=(), **config):
+    return FakeTask([TITLE, *currency, *panel, REOBSERVE_BUTTON, COST], hidden, **config)
 
 
 class TestReobserve(unittest.TestCase):
@@ -87,20 +98,24 @@ class TestReobserve(unittest.TestCase):
 
     def test_each_start_page(self):
         upstream = []
-        handler = reobserving(lambda task: upstream.append(task) or "upstream", UTILS_CHAOS)
+        handler = reobserving(lambda task: upstream.append(task) or "upstream", UTILS_CHAOS, UTILS)
+        down, up = ("scroll", -3), ("scroll", 3)
         cases = (
-            ("blacklisted and affordable", start_page(ANXIETY_PLAGUE), True, [REOBSERVE_BUTTON]),
-            ("blacklisted but broke", start_page(ANXIETY_PLAGUE, currency=[FakeBox("9", 0.846, 0.048, units="fraction")]), False, []),
-            ("currency unread", start_page(ANXIETY_PLAGUE, currency=[]), False, []),
-            ("switched off", start_page(ANXIETY_PLAGUE, **{REOBSERVE: False}), False, []),
-            ("nothing blacklisted", start_page(NEGLECT_LOSS_GANGRENE), False, []),
+            ("blacklisted and affordable", start_page(ANXIETY_PLAGUE), True, [REOBSERVE_BUTTON], []),
+            ("blacklisted but broke", start_page(ANXIETY_PLAGUE, currency=[FakeBox("9", 0.846, 0.048, units="fraction")]), False, [], []),
+            ("currency unread", start_page(ANXIETY_PLAGUE, currency=[]), False, [], []),
+            ("switched off", start_page(ANXIETY_PLAGUE, **{REOBSERVE: False}), False, [], []),
+            ("nothing blacklisted", start_page(NEGLECT_LOSS_GANGRENE), False, [], [down]),
+            # The panel cuts off after about four lines, so a clean visible part is only passed once the rest is read too.
+            ("blacklisted below the cut", start_page(NEGLECT_LOSS_GANGRENE, hidden=[HIDDEN_PLAGUE]), True, [REOBSERVE_BUTTON], [down, up]),
             # The save limit still re-observes with the blacklist off, as upstream's own rule.
-            ("save limit too low", start_page(TYRANT_ONLY, **{SAVE_LIMIT_KEY: 140, REOBSERVE: False}), True, [REOBSERVE_BUTTON]),
+            ("save limit too low", start_page(TYRANT_ONLY, **{SAVE_LIMIT_KEY: 140, REOBSERVE: False}), True, [REOBSERVE_BUTTON], []),
         )
-        for label, task, claimed, clicked in cases:
+        for label, task, claimed, clicked, scrolls in cases:
             with self.subTest(label):
                 self.assertEqual(claimed, handler(task))
                 self.assertEqual(clicked, task.clicked)
+                self.assertEqual(scrolls, task.tapped)
         self.assertEqual([], upstream)
 
     def test_a_page_without_the_english_title_and_button_is_left_to_upstream(self):
@@ -108,7 +123,7 @@ class TestReobserve(unittest.TestCase):
         for label, boxes in (("Chinese client", [TITLE, FakeBox("再次观测", 0.773, 0.794, units="fraction")]), ("no title", [REOBSERVE_BUTTON])):
             with self.subTest(label):
                 task = FakeTask([*TOP_BAR, *ANXIETY_PLAGUE, *boxes, COST])
-                self.assertEqual("upstream", reobserving(lambda task: "upstream", UTILS_CHAOS)(task))
+                self.assertEqual("upstream", reobserving(lambda task: "upstream", UTILS_CHAOS, UTILS)(task))
                 self.assertEqual([], task.clicked)
 
 
@@ -154,16 +169,11 @@ SLOT_PANELS = [
 
 
 class ZeroSystemTask(FakeTask):
-    """A Zero System screen, recording taps by point and scrolls, and showing `hidden` once a list is scrolled."""
+    """A Zero System screen, recording taps by point and scrolls."""
 
     def __init__(self, boxes, hidden=(), **config):
-        super().__init__(boxes, **{SAVE_LIMIT_KEY: 130, MODIFIER_BLACKLIST: ["Plague"], CODEX: "The Kaleidoscope Hatchery",
-                                   CODEX_SEASON: "Shattered Light and Claw", CODEX_MERGE: NORMAL_MERGE, MAX_MERGES: 10, **config})
-        self.hidden = list(hidden)
-        self.tapped = []
-
-    def ocr(self):
-        return self.all_texts + self.hidden
+        super().__init__(boxes, hidden, **{SAVE_LIMIT_KEY: 130, MODIFIER_BLACKLIST: ["Plague"], CODEX: "The Kaleidoscope Hatchery",
+                                           CODEX_SEASON: "Shattered Light and Claw", CODEX_MERGE: NORMAL_MERGE, MAX_MERGES: 10, **config})
 
 
 def tapping(task, x, y):
@@ -174,14 +184,13 @@ def tapping(task, x, y):
 
 
 ZERO_UTILS_CHAOS = types.SimpleNamespace(_get_config_value=UTILS_CHAOS._get_config_value, _move_and_click=tapping)
-ZERO_UTILS = types.SimpleNamespace(_scroll_card_page=lambda task, x, y, amount, page: task.tapped.append(("scroll", amount)))
 
 
 class TestZeroSystem(unittest.TestCase):
 
     def test_codex_obtained(self):
         """Only the third card carries the season and no Plague. A Codex is passed only once its cut-off modifiers are read too."""
-        handler = obtained_handler(ZERO_UTILS_CHAOS, ZERO_UTILS)
+        handler = obtained_handler(ZERO_UTILS_CHAOS, UTILS)
         third = [(0.812, 0.59), CONFIRM]
         cases = (
             ("the fitting card is taken", {}, [], third, []),
@@ -203,7 +212,7 @@ class TestZeroSystem(unittest.TestCase):
 
     def test_merge_codices(self):
         """The Chaos Merge info label above the row carries the button's own words, and the list scrolls toward the row it wants."""
-        handler = merge_handler(ZERO_UTILS_CHAOS, ZERO_UTILS)
+        handler = merge_handler(ZERO_UTILS_CHAOS, UTILS)
         cases = (
             ("an off-screen Chaos above scrolls up", {CODEX: "The Blue Pot"}, [("scroll", 3)], []),
             ("a Chaos on screen is tapped", {CODEX: "Burning Life"}, [], [("Burning Life", 0.463)]),
@@ -221,20 +230,20 @@ class TestZeroSystem(unittest.TestCase):
     def test_merge_codices_picks_a_free_season_off_the_strip(self):
         task = ZeroSystemTask([at("The Blue Pot", 0.679, 0.395) if box.name == "Theater of llusions" and box.x > WIDTH / 2 else box for box in MERGE_THEATER],
                               **{CODEX: ANY, CODEX_SEASON: "A Promise Upon the Snow"})
-        self.assertTrue(merge_handler(ZERO_UTILS_CHAOS, ZERO_UTILS)(task))
+        self.assertTrue(merge_handler(ZERO_UTILS_CHAOS, UTILS)(task))
         self.assertEqual([(0.298, 0.799)], task.tapped)
 
     def test_merge_codices_goes_back_once_it_cannot_pay(self):
         task = ZeroSystemTask([box for box in MERGE_THEATER if box.name != "9,423"] + [at("90", 0.704, 0.048)],
                               **{CODEX: ANY, CODEX_SEASON: ANY, CODEX_MERGE: CHAOS_MERGE})
-        handler = merge_handler(ZERO_UTILS_CHAOS, ZERO_UTILS)
+        handler = merge_handler(ZERO_UTILS_CHAOS, UTILS)
         self.assertFalse(handler(task))
         self.assertTrue(handler(task))
         self.assertEqual([(0.042, 0.046)], task.tapped)
         self.assertEqual([], task.clicked)
 
     def test_select_codex_checks_every_slot_rerolls_the_worst_then_enters_the_best(self):
-        handler = select_handler(ZERO_UTILS_CHAOS, ZERO_UTILS)
+        handler = select_handler(ZERO_UTILS_CHAOS, UTILS)
         task = ZeroSystemTask([SELECT_CAPTION, *SLOT_PANELS[0]], **{MAX_MERGES: 1})
         while handler(task):
             self.assertLess(len(task.tapped), 10)
@@ -248,6 +257,26 @@ class TestZeroSystem(unittest.TestCase):
         for chaos, reasons in (("The Kaleidoscope Hatchery", []), ("The Blue Pot", ["season none is not A Promise Upon the Snow"])):
             with self.subTest(chaos):
                 self.assertEqual(reasons, judge(task, chaos, None, 140, [], hunt_of(task), ZERO_UTILS_CHAOS).reasons)
+
+
+class TestDelegate(unittest.TestCase):
+    """A paid Delegation Module costs the player something, so only the free ones are ever used."""
+
+    def task(self, *boxes):
+        return types.SimpleNamespace(all_texts=list(boxes), width=WIDTH, height=HEIGHT, click_box=mock.Mock(), sleep=mock.Mock())
+
+    def test_delegate_is_tapped_only_while_marked_free(self):
+        button = FakeBox("Delegate", 0.755, 0.915)
+        for why, boxes, tapped in (("free", [button, FakeBox("Free", 0.650, 0.915)], True), ("no tag", [button], False)):
+            with self.subTest(why):
+                task = self.task(*boxes)
+                self.assertEqual(tapped, delegate.handle_delegate(task))
+                self.assertEqual(int(tapped), task.click_box.call_count)
+
+    def test_the_paid_popup_is_not_confirmed(self):
+        task = self.task(FakeBox("Use a Command Delegation Module?", 0.5, 0.56, width=600), FakeBox("Enter", 0.66, 0.67))
+        self.assertFalse(delegate.handle_delegate_confirm(task))
+        task.click_box.assert_not_called()
 
 
 if __name__ == "__main__":

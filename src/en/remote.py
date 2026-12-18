@@ -41,9 +41,9 @@ ACTION_TIMEOUT = 15
 RUNNING_TIMEOUT = 10
 # Seconds the bot waits after a remote click, drag or key before reading the next frame.
 AFTER_INPUT = 1
-# Seconds handed to ok-script's swipe for a drag. It moves in one step per 100 ms of this, 10 ms apart, and lets go at
-# its last step, one step short of the end: 2 s makes 20 steps, so the release lands 95% of the way along.
-DRAG_DURATION = 2
+# Seconds handed to ok-script's swipe for a drag. It glides one step per 10 ms of this, after a short hover and hold, and
+# lets go on the end point: 0.2 s makes the 20 quick steps the bot's own pans and list drags were measured with.
+DRAG_DURATION = 0.2
 # JPEG quality for frames sent out. A 1080p frame comes to ~0.3 MB.
 QUALITY = 90
 # The task a settings command reads when none is named.

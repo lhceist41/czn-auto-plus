@@ -73,6 +73,14 @@ DRAFTED_COMBATANT = "Drafted Combatant"
 AUTO_DRAFT = "Auto"
 # Whether Sortie runs with the formation's Hardcore Mode switch on.
 HARDCORE = "Hardcore Mode"
+# Daily's settings, whose names are also the jobs' Info rows, and the two ways the Garden Cafe serves its daily order: Aether now, or a
+# bottle to keep. Here rather than in `src/en/daily.py`, which imports this module.
+GARDEN_CAFE = "Garden Cafe"
+CAFE_ORDER = "Cafe Order"
+POLICY_OFFICE = "Policy Office"
+OBJECTIVE_REWARDS = "Objective Reward Priority"
+EXCURSIONS = "Excursions"
+FOR_HERE, TO_GO = "For Here", "To Go"
 # Fork settings added right under the upstream row they belong with, as `(key, default, anchor)`. Both modes declare the first two anchors.
 # Only Sortie declares Blocked Combatants and Combatant Priority, which keeps the rest off Chaos.
 ADDED_UNDER = ((TAKE_MONSTER_REWARDS, True, "卡牌奖励优先级"), (EXTRACT_SPARE, False, "装备3号位优先级"), (SORTIE_LEVEL, KEEP_LEVEL, "拉黑主战员"), (HARDCORE, False, SORTIE_LEVEL),
@@ -174,6 +182,11 @@ DESCRIPTIONS = {
     EXTRACT_SPARE: "Extract every piece of equipment for Credits instead of equipping it, except a Mythic.",
     MEDITATE: "At a Safe Zone, pay for Meditation to re-roll the Epiphany on a card your build preset pinned.",
     "只打第一层": "Leave after the first floor instead of running the whole map.",
+    GARDEN_CAFE: "Order the free daily drink at Ark City's Garden Cafe.",
+    CAFE_ORDER: "For Here restores Aether right away, To Go gives a bottle to use later.",
+    POLICY_OFFICE: "Approve every policy waiting at Ark City's Policy Office, picking the better of the two each time.",
+    OBJECTIVE_REWARDS: "The reward to go for when a new Policy Office operation asks for its objective, best first.",
+    EXCURSIONS: "Spend the day's Communication Passes with people around Ark City.",
 }
 # The rest of a description trimmed to two lines, shown when the row is hovered.
 TOOLTIPS = {
@@ -202,6 +215,12 @@ TOOLTIPS = {
     EXTRACT_SPARE: "The Equipment Slot lists are ignored and the Dellang Shop buys no equipment while this is on.",
     MEDITATE: f"Only with HP at {MIN_HP_PERCENT}% or more and every combatant under {MAX_STRESS:.0%} Stress. With no pinned card, or this off,"
               " the run rests.",
+    CAFE_ORDER: "For Here goes over the Aether cap, so nothing is lost. To Go falls back to it once you hold all the bottles you can.",
+    POLICY_OFFICE: "It picks the policy that gets your indexes closest to the operation's targets, then the one that raises all four the most."
+                   " One that asks for a payment or starts a mission is never approved.",
+    OBJECTIVE_REWARDS: "Each operation offers three objectives, and pays when its review comes up. Rewards left off the list come after the ones on it.",
+    EXCURSIONS: "Visits people under Affinity 20 first. 20 and up only get passes once nobody under 20 is left. Affinity level rewards are"
+                " claimed on each visit. It never pays Crystals for more passes.",
 }
 # Setup a mode needs before its first run, shown behind its Instructions button. A mode with nothing to set up gets no button.
 INSTRUCTIONS = {}

@@ -17,6 +17,7 @@ import types
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -35,7 +36,7 @@ from ok.device.interaction_methods.genshin import GenshinInteraction  # noqa: E4
 from ok.device.interaction_methods.post_message import PostMessageInteraction  # noqa: E402
 from ok.task.task import ExecutorOperation  # noqa: E402
 
-from src.en import frame_log, remote  # noqa: E402
+from src.en import daily, frame_log, remote, story_chapters  # noqa: E402
 from src.en.handlers import standing_in  # noqa: E402
 
 # `scripts/` is no package, so the MCP bridge is loaded from its file.
@@ -119,6 +120,8 @@ def swiping_task(interaction):
     events = []
     # Built without a window, so only the mouse events below stand in for the real ones.
     method = interaction.__new__(interaction)
+    # No game window, so the real cursor is never over it and a drag leaves it where it is.
+    method.hwnd_window = types.SimpleNamespace(hwnd=0, top_hwnd=0)
     method.move = lambda x, y, down_btn=0: events.append(("move", x, y))
     method.mouse_down = lambda x=-1, y=-1, name=None, key="left": events.append(("down", x, y))
     method.mouse_up = lambda *args, **kwargs: events.append(("up", None, None))
@@ -661,7 +664,7 @@ class TestRemote(unittest.TestCase):
         self.assertEqual([(threading.get_ident(), (0.5, 0.8, 0.45, 0.3), {"duration": remote.DRAG_DURATION})], swipes)
 
     def test_a_drag_moves_in_steps_and_lets_go_near_the_end(self):
-        """ok-script moves one step per 100 ms of the duration, so under 0.1 s it divides by zero before any move."""
+        """A drag presses where it starts, moves in steps and lets go where the last step left the pointer."""
         task, events = swiping_task(PostMessageInteraction)
         self.assertIsNone(drag_on(task, 0.5, 0.8, 0.5, 0.3))
         steps = [event for event in events[2:-1] if event[0] == "move"]
@@ -671,6 +674,27 @@ class TestRemote(unittest.TestCase):
         # PostMessage lets go where its last step left the pointer, which should sit most of the way to the end.
         travelled = (864 - steps[-1][2]) / (864 - 324)
         self.assertGreaterEqual(travelled, 0.9)
+
+    def test_every_drag_glides_in_the_twenty_quick_steps_it_was_measured_with(self):
+        """Story's pans and Daily's list drags were measured as 20 steps 10 ms apart. ok-script takes one step per 10 ms of the seconds
+        handed to it, so a framework that read the number another way would turn every drag into a slow one."""
+        from ok.device.interaction_methods import drag
+
+        for owner in (remote, daily, story_chapters):
+            with self.subTest(owner.__name__):
+                self.assertEqual(0.2, owner.DRAG_DURATION)
+                task, events = swiping_task(PostMessageInteraction)
+                slept = []
+                with mock.patch.dict(drag.perform_drag.__kwdefaults__, sleep=slept.append), \
+                        mock.patch.object(drag, "drag_threshold", return_value=4):
+                    task.swipe_relative(0.70, 0.85, 0.40, 0.85, duration=owner.DRAG_DURATION)
+                # Three short steps past the drag threshold, then the glide, each followed by one `STEP`.
+                self.assertEqual(3 + 20, slept.count(drag.STEP))
+                self.assertAlmostEqual(0.5, sum(slept))
+                moves = [event for event in events if event[0] == "move"]
+                self.assertEqual(("move", 1344, 918), moves[0])
+                self.assertEqual(("move", 768, 918), moves[-1])
+                self.assertEqual("up", events[-1][0])
 
     def test_a_drag_is_refused_unless_the_app_uses_post_message(self):
         """Genshin lets go at the middle of the frame, which in a battle can play the card on whatever is there."""
@@ -698,6 +722,11 @@ class TestRemote(unittest.TestCase):
             self.assertEqual("dragged", czn_mcp.drag(0.1, 0.2, 0.3, 0.4))
         self.assertEqual([("drag", {"x1": 0.1, "y1": 0.2, "x2": 0.3, "y2": 0.4})], sent)
         self.assertIn(sent[0][0], remote.COMMANDS)
+
+    def test_the_mcp_drag_tool_says_where_the_release_lands(self):
+        """ok-script lets go on the end point, so an agent told to aim past the target would overshoot it."""
+        self.assertIn("The release lands on the end point.", czn_mcp.drag.__doc__)
+        self.assertNotIn("95%", czn_mcp.drag.__doc__)
 
     def test_status_reports_the_process_id(self):
         """Without it a caller restarting the app cannot tell the old process from the new one."""
@@ -782,6 +811,22 @@ class TestRemote(unittest.TestCase):
                     self.assertFalse(reply["ok"])
                     self.assertIn("unknown command", reply["error"])
             self.assertTrue(wait_for(lambda: exits))
+
+    def test_the_port_answers_with_ok_scripts_own_mcp_server_off(self):
+        """That server stays off in this fork, since its tools run any code in the bot. The port must not wait on it."""
+        executor = idle_executor()
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), remote.Remote)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/status", data=b"{}", method="POST",
+                                         headers={"Content-Type": "application/json"})
+        with standing_in(remote, _executor=lambda: executor, _last_contact=None), \
+                standing_in(og, ok=types.SimpleNamespace(_mcp_server=None)):
+            with urllib.request.urlopen(request, timeout=5) as response:
+                reply = json.load(response)
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(os.getpid(), reply["result"]["pid"])
 
     def test_a_quit_is_refused_while_a_mode_is_switched_on_but_not_yet_running(self):
         """A mode switched on from the window, or queued behind another, can start inside the quit's delay and be cut mid-drag."""

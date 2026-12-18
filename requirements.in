@@ -1,4 +1,4 @@
-ok-script[default,adb,ocr,qt]==3.0.4
+ok-script[default,adb,qt]==3.0.23
 onnxocr-ppocrv5==0.0.18
 onnxruntime==1.28.0
 openvino==2026.0.0

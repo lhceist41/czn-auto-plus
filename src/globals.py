@@ -17,9 +17,9 @@ class Globals(QObject):
         super().__init__()
         # Everything English-only lives under src/en/ so upstream's files stay untouched.
         from src.en import (  # noqa: E501
-            battle, battle_missions, boss, chaos_entry, claims, cursor, dashboard, deck, desire, devices, dialog_ticks, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_restart, farm_start, fates, forms, frame_log, game_language, guard_health, heal, humanize,
-            kept_forms, language_check, log_text, loot_cards, meditation, memory_limit, monitors, move_on, navigation, obtain, observe, ocr_text, overrides, persona, picker, piles, pins, reobserve, remote, rest, rewards, storage_full, sections,
-            reason, route, run_end, shell, shop, shop_price, shutdown, skip_tutorial, sortie_cost, sortie_loop, sortie_reason, spend_guard, stall, story, story_banner, story_chapters, story_guard, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, upload, zero_system,
+            android, battle, battle_missions, boss, chaos_entry, claims, cursor, dashboard, deck, delegate, desire, devices, dialog_ticks, dialogue, dice, draft, enter, epiphany, equipment, etched_memory, events, farm_restart, farm_start, fates, forms, frame_log, game_language, guard_health, heal, hide_notice, humanize,
+            kept_forms, language_check, log_text, loot_cards, meditation, memory_limit, monitors, move_on, navigation, obtain, observe, ocr_text, overrides, pauses, persona, picker, piles, pins, reobserve, remote, rest, rewards, storage_full, sections,
+            reason, route, run_end, shell, shop, shop_price, shutdown, skip_tutorial, sortie_cost, sortie_loop, sortie_reason, spend_guard, stall, story, story_banner, story_chapters, story_guard, story_relay, summary, task_list, templates, notify, stuck, stuck_stop, update_check, update_notes, upload, zero_system,
         )
         from src.en import daily
 
@@ -115,6 +115,7 @@ class Globals(QObject):
         summary.apply()
         shutdown.apply()
         devices.apply()
+        android.apply()
         cursor.apply()
         # After cursor, so a borrowed cursor lands on the spread point and the reaction delay runs before the player's input is frozen.
         humanize.apply()
@@ -128,3 +129,5 @@ class Globals(QObject):
         guard_health.apply()
         # Re-shapes the task lists, so it hooks the window rather than the tasks.
         shell.apply()
+        update_notes.apply()
+        update_check.apply()

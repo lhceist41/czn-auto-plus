@@ -32,8 +32,10 @@ UPSTREAM_NAMES = {
         "_find_member_level_tags", "_find_target_member_index",
         "_get_card_list", "_get_config_value", "_get_current_credit", "_get_current_hp_percent", "_get_game_language", "_get_game_text", "_get_region_text", "_member_deck_state",
         "_member_equipment_qualities", "_move_and_click", "_scroll_card_page", "_should_install_equipment", "_simplify_texts", "find_box_at_point",
-        "handle_auto_stop", "handle_card_assign", "handle_card_reward", "handle_center_confirm", "handle_confirm", "handle_destiny_choice", "handle_equipment", "handle_escape", "handle_event_task",
-        "handle_expedition_result", "handle_negotiation", "handle_non_battle_page", "handle_route_selection", "handle_shop", "handle_stuck_log", "handle_unknown_page",
+        "handle_auto_stop", "handle_card_assign", "handle_card_reward", "handle_center_confirm", "handle_close_page", "handle_confirm", "handle_continue",
+        "handle_destiny_choice", "handle_enter", "handle_equipment", "handle_escape", "handle_event_task", "handle_expedition_result", "handle_flash", "handle_leave",
+        "handle_negotiation", "handle_next_step", "handle_non_battle_page", "handle_remove", "handle_rest", "handle_route_selection", "handle_select", "handle_shop",
+        "handle_skip", "handle_stuck_log", "handle_unknown_page",
         "handle_view_original", "is_button_active", "is_frame_stuck", "is_subsequence", "log_node_status", "random",
         "recognize_cards", "recognize_cards_in_deck", "recognize_event_options", "reset_mission_status", "select_card",
     ),
@@ -44,7 +46,7 @@ UPSTREAM_NAMES = {
     ),
     "utils_sortie": (
         "_battle_member_boxes", "_confirm_battle_member_selection", "_get_config_value", "_hand_card_names", "_hand_cards", "_is_card_name", "_move_and_click",
-        "_read_hand_count", "_read_member_slots", "_select_battle_member", "_try_all_card_keys", "handle_battle_hand_select", "handle_battle_page", "handle_get_card", "handle_return_to_draw_pile",
+        "_read_hand_count", "_read_member_slots", "_select_battle_member", "_try_all_card_keys", "handle_battle_hand_select", "handle_battle_page", "handle_get_card", "handle_rest_sortie", "handle_return_to_draw_pile",
         "handle_sortie_reward_claim", "handle_sortie_reward_settlement", "random",
     ),
 }

@@ -14,7 +14,7 @@ from ok import Logger
 from src.en.game_data import CHAOS_SEASON, CODEX_CHAOS, SEASONS
 from src.en.handlers import insert_before, loaded, register, replace
 from src.en.quality import fold
-from src.en.reobserve import REDRAW_SECONDS, banned_in, modifiers_in, required_limit, save_limit_in
+from src.en.reobserve import REDRAW_SECONDS, SCROLL_NOTCHES, banned_in, modifiers_in, read_past_cut, required_limit, save_limit_in
 from src.en.screen import in_region, lines_in, text_in_region
 
 logger = Logger.get_logger(__name__)
@@ -78,8 +78,6 @@ BUTTON_ROW = (0.0, 0.895, 1.0, 0.96)
 # Orbs then Credits, the last two amounts in the top bar.
 TOP_BAR = (0.55, 0.0, 0.95, 0.09)
 AMOUNT = re.compile(r"([\d,.]+)\s*([km]?)", re.I)
-# How far a cut-off modifier list is scrolled to show its last lines.
-SCROLL_NOTCHES = 3
 
 STATE = "zero_system_hunt"
 
@@ -265,8 +263,7 @@ def read_codex(task, title, body, hunt, utils_chaos, utils):
     # A season and a God box can push the limit below the cut, so an unread limit alone still earns the scroll.
     if len(codex.reasons) > (0 if limit else 1):
         return codex
-    utils._scroll_card_page(task, (body[0] + body[2]) / 2, (body[1] + body[3]) / 2, -SCROLL_NOTCHES, "Zero System")
-    hidden = [box.name for box in task.ocr() if in_region(box, body, task.width, task.height)]
+    hidden = read_past_cut(task, utils, body, "Zero System")
     limit = limit or save_limit_in(" ".join(hidden))
     return judge(task, chaos, season, limit, modifiers + modifiers_in(hidden), hunt, utils_chaos)
 

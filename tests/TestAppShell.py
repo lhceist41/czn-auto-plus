@@ -1,5 +1,6 @@
 """Check that the game modes run from a Start button, that the scaffold tabs are gone, and that the list draws."""
 
+import json
 import os
 import re
 import sys
@@ -17,7 +18,7 @@ from ok.util.config import Config  # noqa: E402
 
 from src import config as src_config  # noqa: E402
 from src.config import config  # noqa: E402
-from src.en import devices, game_language, kept_forms, monitors, shell, shutdown, task_list  # noqa: E402
+from src.en import android, devices, game_language, kept_forms, monitors, shell, shutdown, task_list, update_check, update_notes  # noqa: E402
 from src.en.framework import import_ui  # noqa: E402
 from tests.fakes import EchoApp  # noqa: E402
 
@@ -93,6 +94,9 @@ class FakeTask:
     @property
     def enabled(self):
         return self._enabled
+
+    def is_adb(self):
+        return False
 
     def enable(self):
         self.enables += 1
@@ -247,7 +251,8 @@ class TestAppShell(unittest.TestCase):
         self.assertEqual([None], communicate.task.emitted)
 
     def test_the_scaffold_tasks_are_no_longer_registered(self):
-        """Configuration Demo Task and Diagnosis Performance Test are gone from the Tasks page."""
+        """Configuration Demo Task and Diagnosis Performance Test are gone from the Tasks page, and Daily is the config's only task."""
+        self.assertEqual([["src.en.daily", "DailyMode"]], config["trigger_tasks"])
         self.assertEqual([], config["onetime_tasks"])
 
     def test_the_dropped_upstream_tasks_stay_out_of_the_task_folder(self):
@@ -349,8 +354,10 @@ class TestTasksPage(unittest.TestCase):
         from ok.ui.qt.kit.theme import Theme, theme
 
         self.addCleanup(theme.set_theme, theme.mode)
+        # Upstream's modes live in `ok_tasks/` and the fork's own in `src/en/`.
+        sources = [path.read_text(encoding="utf-8") for folder in ("ok_tasks", "src/en") for path in (REPO_ROOT / folder).glob("*.py")]
         for name in task_list.ICON_FILES:
-            self.assertIn(f"class {name}(", (REPO_ROOT / "ok_tasks" / f"{name}.py").read_text(encoding="utf-8"))
+            self.assertTrue(any(f"class {name}(" in source for source in sources), name)
             task = type(name, (), {"name": name})()
             task_list.set_mode_icon(task)
             tile = self.tasks_page.TaskIconTile(task)
@@ -446,6 +453,136 @@ class TestSettingsPage(unittest.TestCase):
         self.assertIsNotNone(app)
         self.assertEqual([game_language.APP_LABEL, game_language.LABEL], titles[-2:])
         self.assertEqual(game_language.ENGLISH, rows[-1].combo_box.currentText())
+
+
+class TestUpdateNotes(unittest.TestCase):
+    """The real update card on the About page, which listed the installed version's notes as part of every update."""
+
+    def test_the_card_lists_each_note_once(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import pyappify
+        from PySide6.QtWidgets import QApplication
+
+        # Held on the class, since Qt needs the application to outlive the card.
+        type(self).qt_app = QApplication.instance() or QApplication([])
+        update_notes.apply()
+        versions = [{"version": f"v{number}.0.0", "update_note": [f"note {number}"]} for number in (3, 2, 1)]
+        # Why, the version updated from, the installed one, the picked one, what "Update success" lists, and what the card should show.
+        cases = (("an update lists only what it adds", "v2.0.0", "v2.0.0", "v3.0.0", [], "\u2022 note 3"),
+                 ("a downgrade lists only what it takes away", "v3.0.0", "v3.0.0", "v2.0.0", [], "\u2022 note 3"),
+                 ("the page already lists the installed notes", "v2.0.0", "v3.0.0", "v3.0.0", ["note 3"], ""),
+                 ("a fresh install has them nowhere else", "v3.0.0", "v3.0.0", "v3.0.0", [], "\u2022 note 3"))
+        for why, started, installed, picked, listed, expected in cases:
+            with self.subTest(why), mock.patch.multiple(pyappify, app_starting_version=started, app_version=installed, update_note=json.dumps(listed)):
+                card = import_ui("about.UpdateCard", "UpdateCard")(installed, pyappify)
+                card._apply_versions((True, versions))
+                card.version_combo.setCurrentIndex([entry["version"] for entry in versions].index(picked))
+                self.assertEqual(expected, card.notes_edit.toPlainText())
+
+
+class TestStartupUpdateCheck(unittest.TestCase):
+    """The update check the app runs at start, which pyappify answers in a git checkout by fetching from `origin` into it."""
+
+    def setUp(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import pyappify
+        from PySide6.QtWidgets import QApplication
+
+        self.pyappify = pyappify
+        # Held on the class, since Qt needs the application to outlive the card.
+        type(self).qt_app = QApplication.instance() or QApplication([])
+        update_check.apply()
+        # The real listing, so a check that gets through goes on to pyappify's own choice of updater.
+        self.listed = mock.Mock(wraps=pyappify.get_version_list)
+        self.refused = []
+        self.fetches = {name: mock.Mock() for name in ("fetch_tags", "fetch_default_branch", "_fetch_tags_logged", "_fetch_default_branch_logged",
+                                                         "_fetch_branches_logged", "get_version_list")}
+        for patcher in (mock.patch.object(pyappify, "get_version_list", self.listed),
+                        mock.patch.object(pyappify.updates, "_is_python_test", return_value=False),
+                        mock.patch.object(pyappify.package_update, "is_package_install", return_value=False),
+                        mock.patch.object(pyappify.standalone, "is_plain_checkout", return_value=True),
+                        mock.patch.multiple(pyappify.standalone, **self.fetches)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def check(self, launcher, automatic):
+        """Run the card's check the way the app or a press does, with the background work done at once.
+
+        Args:
+            launcher: Whether the app was started by the PyAppify launcher.
+            automatic: True for the check at start, False for a press on the About page.
+        """
+        with mock.patch.object(self.pyappify.updates, "uses_launcher", return_value=launcher):
+            card = import_ui("about.UpdateCard", "UpdateCard")("v1.0.0", self.pyappify)
+            card._run_in_background = lambda work, signal, label: self.work_now(work)
+            card.check_for_updates(automatic=automatic)
+
+    def work_now(self, work):
+        """Do the card's background work at once, keeping the refusal of a launcher that is not there to ask."""
+        try:
+            work()
+        except RuntimeError as refusal:
+            self.refused.append(str(refusal))
+
+    def test_the_check_at_start_in_a_git_checkout_lists_and_fetches_nothing(self):
+        self.check(launcher=False, automatic=True)
+        self.listed.assert_not_called()
+        for name, fetch in self.fetches.items():
+            with self.subTest(name):
+                fetch.assert_not_called()
+
+    def test_the_launcher_still_checks_at_start(self):
+        self.check(launcher=True, automatic=True)
+        self.listed.assert_called_once()
+        self.assertIn("pyappify_version", self.refused[0])
+        self.fetches["get_version_list"].assert_not_called()
+
+    def test_a_press_in_a_git_checkout_still_checks(self):
+        self.check(launcher=False, automatic=False)
+        self.listed.assert_called_once()
+        self.fetches["get_version_list"].assert_called_once()
+
+
+class TestAndroidInput(unittest.TestCase):
+    """What the modes ask of an emulator that ok-script gets wrong on its own."""
+
+    def test_the_modes_keys_are_sent_by_name(self):
+        """A digit sent raw is another Android key: 3 is Home and 4 is Back."""
+        from ok.device.interaction_methods.keys import ADB_KEY_MAP
+
+        android.apply()
+        for key, code in (("3", "KEYCODE_3"), ("4", "KEYCODE_4"), ("e", "KEYCODE_E"), ("f1", "KEYCODE_F1")):
+            with self.subTest(key):
+                self.assertEqual(code, ADB_KEY_MAP[key])
+
+    def test_a_scroll_drags_the_way_the_wheel_turns_and_lifts_at_the_end(self):
+        sent = []
+        interaction = types.SimpleNamespace(device_manager=types.SimpleNamespace(shell=sent.append))
+        with mock.patch.object(android.time, "sleep"):
+            android.scroll(interaction, 500, 500, -3)
+        self.assertEqual("input motionevent DOWN 500 500", sent[0])
+        self.assertEqual(f"input motionevent UP 500 {500 - 3 * android.NOTCH}", sent[-1])
+
+    def test_a_drag_takes_as_long_as_asked(self):
+        # The policy stamp is dropped early when the moves all arrive at once.
+        clock = types.SimpleNamespace(now=0)
+        interaction = types.SimpleNamespace(device_manager=types.SimpleNamespace(shell=lambda command: None), use_u2=False, capture=None)
+        with (mock.patch.object(android.time, "sleep", side_effect=lambda seconds: setattr(clock, "now", clock.now + seconds)),
+              mock.patch.object(android.time, "monotonic", side_effect=lambda: clock.now)):
+            android.settling(None)(interaction, 100, 800, 600, 400, 1000, settle_time=0.3)
+        self.assertAlmostEqual(1.3, clock.now)
+
+    def test_only_the_measured_screen_is_accepted(self):
+        cases = (
+            ("the measured screen", "Physical size: 1920x1080", "Physical density: 240", True),
+            ("reported in portrait", "Physical size: 1080x1920", "Physical density: 240", True),
+            ("an override wins over the panel", "Physical size: 2560x1440\nOverride size: 1920x1080", "Physical density: 240", True),
+            ("another size", "Physical size: 1280x720", "Physical density: 240", False),
+            ("another density", "Physical size: 1920x1080", "Physical density: 280", False),
+        )
+        for why, sizes, densities, runs in cases:
+            with self.subTest(why):
+                self.assertEqual(runs, android.wrong_display(sizes, densities) is None)
 
 
 class TestAboutPage(unittest.TestCase):
@@ -668,6 +805,7 @@ class TestOnlyTheGameWindow(unittest.TestCase):
         manager.windows_capture_config = {"exe": list(config["windows"]["exe"])}
         manager.adb_capture_config = {}
         manager.browser_config = None
+        manager.child_session_config = None
         manager.exit_event = mock.Mock(is_set=lambda: False)
         manager.handler = self.FakeHandler()
         manager.capture_method = None

@@ -242,6 +242,34 @@ print("RESULT " + json.dumps({"failed": sorted(map(str, handlers.failed)), "miss
 """
 
 
+# The app's own load order: Daily comes from the config, so its task loads, and runs the installs, before any module in
+# `ok_tasks/` is imported. Then each of the three modes loads.
+DAILY_FIRST = r"""
+import importlib, json, re, sys
+root = sys.argv[1]
+sys.path[:0] = [root, root + "/ok_tasks"]
+from ok.task.task import BaseTask
+BaseTask.after_init = lambda self, *args, **kwargs: None
+import src.en.daily
+source = open(root + "/src/globals.py", encoding="utf-8").read()
+calls = re.findall(r"^\s*(\w+)\.(apply\w*)\(\)", source, re.M)
+names = [module for module, _ in calls]
+for module, function in calls[names.index("navigation"):names.index("shell")]:
+    getattr(importlib.import_module("src.en." + module), function)()
+from src.en import guard_health, handlers
+modes_loaded_first = sorted(name for name in ("utils", "utils_chaos", "utils_sortie", "utils_story") if name in sys.modules)
+BaseTask.after_init(None)
+import utils, utils_chaos, utils_sortie, utils_story
+for _ in range(3):
+    BaseTask.after_init(None)
+missing = {}
+for name in guard_health.MODES:
+    task = type(name, (), {"config": {"刷空档": True}, "default_config": {}})()
+    missing[name] = guard_health.missing(task)
+print("RESULT " + json.dumps({"modes_loaded_first": modes_loaded_first, "failed": sorted(map(str, handlers.failed)), "missing": missing}))
+"""
+
+
 @functools.lru_cache(maxsize=None)
 def single_install():
     """Run `SINGLE_INSTALL` once.
@@ -568,6 +596,16 @@ class TestGuardHealth(unittest.TestCase):
         self.assertIsNotNone(result, stderr)
         self.assertEqual([], result["failed"])
         self.assertEqual({}, {name: labels for name, labels in result["missing"].items() if labels})
+
+    def test_daily_loading_before_the_modes_still_leaves_every_mode_guarded(self):
+        run = subprocess.run([sys.executable, "-c", DAILY_FIRST, str(REPO_ROOT)], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=FULL_INSTALL_SECONDS, cwd=REPO_ROOT, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        lines = [line for line in run.stdout.splitlines() if line.startswith("RESULT ")]
+        self.assertEqual(1, len(lines), run.stderr[-3000:])
+        result = json.loads(lines[0][len("RESULT "):])
+        self.assertEqual([], result["modes_loaded_first"])
+        self.assertEqual([], result["failed"])
+        self.assertEqual({name: [] for name in guard_health.MODES}, result["missing"])
 
     def test_a_quality_install_raising_starts_with_one_warning(self):
         def install():

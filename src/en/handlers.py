@@ -281,6 +281,9 @@ def register(install):
 
     def patched_after_init(self, *args, **kwargs):
         result = original_after_init(self, *args, **kwargs)
+        # Daily comes from the config, so it loads before any module in `ok_tasks/` and every edit would warn that its handler is gone.
+        if not any(each_list()):
+            return result
         run_installs(_pending)
         return result
 

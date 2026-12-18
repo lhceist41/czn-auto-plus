@@ -20,7 +20,7 @@ from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.theme import theme
 
 from src.en.etched_memory import ETCHED_MEMORY, MEMORY_BONUS, MEMORY_CARD
-from src.en.overrides import EXTRACT_SPARE, TOOLTIPS
+from src.en.overrides import CAFE_ORDER, EXTRACT_SPARE, GARDEN_CAFE, OBJECTIVE_REWARDS, POLICY_OFFICE, TOOLTIPS
 from src.en.reobserve import MODIFIER_BLACKLIST, REOBSERVE
 from src.en.rest import SHOP_SETTING
 from src.en.shop import BUY_CARDS, PAID_THRESHOLD, TAKE_MONSTER_REWARDS
@@ -66,6 +66,8 @@ class Rule:
 # Dependent row key -> its `Rule`. Farm Starting Card is not greyed by Farm Gaps in return, so a config saved with both set
 # still leaves one row the user can clear.
 RULES = {
+    CAFE_ORDER: Rule(GARDEN_CAFE, operator.not_),
+    OBJECTIVE_REWARDS: Rule(POLICY_OFFICE, operator.not_),
     BUY_CARDS: Rule(SHOP_SETTING, operator.not_),
     PAID_THRESHOLD: Rule(SHOP_SETTING, operator.not_),
     "装备1号位优先级": Rule(EXTRACT_SPARE, bool),

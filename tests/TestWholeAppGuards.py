@@ -18,10 +18,14 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 
 from src.en import heal  # noqa: E402
+from src.en.delegate import DELEGATE_REGION  # noqa: E402
 from src.en.farm_start import ESCAPE_POINT, GAP_KEY, INITIAL_CARD_KEY  # noqa: E402
 from src.en.overrides import SETTINGS_VERSION, VERSION_KEY  # noqa: E402
 from src.en.shop import BUY_CARDS, OLD_BUY_CARDS  # noqa: E402
 from tests import TestEventRanking  # noqa: E402
+from tests.TestChaosEntry import FORMATION  # noqa: E402
+from tests.TestChaosScreens import ENTRY_GUIDE  # noqa: E402
+from tests.TestDialogTicks import LOOT, RESCUE  # noqa: E402
 from tests.TestShopRefresh import CREDIT_X, CREDIT_Y, SHELF_ICON_XS, SHELF_ICON_Y, BADGE_Y, SOLD_OUT_X, SOLD_OUT_Y, CardAndGearShelfTask  # noqa: E402
 from src.en.spend_guard import LEAVE_SETTINGS  # noqa: E402
 from tests.TestSpendGuard import MENU_BUTTON_COLOUR, MENU_ESCAPE, MENUS, RUN_MENU_BUTTON  # noqa: E402
@@ -298,7 +302,10 @@ def replay(spec):
                 overrides.migrate_saved_config(task)
                 results[name] = {"saved": json.loads(path.read_text(encoding="utf-8"))}
     stop = utils_chaos.handle_memory_elimination
-    return {"failed": failed, "errors": errors, "results": results,
+    from src.en import pauses
+    capped = [f"{module.__name__}.{name}" for module in (utils, *modes.values()) for name, value in vars(module).items()
+              if pauses.TAG in getattr(value, handlers.WRAPS, ())]
+    return {"failed": failed, "errors": errors, "results": results, "pause_capped": capped,
             "delete_wraps": list(getattr(stop, handlers.WRAPS, ())),
             "names": {mode: [handler.__name__ for handler in module.PAGE_HANDLERS] for mode, module in modes.items()}}
 
@@ -446,6 +453,10 @@ def whole_app(*cases_only):
                                       "texts": STORY_MAP},
         "empty trauma center, treat breakdown on": {"kind": "list", "mode": "ChaosMode", "config": {heal.TREAT: True},
                                                     "texts": [[heal.TITLE, *heal.TITLE_POINT], [heal.NOBODY_RECOVERING, 0.5, 0.5]]},
+        "free delegation on the formation": {"kind": "list", "mode": "ChaosMode", "frames": 2, "texts": FORMATION},
+        "chaos entry guide": {"kind": "list", "mode": "ChaosMode", "frames": 2, "texts": ENTRY_GUIDE},
+        **{f"{label} in {mode}": {"kind": "list", "mode": mode, "frames": 2, "texts": texts}
+           for label, texts in (("rescue", RESCUE), ("loot", LOOT)) for mode in ("ChaosMode", "SortieMode", "StoryMode")},
         "save storage full in ChaosMode": {
             "kind": "list", "mode": "ChaosMode", "expect_raise": "StorageFull",
             "texts": [
@@ -682,6 +693,27 @@ class TestWholeAppGuards(unittest.TestCase):
         self.assertEqual([None, None, None, "handle_chapter_map_idle"], result["claims"])
         self.assertEqual([[None, None, "swipe"]], result["inputs"])
         self.assertIs(False, result["disabled"])
+
+    def test_upstreams_delegate_notice_ticks_and_shorter_pauses_install_nothing(self):
+        """Each comes in as a file only: its install would skip a run's fights, drop a warning or cut every wait after a tap."""
+        held_out = {"handle_delegate", "handle_delegate_confirm", "handle_hide_notice"}
+        for mode, names in self.shown["names"].items():
+            with self.subTest(mode=mode):
+                self.assertEqual(set(), held_out & set(names))
+        self.assertEqual([], self.shown["pause_capped"])
+
+    def test_a_free_delegation_on_the_formation_is_never_tapped(self):
+        result = self.results["free delegation on the formation"]
+        self.assertEqual([], [press for press in result["inputs"] if inside(press, DELEGATE_REGION)])
+
+    def test_no_dialog_gets_its_do_not_show_box_ticked(self):
+        for name, texts in (("chaos entry guide", ENTRY_GUIDE),
+                            *((f"{label} in {mode}", screen) for label, screen in (("rescue", RESCUE), ("loot", LOOT))
+                              for mode in ("ChaosMode", "SortieMode", "StoryMode"))):
+            with self.subTest(name):
+                _, x, y = next(text for text in texts if text[0].startswith("Do not show"))
+                box_row = (0.35, y - 0.03, x + 0.2, y + 0.03)
+                self.assertEqual([], [press for press in self.results[name]["inputs"] if inside(press, box_row)])
 
 
 if __name__ == "__main__":

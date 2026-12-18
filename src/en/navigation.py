@@ -35,6 +35,8 @@ COMBATANTS_TAB = (0.201, 0.056)
 ROSTER_NAME = re.compile(r"\b(?:" + "|".join(re.escape(name) for name in COMBATANTS) + r")\b")
 # Where the map draws the team's portraits. Tapping one opens the information page - the tap Chaos makes in `handle_save_target_member`.
 TEAM_PORTRAITS = (0.182, 0.081)
+# The team button in a combatant draft's bottom left corner, which opens the same information page.
+DRAFT_TEAM_BUTTON = (0.039, 0.928)
 # Holds in `node_status` how many taps the mode has made towards the team and when the last one was, so a page that never opens costs a few
 # tries rather than every frame. Upstream rebuilds `node_status` when a run or a layer starts, which is what clears it.
 TEAM_TAPPED = "_en_team_tapped"
@@ -186,6 +188,46 @@ def team_pending(task):
     return 0 < tries < TEAM_TRIES and not getattr(task, PARTY, None) and not task.node_status.get(piles.READ)
 
 
+def team_due(task):
+    """Say whether a tap towards the team should be made now.
+
+    Args:
+        task: The running Sortie or Chaos task.
+
+    Returns:
+        True before the first try, and again `TEAM_RETRY_SECONDS` after one that read no team, up to `TEAM_TRIES` tries. False once
+        this layer's information page has been read.
+    """
+    tries, last = task.node_status.get(TEAM_TAPPED, (0, 0.0))
+    if task.node_status.get(piles.READ):
+        return False
+    if not tries:
+        return True
+    return team_pending(task) and time.monotonic() - last >= TEAM_RETRY_SECONDS
+
+
+def tap_for_team(task, utils, point):
+    """Tap towards the information page and count the try.
+
+    Args:
+        task: The running Sortie or Chaos task.
+        utils: The loaded `utils` module.
+        point: Where this screen opens the page from, as `(x, y)` fractions.
+
+    Returns:
+        True always, since the tap claims the frame.
+    """
+    tries, _ = task.node_status.get(TEAM_TAPPED, (0, 0.0))
+    task.node_status[TEAM_TAPPED] = (tries + 1, time.monotonic())
+    if not tries:
+        # A new run may field a new team, and an empty party leaves every card in play until the read replaces it.
+        setattr(task, PARTY, frozenset())
+    logger.info(f"opening the information page to read the team, try {tries + 1} of {TEAM_TRIES}")
+    utils._move_and_click(task, *point)
+    task.sleep(2)
+    return True
+
+
 def handle_open_team(task):
     """Open the information page as a Sortie or Chaos layer starts, or on the first battle frame after a restart, so the team is read.
 
@@ -200,11 +242,7 @@ def handle_open_team(task):
         True when the tap was made this frame.
     """
     utils = loaded("utils")
-    tries, last = task.node_status.get(TEAM_TAPPED, (0, 0.0))
-    if utils is None or tries >= TEAM_TRIES or (tries and getattr(task, PARTY, None)) or task.node_status.get(piles.READ):
-        return False
-    now = time.monotonic()
-    if tries and now - last < TEAM_RETRY_SECONDS:
+    if utils is None or not team_due(task):
         return False
     # Upstream's health read fails on a bar read with a space in it, as "1728 /1728" was, so a battle frame goes by its hand counter.
     in_battle = text_in_region(task, "/10", HAND_COUNTER_REGION)
@@ -216,14 +254,7 @@ def handle_open_team(task):
         # The page opens in battle too, but a card or end turn in flight can still raise a prompt, so the next turn spares a frame.
         setattr(task, TEAM_WANTED, True)
         return False
-    task.node_status[TEAM_TAPPED] = (tries + 1, now)
-    if not tries:
-        # A new run may field a new team, and an empty party leaves every card in play until the read below replaces it.
-        setattr(task, PARTY, frozenset())
-    logger.info(f"opening the information page to read the team, try {tries + 1} of {TEAM_TRIES}")
-    utils._move_and_click(task, *TEAM_PORTRAITS)
-    task.sleep(2)
-    return True
+    return tap_for_team(task, utils, TEAM_PORTRAITS)
 
 
 def apply():
