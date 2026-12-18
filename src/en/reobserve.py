@@ -52,6 +52,8 @@ COST_REGION = (0.90, 0.76, 0.99, 0.83)
 CURRENCY_REGION = (0.80, 0.02, 0.88, 0.08)
 # The bonus and modifier lines under the run's name, where upstream reads the save limit.
 PANEL_REGION = (0.684, 0.308, 0.982, 0.754)
+# How far a cut-off list is scrolled to show its last lines. The start page's cuts off after about four modifiers.
+SCROLL_NOTCHES = 3
 # Long enough for the panel to redraw, so the next frame reads the new modifiers rather than the old ones fading out.
 REDRAW_SECONDS = 2
 # Names this change in the shared record of what a function already carries.
@@ -131,21 +133,47 @@ def number_in(task, region):
     return None
 
 
-def reasons_to_reobserve(task, utils_chaos):
-    """Say what is wrong with the run on offer.
+def scroll_list(task, utils, region, notches, page):
+    """Scroll a list at the middle of its region.
 
     Args:
-        task: The running task, on the Chaos start page.
+        task: The running task.
+        utils: The loaded `utils` module, for its scroll helper.
+        region: The list's `(left, top, right, bottom)` region in screen fractions.
+        notches: How far to scroll, negative for down.
+        page: The screen's name, for the scroll's log line.
+    """
+    utils._scroll_card_page(task, (region[0] + region[2]) / 2, (region[1] + region[3]) / 2, notches, page)
+
+
+def read_past_cut(task, utils, region, page):
+    """Scroll a cut-off list down once and read what is then in its region.
+
+    Args:
+        task: The running task, whose `ocr` reads a fresh frame.
+        utils: The loaded `utils` module, for its scroll helper.
+        region: The list's `(left, top, right, bottom)` region in screen fractions.
+        page: The screen's name, for the scroll's log line.
+
+    Returns:
+        The OCR text of each box in the region after the scroll.
+    """
+    scroll_list(task, utils, region, -SCROLL_NOTCHES, page)
+    return [box.name for box in task.ocr() if in_region(box, region, task.width, task.height)]
+
+
+def judge(task, utils_chaos, limit, modifiers):
+    """Say what is wrong with a run's save limit and modifiers.
+
+    Args:
+        task: The running task, for its config.
         utils_chaos: The loaded `utils_chaos` module, for its config reader.
+        limit: The Save Data Storage Limit read off the panel, 0 when unread.
+        modifiers: The modifier families read off the panel, from `modifiers_in`.
 
     Returns:
         One line per reason to re-observe, empty when the run can be entered.
     """
-    panel = [box.name for box in task.all_texts if in_region(box, PANEL_REGION, task.width, task.height)]
-    modifiers = modifiers_in(panel)
-    limit = save_limit_in(lines_in(task, PANEL_REGION))
-    logger.debug(f"Chaos start page: modifiers={modifiers}, save limit={limit or 'unread'}")
-
     reasons = []
     required = required_limit(task, utils_chaos)
     if limit and limit < required:
@@ -155,7 +183,35 @@ def reasons_to_reobserve(task, utils_chaos):
     return reasons
 
 
-def reobserving(handler, utils_chaos):
+def reasons_to_reobserve(task, utils_chaos, utils):
+    """Say what is wrong with the run on offer, reading past the panel's cut when the visible part passes.
+
+    A panel scrolled to find a reason is scrolled back, so the next roll is read from its save limit down.
+
+    Args:
+        task: The running task, on the Chaos start page.
+        utils_chaos: The loaded `utils_chaos` module, for its config reader.
+        utils: The loaded `utils` module, for its scroll helper, or None to read only what is on screen.
+
+    Returns:
+        One line per reason to re-observe, empty when the run can be entered.
+    """
+    panel = [box.name for box in task.all_texts if in_region(box, PANEL_REGION, task.width, task.height)]
+    modifiers = modifiers_in(panel)
+    limit = save_limit_in(lines_in(task, PANEL_REGION))
+    reasons = judge(task, utils_chaos, limit, modifiers)
+    # The save limit sits at the top, so below the cut only the blacklist can find a reason.
+    if not reasons and utils is not None and utils_chaos._get_config_value(task, REOBSERVE, True):
+        hidden = modifiers_in(read_past_cut(task, utils, PANEL_REGION, "Chaos start page"))
+        # The scrolled view repeats the lines that stayed on screen, so only new families are added.
+        modifiers += [name for name in hidden if name not in modifiers]
+        if reasons := judge(task, utils_chaos, limit, modifiers):
+            scroll_list(task, utils, PANEL_REGION, SCROLL_NOTCHES, "Chaos start page")
+    logger.debug(f"Chaos start page: modifiers={modifiers}, save limit={limit or 'unread'}")
+    return reasons
+
+
+def reobserving(handler, utils_chaos, utils):
     """Wrap `handle_season_chaos_initial_page` so the Global client's start page is re-observed for its modifiers too.
 
     Declining leaves the page to `handle_enter`, the next handler in `PAGE_HANDLERS`, which starts the run.
@@ -163,6 +219,7 @@ def reobserving(handler, utils_chaos):
     Args:
         handler: The handler to wrap, upstream's or another patch's. Still run where the English button is not on screen.
         utils_chaos: The loaded `utils_chaos` module.
+        utils: The loaded `utils` module, for its scroll helper, or None when it is not importable yet.
 
     Returns:
         The wrapped handler.
@@ -171,7 +228,7 @@ def reobserving(handler, utils_chaos):
         button = text_in_region(task, BUTTON, BUTTON_REGION)
         if button is None or text_in_region(task, TITLE, TITLE_REGION) is None:
             return handler(task)
-        reasons = reasons_to_reobserve(task, utils_chaos)
+        reasons = reasons_to_reobserve(task, utils_chaos, utils)
         if not reasons:
             return False
         currency, cost = number_in(task, CURRENCY_REGION), number_in(task, COST_REGION)
@@ -186,15 +243,16 @@ def reobserving(handler, utils_chaos):
     return wrapped
 
 
-def install(utils_chaos):
+def install(utils_chaos, utils):
     """Wrap the Chaos start page handler wherever the run reaches it.
 
     Args:
         utils_chaos: The loaded `utils_chaos` module, or None when it is not importable yet.
+        utils: The loaded `utils` module, for its scroll helper, or None when it is not importable yet.
     """
     if utils_chaos is None:
         return
-    wrap(utils_chaos, "handle_season_chaos_initial_page", lambda handler: reobserving(handler, utils_chaos), TAG_NAME)
+    wrap(utils_chaos, "handle_season_chaos_initial_page", lambda handler: reobserving(handler, utils_chaos, utils), TAG_NAME)
 
 
 def apply():
@@ -202,5 +260,5 @@ def apply():
     global _patched
     if _patched:
         return
-    register(lambda: install(loaded("utils_chaos")))
+    register(lambda: install(loaded("utils_chaos"), loaded("utils")))
     _patched = True
