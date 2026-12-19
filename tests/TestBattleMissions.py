@@ -1530,8 +1530,8 @@ class TestCardUnderCallout(StoryList):
         self.assertTappedAt(COVERED_B2)
 
     def test_a_cleared_card_under_the_callout_is_not_tapped(self):
-        """LIVE39's cleared B1 painted where B2 shows: its gold stars light part of the band below, nothing above. And
-        B2's own stretch with only the band above it from B1: the band below alone never marks a card."""
+        """The captured list's cleared B1 painted where B2 shows: its gold stars light part of the band below, nothing
+        above. And B2's own stretch with only the band above it from B1: the band below alone never marks a card."""
         shift = int((0.731 - 0.465) * WIDTH)
         left, right = int(0.65 * WIDTH), int(battle_missions.CALLOUT_LEFT * WIDTH)
         cleared = self.list.copy()

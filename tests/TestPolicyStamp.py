@@ -1225,7 +1225,7 @@ class TestChainCardWay(Policies):
         self.passes(LOBBY_POLICIES)
 
     def test_two_approvals_the_second_completing_a_chain_are_both_named(self):
-        """LIVE39: the first approval's result, then the second's chain card in place of its result."""
+        """A live capture: the first approval's result, then the second's chain card in place of its result."""
         self.passes(LOBBY_POLICIES)
         self.passes(OVERVIEW)
         self.passes(OFFICE, count=daily.SETTLE + 1)
