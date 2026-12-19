@@ -282,7 +282,9 @@ Options:
 - It presses Skip on story scenes and plays story fights.
 - It plays a chapter's open Battle Missions left to right on the game's Auto.
 - It hands a chapter's Chaos stage to Chaos mode and takes the chapter back once the run ends. That run spends and deletes nothing, whatever your Chaos settings say.
-- It stops at a lock, at a Battle Missions list with nothing open, at the growth tutorial and on the Lobby.
+- Started on the Lobby, it presses the Lobby's Story key and taps the Story card on the Story hub, which opens the newest chapter. With a tutorial guide on the Lobby it stops with nothing pressed.
+- **Daily Chaos Run Limit** (0 by default, no limit): it hands a Chaos stage to Chaos mode only while fewer Chaos runs than this have finished since the daily reset at 18:00 UTC. Every Chaos run the bot finishes counts, handed over or not. At the limit it stops on the stage with nothing pressed.
+- It stops at a lock, at a Battle Missions list with nothing open, at the growth tutorial and when it gets back to the Lobby later in a run.
 
 ## Cards and equipment
 
@@ -356,7 +358,7 @@ Examples of stops with a message:
 - Sortie started on the Lobby;
 - Chaos started where it cannot walk from.
 
-A few stops send no notification and show only in the log. The base project makes them on screens a mode does not handle: Story on the Lobby, and the Ark City screen.
+A few stops send no notification and show only in the log. The base project makes them on screens a mode does not handle: Story back on the Lobby later in a run, and the Ark City screen.
 
 Every mode stops once the screen has not changed for five minutes.
 

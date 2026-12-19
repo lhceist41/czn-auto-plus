@@ -23,7 +23,7 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 - **Daily:** claims attendance, all mail, the ready Activity rewards and achievements, the Nightmare Carnival's attendance and The Path of a Captain's tiers, runs Nightmare Dream Park with the park's own profit while the event is on, and promotes and levels the Combatants you name from materials you already own. With Spend Aether in Simulation on (off by default), it first spends spare Aether in Simulation on what those Combatants are short of.
 - **Chaos Manifestation:** walks from the Lobby to The Blue Pot and plays whole runs: routes, events, cards, shops, equipment and fights.
 - **Sortie:** plays whole Sortie runs and picks every card in its fights itself.
-- **Story:** skips story scenes, plays story fights and a chapter's open Battle Missions, and hands a chapter's Chaos stage to Chaos mode and back.
+- **Story:** skips story scenes, plays story fights and a chapter's open Battle Missions, and hands a chapter's Chaos stage to Chaos mode and back. With **Daily Chaos Run Limit** set (0, no limit, by default), it hands a Chaos stage over only while fewer Chaos runs than that have finished since the daily reset, and otherwise stops on the stage with nothing pressed.
 - **Safe by default:** stops instead of spending Crystals or money, deleting saves or abandoning a run nobody asked to leave, and most stops raise a Windows notification saying why. See [what the bot changes on your account](https://github.com/lhceist41/czn-auto-plus/blob/master/GUIDE.md#what-the-bot-changes-on-your-account).
 - **Updates:** by default the app updates itself from this repository's releases when it starts, never from or to steve's version. You can switch to manual updates or pick a version on the About page.
 - **Bug reports:** [open a bug report](https://github.com/lhceist41/czn-auto-plus/issues/new/choose) with your version from the About page and the log zip from **Export Logs**.
@@ -33,6 +33,7 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 - **Daily:** Simulation reads Aether and Aether Cells written with a thousands separator, such as 1,539, and no longer waits on Combat Training's list without end: when the counts still do not read steady after 30 seconds, it skips Simulation for that run and goes on with the other chores.
 - **Daily:** the Policy Office stamp is dragged the way the game picks it up, so Daily approves policies again instead of leaving them pending.
 - **Story:** Battle Missions reads which difficulty tab is selected under the tab's own name, so on a chapter with only NORMAL and HARD, such as Chapter 4, Story opens the next mission instead of stopping with "the HARD tab is selected" while NORMAL is. On such a chapter it still stops on the mission's page with nothing pressed, so start those Battle Missions yourself for now.
+- **Story:** started on the Lobby, it now presses the Lobby's Story key, opens the newest chapter from the Story hub and plays on. Before, it stopped at once. With a tutorial guide on the Lobby it stops with nothing pressed, so you can follow the guide first.
 
 ### From steve's version
 

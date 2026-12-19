@@ -4,14 +4,15 @@ Story has no handler for a Chaos run's map, rewards or Save Data screens, and up
 by hand there and back afterwards. Chaos mode already plays the whole run, so Story starts it on the stage's Team
 Formation and Chaos returns to Story on the chapter map. Only a run Story started goes back, and that run never spends
 or deletes anything its settings would, whatever the saved Chaos settings say. A stage Story reaches again straight after
-a hand-back was not cleared, so Story stops there rather than hand it over in a loop.
+a hand-back was not cleared, so Story stops there rather than hand it over in a loop. With a Daily Chaos Run Limit set, Story
+stops on the stage instead once that many Chaos runs have finished since the daily reset, since the hand-over starts another.
 """
 
 import re
 
 from ok import Logger
 
-from src.en import guard_health
+from src.en import chaos_day, guard_health
 from src.en.dashboard import give_up
 from src.en.etched_memory import ENTER_MEMORY_END
 from src.en.handlers import insert_before, loaded, register, wrap
@@ -81,6 +82,10 @@ TAG = "story relay settings"
 NO_CHAOS = "Story reached a Chaos stage, but Chaos mode is not in the task list. Play the stage in Chaos mode, then start Story again."
 NO_STORY = "The Chaos stage is cleared, but Story mode is not in the task list. Start Story to play on."
 SAME_STAGE = "Story reached the same Chaos stage again after Chaos mode handed the chapter back, so the run did not clear it. Check the game, then press Start again."
+AT_LIMIT = ("Story stopped on a Chaos stage with nothing pressed: {runs} Chaos runs have finished since the daily reset, and the "
+            "Daily Chaos Run Limit is {limit}. Start Story again after the reset, or raise the limit.")
+UNREAD_COUNT = ("Story stopped on a Chaos stage with nothing pressed: the count of today's Chaos runs could not be read, and the Daily "
+                "Chaos Run Limit is {limit}. Set the limit to 0 to hand the stage over anyway.")
 
 _patched = False
 
@@ -176,13 +181,26 @@ def handle_story_chaos_stage(task):
         task: Story mode, whose `all_texts` and `frame` hold the current screen.
 
     Returns:
-        True when the run has been handed over, or Story stopped instead, which claims the frame.
+        True when the run has been handed over, or Story stopped instead, which claims the frame. A stop at the Daily Chaos
+        Run Limit is an expected end and leaves the Result at Done.
     """
-    if not chaos_formation(task) or filled_slots(task) != len(TEAM_SLOTS):
+    if not chaos_formation(task):
+        # One of a Chaos stage's captions read without the other is still that stage, whose Enter waits for a full read. A
+        # battle's formation can read the no-Save-Data line, so that one alone is not enough.
+        return team_formation(task) and (text_in_region(task, CHAOS_MISSIONS, CHAOS_MISSIONS_REGION) is not None
+                                         or text_in_region(task, SAVE_LIMIT, SAVE_LIMIT_REGION) is not None)
+    if filled_slots(task) != len(TEAM_SLOTS):
         return False
     stage = stage_shown(task)
     if vars(task).get(RETURNED) == stage:
         return stop(task, SAME_STAGE)
+    limit = chaos_day.limit_of(task)
+    if limit:
+        runs = chaos_day.runs_today()
+        if runs is None:
+            return stop(task, UNREAD_COUNT.format(limit=limit))
+        if runs >= limit:
+            return stop(task, AT_LIMIT.format(runs=runs, limit=limit), failed=False)
     chaos = mode_named(task, CHAOS_MODE)
     if chaos is None:
         return stop(task, NO_CHAOS)

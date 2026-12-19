@@ -15,6 +15,7 @@ from ok.ui.qt.kit.buttons import Button
 from ok.ui.qt.kit.labels import Label
 
 from src.en import row_hints
+from src.en.chaos_day import LIMIT_SETTING
 from src.en.framework import import_ui
 from src.en.etched_memory import ENTER_MEMORY_END, ETCHED_MEMORY, MEMORY_BONUS, MEMORY_CARD
 from src.en.meditation import MEDITATE
@@ -28,12 +29,13 @@ from src.en.zero_system import CODEX, CODEX_MERGE, CODEX_SEASON, MAX_MERGES
 logger = Logger.get_logger(__name__)
 
 # The settings shown first and never folded, in this order: the lead combatant and the loot claim, then the run, then the rest of
-# the party, then what rerolls the Chaos start page. Chaos claims through the first loot key and Sortie through the second. The last
-# row is all of Daily's.
+# the party, then what rerolls the Chaos start page. Chaos claims through the first loot key and Sortie through the second. The
+# next row is all of Daily's, and the last is Story's.
 TOP = [FARMED_COMBATANT, DRAFTED_COMBATANT, "领取奖励(只使用验证卡)", "领取奖励", "几轮后停止(0为不停止)", "第几层boss前自动暂停", "只打第一层",
        "主战员优先级", "拉黑主战员", SORTIE_LEVEL, HARDCORE, RISK_PICKS,
        SAVE_LIMIT_KEY, REOBSERVE, MODIFIER_BLACKLIST, "刷初始卡牌", "刷空档",
-       GARDEN_CAFE, CAFE_ORDER, POLICY_OFFICE, OBJECTIVE_REWARDS, EXCURSIONS]
+       GARDEN_CAFE, CAFE_ORDER, POLICY_OFFICE, OBJECTIVE_REWARDS, EXCURSIONS,
+       LIMIT_SETTING]
 # Header title -> the settings folded under it, in the order they are shown. Both modes share the lists and a card draws only
 # the keys it carries, so a section with none of them is not drawn. A key in neither list stays above everything.
 SECTIONS = [

@@ -358,6 +358,10 @@ msgstr "Spend Aether in Simulation"
 msgid "Aether to Keep"
 msgstr "Aether to Keep"
 
+# Story's own setting, an English key for the same reason.
+msgid "Daily Chaos Run Limit"
+msgstr "Daily Chaos Run Limit"
+
 msgid "Sortie Level"
 msgstr "Sortie Level"
 

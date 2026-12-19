@@ -9,6 +9,7 @@ from ok import Logger
 from ok.util.config import Config
 from ok.util.file import get_relative_path, read_json_file, write_json_file
 
+from src.en import chaos_day
 from src.en.desire import DEFAULT_FACTION, FACTIONS
 from src.en.etched_memory import BONUSES, ENTER_MEMORY_END, ETCHED_MEMORY, KEEP_BONUS, MEMORIES, MEMORY_BONUS
 from src.en.game_data import CARDS, COMBATANTS, EQUIPMENT, RISK_MODIFIERS, SORTIE_LEVELS
@@ -334,6 +335,12 @@ def reshape(task):
 
     for key in DROPPED:
         task.default_config.pop(key, None)
+
+    # Story declares no setting of its own, so its one row is added by mode. Like Smart Card Play it needs no migration.
+    if type(task).__name__ == chaos_day.STORY_MODE:
+        task.default_config[chaos_day.LIMIT_SETTING] = 0
+        task.config_type[chaos_day.LIMIT_SETTING] = {"min": 0}
+        task.config_description[chaos_day.LIMIT_SETTING] = chaos_day.LIMIT_DESCRIPTION
 
     for key, text in DESCRIPTIONS.items():
         if key in task.default_config:

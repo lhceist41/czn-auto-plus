@@ -382,8 +382,11 @@ class TestSeasonSections(unittest.TestCase):
         laid_out = sections.LAID_OUT
         self.assertEqual(len(laid_out), len(set(laid_out)))
         shown = set()
-        for name in ("ChaosMode", "SortieMode"):
-            task = reshaped({key: "" for key in declared_keys(name)})
+        for name in MODE_FILES:
+            # Named as the mode, since Story's own row is added by mode name.
+            task = type(name, (FakeTask,), {})()
+            task.default_config = {key: "" for key in declared_keys(name)}
+            overrides.reshape(task)
             shown |= {key for key in task.default_config if not key.startswith("_") and not task.config_type.get(key, {}).get("hidden")}
         self.assertEqual(set(), shown - set(laid_out) - {upload.ROW_KEY})
         # Upstream's Daily rows keep their place for a later port. This fork's Daily carries none of them yet, so none is drawn.

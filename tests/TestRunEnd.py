@@ -720,13 +720,13 @@ class TestInstall(unittest.TestCase):
         """The registered installs carry the debug hold, which the app's own apply sequence leaves out."""
         names = self.lists["utils_chaos"]
         self.assertEqual(1, names.count("finish_last_run"))
-        self.assertEqual(["handle_remote", "restore_stuck_clock", "stop_when_stuck", "check_game_language", "handle_run_menu",
+        self.assertEqual(["handle_remote", "restore_stuck_clock", "count_chaos_runs", "stop_when_stuck", "check_game_language", "handle_run_menu",
                           "handle_story_chapter_map", "finish_last_run", "handle_auto_stop"], names[:names.index("handle_auto_stop") + 1])
         replayed = whole_list_replay()
         self.assertEqual([], replayed["failed"])
         app = replayed["names"]["ChaosMode"]
-        self.assertEqual(["restore_stuck_clock", "stop_when_stuck", "check_game_language", "handle_run_menu", "handle_story_chapter_map",
-                          "finish_last_run", "handle_auto_stop"], app[:app.index("handle_auto_stop") + 1])
+        self.assertEqual(["restore_stuck_clock", "count_chaos_runs", "stop_when_stuck", "check_game_language", "handle_run_menu",
+                          "handle_story_chapter_map", "finish_last_run", "handle_auto_stop"], app[:app.index("handle_auto_stop") + 1])
         for mode in ("SortieMode", "StoryMode"):
             with self.subTest(mode):
                 self.assertNotIn("finish_last_run", replayed["names"][mode])

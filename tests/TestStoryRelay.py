@@ -428,17 +428,25 @@ class TestHandOver(Relay):
                 self.assertEqual([], self.journal)
                 self.assertFalse(hasattr(self.chaos, story_relay.RELAYED))
 
-    def test_a_formation_missing_either_chaos_caption_is_left_to_story(self):
+    def test_a_formation_missing_one_chaos_caption_is_held_with_nothing_pressed(self):
+        """Held, the frame never reaches the formation's Enter, and a read that stays partial ends at the stuck stop."""
         stages = (
             ("Chapter 1", CHAOS_FORMATION, ("Chaos Missions", "存储数据保存上限")),
-            ("Chapter 2", CHAPTER_2_CHAOS_FORMATION, ("Chaos Missions", "无法获得存储数据")),
+            ("Chapter 2", CHAPTER_2_CHAOS_FORMATION, ("无法获得存储数据",)),
         )
         for chapter, screen, captions in stages:
             for caption in captions:
                 with self.subTest(chapter=chapter, missing=caption):
                     self.story.show([box for box in screen if box[0] != caption], frame_with("team_chaos_dimmed"))
-                    self.assertFalse(story_relay.handle_story_chaos_stage(self.story))
+                    self.assertTrue(story_relay.handle_story_chaos_stage(self.story))
                     self.assertEqual([], self.journal)
+                    self.assertFalse(hasattr(self.chaos, story_relay.RELAYED))
+
+    def test_a_formation_reading_only_the_no_save_data_line_is_left_to_story(self):
+        """A battle's formation can read that line too, so it alone is no Chaos stage."""
+        self.story.show([box for box in CHAPTER_2_CHAOS_FORMATION if box[0] != "Chaos Missions"], frame_with("team_chaos_dimmed"))
+        self.assertFalse(story_relay.handle_story_chaos_stage(self.story))
+        self.assertEqual([], self.journal)
 
     def test_a_short_chaos_team_is_stopped_by_story_and_never_handed_over(self):
         """The short-team stop runs first, and the hand-over would decline the frame even if it did not."""

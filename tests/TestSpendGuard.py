@@ -1706,7 +1706,7 @@ class TestWholeLists(unittest.TestCase):
                 self.assertEqual(names.index("stop_when_stuck") + 1, names.index("check_game_language"))
                 self.assertEqual(names.index("check_game_language") + 1, names.index("handle_run_menu"))
                 before = names[:names.index("stop_when_stuck")]
-                self.assertTrue(set(before) <= {"handle_remote", "restore_stuck_clock"}, before)
+                self.assertTrue(set(before) <= {"handle_remote", "restore_stuck_clock", "count_chaos_runs"}, before)
 
     def test_a_run_held_on_a_menu_still_says_so_at_a_minute_and_stops_at_five(self):
         held = self.guarded["held"]
