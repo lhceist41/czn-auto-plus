@@ -3,12 +3,15 @@
 Story already presses Enter on a mission's detail and formation and Confirm on its result, but nothing took it from
 the Story hub to the list, and on the list it tapped whatever play arrow it saw first, the Promotion Mission's included.
 The game moves the arrow to the next open card after a clear and scrolls it into view, so the arrow alone says which
-mission is next. Each mission is started at most twice a run, so a lost fight is tried once more and never forever. A
-list or a mission's detail on any tab but NORMAL, a card Story cannot name, a lock, the growth tutorial and a list with
-nothing open stop the run with nothing pressed. Where a detail's panel covers the tabs, its Enter is pressed only on a
-detail Story opened from a list it read on NORMAL; any other such detail is closed by its X so the list's tab can read.
+mission is next. Where the Promotion Missions callout hides that card's label and arrow, the card's gold frame marks it
+and the label left of it names it. Each mission is started at most twice a run, so a lost fight is tried once more and
+never forever. A list or a mission's detail on any tab but NORMAL, a card Story cannot name, a lock, the growth tutorial
+and a list with nothing open stop the run with nothing pressed. Where a detail's panel covers the tabs, its Enter is
+pressed only on a detail Story opened from a list it read on NORMAL; any other such detail is closed by its X so the
+list's tab can read.
 """
 
+import functools
 import re
 import time
 from pathlib import Path
@@ -16,7 +19,7 @@ from pathlib import Path
 import numpy as np
 from ok import Logger
 
-from src.en.handlers import insert_before, register
+from src.en.handlers import HANDLER_LIST, insert_before, loaded, register
 from src.en.runs import forgetting, stop
 from src.en.screen import centre_of, frame_of, in_region, text_in_region
 from src.en.story import find_icon, grey, tap
@@ -89,6 +92,26 @@ PROMOTION = "promotion"
 PROMOTION_DONE = "complete"
 PROMOTION_REGION = (0.0, 0.38, 1.0, 0.60)
 REQUIREMENT = re.compile(r"requires\s*lv\.?\s*\d+")
+# That right-edge callout stays put while the cards scroll under it, its left edge at x 0.776 on Chapter 4's list with
+# either B1 or B2 next, so it hides the label and arrow of a card whose caption sits between about 0.67 and 0.75. Each
+# card's caption reads above it at y 0.436, with the label 0.108 to its right (B1 at 0.573 under 0.465) and the card's
+# left edge 0.059 to its left. OCR reads the caption as `Batle Missions` now and then.
+CALLOUT_REGION = (0.85, 0.44, 1.0, 0.56)
+CALLOUT_LEFT = 0.776
+CAPTION_ROW = (0.0, 0.40, 1.0, 0.47)
+CAPTION = re.compile(r"bat\w*missions")
+LABEL_OFFSET = 0.108
+# The part of a covered card checked and tapped: from just inside its left edge to just short of the callout, and no
+# narrower than `CARD_SHOWING`. The label of the card left of it reads between 0.22 and 0.08 left of its caption.
+CARD_INSET = 0.045
+CALLOUT_GAP = 0.006
+CARD_SHOWING = 0.03
+LEFT_LABEL = (0.22, 0.08)
+# The game frames the next open card in cream gold, which stands in for the arrow under the callout. On the captures
+# every column of an open B2's uncovered part has a lit pixel in the band above it and the band below it, no column of
+# a locked B2 under the same callout does, and a cleared card's gold stars reach only the lower band.
+FRAME_BANDS = ((0.44, 0.48), (0.53, 0.565))
+FRAME_LIT = 0.8
 # The forced growth tutorial a mission's formation raises when the team is under the recommended level.
 GROWTH = "Some Combatants do not meet the"
 SCREEN = (0.0, 0.0, 1.0, 1.0)
@@ -109,6 +132,9 @@ PENDING = "_en_mission_pending"
 OPENED_ON_NORMAL = "_en_mission_opened_on_normal"
 PANEL_CLOSED = "_en_mission_panel_closes"
 MARKS = (STARTS, HUB_TAPPED, PENDING, OPENED_ON_NORMAL, PANEL_CLOSED)
+# Story's own entrance tap, and what marks the wrapper that spends the mark when it taps off NORMAL.
+ENTRANCE = "handle_enter_story_or_battle"
+SPENDS_MARK = "_en_spends_mission_mark"
 
 GROWTH_STOP = ("Story stopped: the game wants a combatant levelled up first (Some Combatants do not meet the recommended "
                "level). Level the team up, then start Story again.")
@@ -336,6 +362,66 @@ def missions_read(task):
     return [mission for _, mission in cards]
 
 
+def framed(frame, left, right, band):
+    """Measure how much of a stretch of a card has the next card's gold frame in a band above or below it.
+
+    Args:
+        frame: The current capture.
+        left: Where the stretch starts, as a screen fraction.
+        right: Where it ends.
+        band: The band's `(top, bottom)` as screen fractions.
+
+    Returns:
+        The share of the stretch's columns with a lit pixel in the band, 0.0 to 1.0.
+    """
+    height, width = frame.shape[:2]
+    patch = frame[int(band[0] * height):int(band[1] * height), int(left * width):int(right * width)].astype(np.int16)
+    if patch.size == 0:
+        return 0.0
+    blue, green, red = patch[..., 0], patch[..., 1], patch[..., 2]
+    lit = (red >= 235) & (green >= 220) & (red - blue >= 25)
+    return float(lit.any(axis=0).mean())
+
+
+def card_under_callout(task, frame):
+    """Find the next open card when the Promotion Missions callout hides its label and arrow.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+        frame: The current capture, or None when there is none.
+
+    Returns:
+        `(point, mission)`, the middle of the card's uncovered part and the mission after the label read left of it,
+        with mission None when that label reads as none or several. None unless the callout reads, a card's caption
+        puts its label under it with no label read there, and its uncovered part carries the gold frame, and None
+        when the card left of it reads B6, since the Promotion Mission follows B6.
+    """
+    if frame is None or not any(PROMOTION in box.name.casefold() for box in task.all_texts
+                                if in_region(box, CALLOUT_REGION, task.width, task.height)):
+        return None
+    labels = [(centre_of(box, task.width, task.height)[0], mission_of(box.name)) for box in task.all_texts
+              if in_region(box, CARD_ROW, task.width, task.height) and mission_of(box.name)]
+    for box in task.all_texts:
+        if not (in_region(box, CAPTION_ROW, task.width, task.height)
+                and CAPTION.fullmatch(box.name.casefold().replace(" ", ""))):
+            continue
+        x = centre_of(box, task.width, task.height)[0]
+        left, right = x - CARD_INSET, CALLOUT_LEFT - CALLOUT_GAP
+        if x + LABEL_OFFSET < CALLOUT_LEFT or right - left < CARD_SHOWING:
+            continue
+        if any(x < at <= x + LEFT_LABEL[0] for at, _ in labels):
+            return None
+        if any(framed(frame, left, right, band) < FRAME_LIT for band in FRAME_BANDS):
+            return None
+        before = [mission for at, mission in labels if x - LEFT_LABEL[0] <= at <= x - LEFT_LABEL[1]]
+        if "B6" in before:
+            return None
+        point = ((left + right) / 2, (CARD_ROW[1] + CARD_ROW[3]) / 2)
+        # Still an open card, so a run that cannot name it must stop as failed, never as done.
+        return (point, f"B{int(before[0][1]) + 1}") if len(before) == 1 else (point, None)
+    return None
+
+
 def stop_off_normal(task, tab):
     """Stop Story on a list or detail whose tab does not read NORMAL, with nothing pressed.
 
@@ -358,7 +444,7 @@ def settled(task, reading):
 
     Args:
         task: Story mode.
-        reading: What the list says this pass, such as `("start", "B2")`.
+        reading: What the list says this pass, such as `("start", "B2", False)`.
 
     Returns:
         True once the reading has held, which also forgets it so the next action waits afresh.
@@ -436,6 +522,9 @@ def handle_mission_list(task):
     point = find_icon(frame, ARROW_IMAGE, ARROW_MATCH, CARD_ROW, grey)
     label = label_by(task, point) if point is not None else None
     mission = mission_of(label.name) if label is not None else None
+    covered = card_under_callout(task, frame) if point is None else None
+    if covered is not None:
+        point, mission = covered
     starts = vars(task).get(STARTS, {}).get(mission, 0)
     # Only what decides the action, so a card label OCR reads on one pass and misses on the next cannot hold off the stop.
     if tab != LIST_TAB:
@@ -447,7 +536,8 @@ def handle_mission_list(task):
     elif starts >= MAX_STARTS:
         reading = ("retried", mission)
     else:
-        reading = ("start", mission)
+        # With how the card was found, so a covered reading waits out its own settle after an arrow reading of the same card.
+        reading = ("start", mission, covered is not None)
     if not settled(task, reading):
         return True
     if reading[0] == "tab":
@@ -460,16 +550,22 @@ def handle_mission_list(task):
         return stop(task, f"Battle Missions: no open mission is left on the list (cards read: {cards or 'none'}). The rest "
                           f"are cleared or locked.{promotion_waiting(task)} Story stopped.", failed=False)
     if reading[0] == "unknown":
+        if covered is not None:
+            return stop(task, "Battle Missions: the next open card is under the Promotion Missions callout, and the card "
+                              "left of it has no label Story could read, so it cannot tell which mission it is. Story "
+                              "leaves it to you and stopped.")
         name = f"reads '{label.name.strip()}'" if label is not None else "has no label Story could read"
         return stop(task, f"Battle Missions: the next open card {name}, not B1 to B6, so it may be the Promotion Mission. "
                           "Story leaves it to you and stopped.")
     if reading[0] == "retried":
-        return stop(task, f"Battle Missions: {mission} was started {starts} times this run and is still open, so the fight "
-                          "was likely lost. Strengthen the team, then start Story again.")
+        # A detail that ignored its Enter and was closed again counts as a start with no fight, so neither is certain.
+        return stop(task, f"Battle Missions: {mission} was started {starts} times this run and is still open, so its fight "
+                          "was likely lost or did not begin. Strengthen the team or check the game, then start Story again.")
     count = vars(task).setdefault(STARTS, {})
     count[mission] = starts + 1
     setattr(task, OPENED_ON_NORMAL, True)
-    task.log_info(f"Battle Missions: starting {mission} (attempt {starts + 1} of {MAX_STARTS})")
+    where = ", its card under the Promotion Missions callout" if covered is not None else ""
+    task.log_info(f"Battle Missions: starting {mission} (attempt {starts + 1} of {MAX_STARTS}){where}")
     tap(task, point)
     return True
 
@@ -479,7 +575,8 @@ def handle_list_off_normal(task):
 
     Keeps Story's own arrow tap off the list unless its NORMAL tab is selected. `handle_mission_list` takes only a pass
     where OCR reads the list's title and NORMAL caption. Any other pass reaches `handle_enter_story_or_battle`, whose
-    template matches the arrow even on a list still fading in, and it taps at once.
+    template matches the arrow even on a list still fading in, and it taps at once; `spending_the_mark` then drops the
+    mark unless that pass read NORMAL.
 
     A detail whose panel hides the tabs counts as NORMAL once, for its Enter, when Story opened it from a list it read on
     NORMAL. Any other detail whose tab does not read is closed by its X, up to `PANEL_CLOSES` times before the list reads
@@ -536,6 +633,32 @@ def handle_detail_off_normal(task):
     return handle_list_off_normal(task)
 
 
+def spending_the_mark(entrance):
+    """Wrap Story's entrance tap so a tap on a pass whose tab did not read NORMAL spends the mark of a card opened on NORMAL.
+
+    The tap takes whatever play arrow its template finds, also on a list still fading in whose tab reads nothing yet. The
+    detail that tap opens could be on any tab, so it is closed and read again rather than entered.
+
+    Args:
+        entrance: Story's entrance tap as its handler list holds it.
+
+    Returns:
+        The wrapper, under the same name.
+    """
+    @functools.wraps(entrance)
+    def entering(task):
+        if not vars(task).get(OPENED_ON_NORMAL):
+            return entrance(task)
+        normal = selected_tab(task, frame_of(task)) == LIST_TAB
+        tapped = entrance(task)
+        if tapped and not normal:
+            vars(task).pop(OPENED_ON_NORMAL, None)
+        return tapped
+
+    setattr(entering, SPENDS_MARK, True)
+    return entering
+
+
 def install():
     """Put the stops ahead of every Story handler that could press past them, and the hub and list ahead of Story's entrance tap."""
     # Ahead of the centred Confirm and the close-page tap, which would press a lock popup or the tutorial away.
@@ -546,6 +669,13 @@ def install():
     # A list or detail on another tab is kept from Story's entrance tap and its Enter, either of which starts the mission.
     insert_before("handle_enter_story_or_battle", handle_list_off_normal, only=("utils_story",))
     insert_before("handle_enter", handle_detail_off_normal, only=("utils_story",))
+    # In Story's list alone, by position: `handlers.wrap` would also swap it into any other mode's list holding it.
+    handlers = getattr(loaded("utils_story"), HANDLER_LIST, None) or []
+    for index, handler in enumerate(handlers):
+        if getattr(handler, "__name__", None) == ENTRANCE:
+            if not getattr(handler, SPENDS_MARK, False):
+                handlers[index] = spending_the_mark(handler)
+            break
 
 
 def apply():

@@ -146,6 +146,18 @@ LIST_CH4_B1 = (
     ("ng wills. When no one backs", 0.093, 0.547), ("Missions", 0.93, 0.517), ("resolve blooms like a lotus in the", 0.109, 0.584),
     ("0/18", 0.538, 0.932), ("NORMAL", 0.703, 0.933), ("HARD", 0.882, 0.932),
 )
+# Chapter 4's list after B1 was won: B2 is open, but the Promotion Missions callout at the screen's right edge covers its
+# label and arrow, so the only label read is B1's.
+LIST_CH4_B2_COVERED = (
+    ("Battle Missions", 0.151, 0.046), ("N", 0.276, 0.024), ("Chapter 3", 0.403, 0.04), ("N", 0.446, 0.023),
+    ("Chapter 4", 0.605, 0.04), ("N", 0.649, 0.023), ("D", 0.746, 0.043), ("N", 0.973, 0.031),
+    ("04 Blooming Resolve", 0.179, 0.456), ("Battle Missions", 0.465, 0.436), ("Battle Missions", 0.731, 0.437),
+    ("美Battle", 0.967, 0.434), ("B1", 0.573, 0.504), ("Promotion", 0.918, 0.482), ("Clashing wills. When no one backs", 0.187, 0.547),
+    ("🌟🌟🌟", 0.441, 0.522), ("Missions", 0.926, 0.517), ("down, resolve blooms like a lotus in the", 0.202, 0.584),
+    ("mud.", 0.086, 0.623), ("3/18", 0.539, 0.932), ("NORMAL", 0.703, 0.933), ("HARD", 0.882, 0.932),
+)
+# Where Story taps B2 on that list: the middle of the part the callout leaves showing.
+COVERED_B2 = (0.728, 0.505)
 # B1's result.
 RESULT_B1 = (
     ("Lv.06", 0.61, 0.114), ("+400", 0.868, 0.122), ("(800/1500)", 0.931, 0.122), ("MVP", 0.087, 0.2),
@@ -171,13 +183,14 @@ CROPS = {
     "mission_detail_tabs": (960, 0), "mission_title_bar": (0, 0), "mission_title_tutorial": (0, 0),
     "story_hub_title_bar": (0, 0), "chapter_node_title_bar": (0, 0), "mission_list_ch4": (500, 0), "mission_tabs_ch4": (960, 0),
     "mission_detail_ch4_b1": (500, 0), "mission_detail_ch4_tabs": (960, 0), "mission_list_ch4_b1": (500, 0), "mission_tabs_ch4_b1": (960, 0),
+    "mission_list_ch4_b2_covered": (470, 0), "mission_tabs_ch4_b2_covered": (960, 0), "mission_list_ch4_b2_locked_covered": (470, 0),
 }
 # The difficulty tabs under each list crop, NORMAL selected: plain, under the tutorial's dimming, and under a window. A
 # detail's panel covers the HARD and ABYSS pills with its Enter, so only NORMAL's shows there.
 TAB_ROWS = {"mission_list_tutorial": "mission_tabs_tutorial", "mission_list_b2": "mission_tabs_normal",
             "mission_list_cleared": "mission_tabs_normal", "mission_detail_b2": "mission_detail_tabs",
             "mission_list_ch4": "mission_tabs_ch4", "mission_detail_ch4_b1": "mission_detail_ch4_tabs",
-            "mission_list_ch4_b1": "mission_tabs_ch4_b1"}
+            "mission_list_ch4_b1": "mission_tabs_ch4_b1", "mission_list_ch4_b2_covered": "mission_tabs_ch4_b2_covered"}
 ONLY_ENTER = (("进入", 0.817, 0.931),)
 # Each tab's pill as pixel x ranges of equal width, centred on its caption.
 PILLS = {"NORMAL": (830, 1175), "HARD": (1178, 1523), "ABYSS": (1523, 1868)}
@@ -504,6 +517,9 @@ class TestList(Clocked):
         self.assertEqual(2, len(self.story.taps))
         self.assertFalse(self.story.enabled)
         self.assertIn("B2 was started 2 times this run and is still open", self.story.notifications[0])
+        # A start whose detail ignored Enter and was closed again ran no fight, so the stop does not claim one was lost.
+        self.assertIn("its fight was likely lost or did not begin. Strengthen the team or check the game",
+                      self.story.notifications[0])
 
     def test_a_card_not_labelled_b1_to_b6_is_left_alone(self):
         frame = frame_with("mission_list_b2")
@@ -1081,10 +1097,9 @@ class TestStoryList(StoryList):
         """Even a mode holding every handler they go in front of."""
         module = types.ModuleType("utils_sortie")
         module.PAGE_HANDLERS = [utils.handle_center_confirm, utils.handle_enter, utils_story.handle_enter_story_or_battle]
-        held = sys.modules.get("utils_sortie")
-        sys.modules["utils_sortie"] = module
-        self.addCleanup(sys.modules.__setitem__, "utils_sortie", held)
-        battle_missions.install()
+        # Taken back out afterwards when it was not loaded before, rather than left behind as None.
+        with mock.patch.dict(sys.modules, {"utils_sortie": module}):
+            battle_missions.install()
         self.assertEqual(["handle_center_confirm", "handle_enter", "handle_enter_story_or_battle"],
                          [handler.__name__ for handler in module.PAGE_HANDLERS])
 
@@ -1260,7 +1275,7 @@ class TestCoveredTabs(StoryList):
 
     def test_a_tab_read_off_normal_drops_the_mark_so_a_covered_detail_is_closed_not_entered(self):
         """One pass of a list on HARD, read whole, with its title missed, or with only its tab row drawn so that upstream's
-        arrow tap takes it, and the next covered detail never gets Enter."""
+        arrow tap takes it, or of a list on ABYSS with its title missed, and the next covered detail never gets Enter."""
         hard = pills_moved(self.list, "HARD", "ABYSS")
         # Chapter 3's bar, where the pills stay when no caption reads.
         fading = np.zeros_like(hard)
@@ -1270,6 +1285,8 @@ class TestCoveredTabs(StoryList):
         for name, texts, frame, handler in (
                 ("read whole", LIST_CH4_B1, hard, "handle_mission_list"),
                 ("title missed", replaced(LIST_CH4_B1, "Battle Missions", None), hard, "handle_list_off_normal"),
+                ("ABYSS, title missed", replaced(LIST_B2, "Battle Missions", None),
+                 pills_moved(frame_with("mission_list_b2"), "NORMAL", "ABYSS"), "handle_list_off_normal"),
                 ("only the tab row drawn", (), fading, "handle_enter_story_or_battle")):
             with self.subTest(list=name):
                 self.setUp()
@@ -1328,6 +1345,219 @@ class TestCoveredTabs(StoryList):
         setattr(self.story, battle_missions.PANEL_CLOSED, 1)
         self.story.disable()
         self.assertFalse({battle_missions.OPENED_ON_NORMAL, battle_missions.PANEL_CLOSED} & set(vars(self.story)))
+
+    def test_storys_own_tap_on_a_pass_whose_tab_reads_nothing_spends_the_mark(self):
+        """A list fading in whose tab, title and captions all miss, where upstream's template still finds an arrow: the
+        detail that tap opens could be on any tab, so it is closed, never entered."""
+        self.with_arrow_feature(LIVE_CH4_B1_ARROW)
+        self.open_from_the_list()
+        blank = np.zeros_like(self.list)
+        self.assertIsNone(battle_missions.selected_tab(self.story.show(()), blank))
+        self.assertFalse(battle_missions.mission_screen(self.story, blank, None))
+        self.assertEqual("handle_enter_story_or_battle", self.one_pass((), blank))
+        self.assertTappedAt(LIVE_CH4_B1_ARROW)
+        self.assertNotIn(battle_missions.OPENED_ON_NORMAL, vars(self.story))
+        self.story.taps = []
+        claimed = [self.one_pass(DETAIL_CH4_B1, self.detail) for _ in range(3)]
+        self.assertEqual(["handle_detail_off_normal"] * 3, claimed)
+        self.assertEqual([battle_missions.PANEL_CLOSE], self.taps())
+        self.assertTrue(self.story.enabled)
+
+    def test_a_pass_whose_tab_reads_nothing_and_that_nothing_taps_keeps_the_mark(self):
+        """The transition between the card tap and its detail reads no tab either, and must not cost the mark."""
+        self.open_from_the_list()
+        blank = np.zeros_like(self.list)
+        # Up to Story's entrance tap only: in a full run other modules' installs put handlers behind it that this
+        # stand-in Story cannot serve, and none of them touches the mark.
+        through_entrance = self.module.PAGE_HANDLERS[:self.names().index(battle_missions.ENTRANCE) + 1]
+        self.story.show((), blank)
+        self.assertFalse(any(handler(self.story) for handler in through_entrance))
+        self.assertEqual([], self.story.taps)
+        self.assertIn(battle_missions.OPENED_ON_NORMAL, vars(self.story))
+        self.assertEqual("handle_enter", self.one_pass(DETAIL_CH4_B1, self.detail))
+        self.assertTappedAt(ENTER)
+
+    def test_storys_own_tap_is_wrapped_once_in_storys_list_alone(self):
+        entrance = self.module.PAGE_HANDLERS[self.names().index(battle_missions.ENTRANCE)]
+        self.assertTrue(getattr(entrance, battle_missions.SPENDS_MARK, False))
+        self.assertIs(utils_story.handle_enter_story_or_battle, entrance.__wrapped__)
+        sortie = types.ModuleType("utils_sortie")
+        sortie.PAGE_HANDLERS = [utils_story.handle_enter_story_or_battle]
+        with mock.patch.dict(sys.modules, {"utils_sortie": sortie}):
+            battle_missions.install()
+        self.assertIs(utils_story.handle_enter_story_or_battle, sortie.PAGE_HANDLERS[0])
+        self.assertIs(entrance, self.module.PAGE_HANDLERS[self.names().index(battle_missions.ENTRANCE)])
+
+
+def covered_by_a_locked_card(frame):
+    """Paint a locked B2 under the callout into the list where B2 is open, from a capture of the same list before B1.
+
+    Both captures have the list scrolled alike, B2's caption read at x 0.731 on each.
+
+    Args:
+        frame: A frame built from `mission_list_ch4_b2_covered`.
+
+    Returns:
+        A copy with B2's stretch, from its left edge to the callout, taken from the locked capture.
+    """
+    frame = frame.copy()
+    locked = frame_with("mission_list_ch4_b2_locked_covered")
+    left, right = int(0.65 * WIDTH), int(battle_missions.CALLOUT_LEFT * WIDTH)
+    frame[470:615, left:right] = locked[470:615, left:right]
+    return frame
+
+
+class TestCardUnderCallout(StoryList):
+    """Chapter 4's list after B1, captured live, where the Promotion Missions callout hides the open B2's label and arrow."""
+
+    def setUp(self):
+        super().setUp()
+        self.list = frame_with("mission_list_ch4_b2_covered")
+
+    def run_list(self, texts, frame, count=5):
+        return [self.one_pass(texts, frame) for _ in range(count) if self.story.enabled]
+
+    def assertStoppedWithNothingTapped(self, texts, frame):
+        claimed = set(self.run_list(texts, frame))
+        self.assertEqual({"handle_mission_list"}, claimed)
+        self.assertEqual([], self.story.taps)
+        self.assertFalse(self.story.enabled)
+
+    def test_the_captured_list_reads_normal_with_no_arrow_and_b1_alone(self):
+        story = self.story.show(LIST_CH4_B2_COVERED)
+        self.assertEqual("NORMAL", battle_missions.selected_tab(story, self.list))
+        self.assertIsNone(battle_missions.find_icon(self.list, battle_missions.ARROW_IMAGE, battle_missions.ARROW_MATCH,
+                                                    battle_missions.CARD_ROW, battle_missions.grey))
+        self.assertEqual(["B1"], battle_missions.missions_read(story))
+
+    def test_the_open_card_under_the_callout_is_started_on_normal(self):
+        claimed = self.run_list(LIST_CH4_B2_COVERED, self.list, 3)
+        self.assertEqual(["handle_mission_list"] * 3, claimed)
+        self.assertTappedAt(COVERED_B2)
+        self.assertLess(self.story.taps[0][0], battle_missions.CALLOUT_LEFT - battle_missions.CALLOUT_GAP)
+        self.assertEqual({"B2": 1}, vars(self.story)[battle_missions.STARTS])
+        self.assertIn("Battle Missions: starting B2 (attempt 1 of 2), its card under the Promotion Missions callout",
+                      self.story.logged)
+        self.assertTrue(self.story.enabled)
+
+    def test_its_covered_detail_then_goes_through_enter(self):
+        """Chapter 4's detail panel covers the tabs, so its Enter rests on the tap having come from the NORMAL list."""
+        self.run_list(LIST_CH4_B2_COVERED, self.list, 3)
+        self.story.taps = []
+        self.assertEqual("handle_enter", self.one_pass(DETAIL_CH4_B1, frame_with("mission_detail_ch4_b1")))
+        self.assertTappedAt(ENTER)
+
+    def test_a_covered_card_is_started_twice_at_most(self):
+        self.run_list(LIST_CH4_B2_COVERED, self.list, 3)
+        self.now += battle_missions.GAP + 1
+        self.run_list(LIST_CH4_B2_COVERED, self.list, 3)
+        self.now += battle_missions.GAP + 1
+        self.run_list(LIST_CH4_B2_COVERED, self.list, 5)
+        self.assertEqual(2, len(self.story.taps))
+        self.assertFalse(self.story.enabled)
+        self.assertIn("B2 was started 2 times this run and is still open", self.story.notifications[0])
+
+    def test_a_locked_card_under_the_callout_is_not_tapped(self):
+        frame = covered_by_a_locked_card(self.list)
+        self.assertIsNone(battle_missions.card_under_callout(self.story.show(LIST_CH4_B2_COVERED), frame))
+        self.assertStoppedWithNothingTapped(LIST_CH4_B2_COVERED, frame)
+        self.assertEqual(["Battle Missions: no open mission is left on the list (cards read: B1). The rest are cleared or "
+                          "locked. A Promotion Mission is on the list. Story does not play it, so it is left to you. "
+                          "Story stopped."], self.story.notifications)
+
+    def test_the_captured_locked_card_has_no_gold_frame(self):
+        """The capture before B1 was won, where B1 still had its arrow and the locked B2 sat under the callout."""
+        story = self.story.show(LIST_CH4_B2_COVERED)
+        locked = frame_with("mission_list_ch4_b2_locked_covered")
+        self.assertIsNone(battle_missions.card_under_callout(story, locked))
+        left, right = 0.731 - battle_missions.CARD_INSET, battle_missions.CALLOUT_LEFT - battle_missions.CALLOUT_GAP
+        for band in battle_missions.FRAME_BANDS:
+            with self.subTest(band=band):
+                self.assertEqual(1.0, battle_missions.framed(self.list, left, right, band))
+                self.assertEqual(0.0, battle_missions.framed(locked, left, right, band))
+
+    def test_a_card_is_tapped_only_where_every_check_holds(self):
+        """No callout read, no label to name the card by, B6 to its left (the Promotion Mission follows B6), its own
+        label read, a caption left of where the callout covers a label or so far right that only a sliver of its card
+        shows, or the tutorial's dimming over the frame. A lit card with no label to name it by is found, unnamed."""
+        def caption_at(x):
+            """The covered card's caption read at `x`, with B1's label still where it reads beside that card."""
+            texts = replaced(replaced(LIST_CH4_B2_COVERED, "Battle Missions", None), "B1", None)
+            return texts + (("Battle Missions", 0.151, 0.046), ("Battle Missions", x, 0.437), ("B1", x - 0.158, 0.504))
+
+        for name, texts, frame, unnamed in (
+                ("no callout", replaced(LIST_CH4_B2_COVERED, "Promotion", None), self.list, False),
+                ("no label left of it", replaced(LIST_CH4_B2_COVERED, "B1", None), self.list, True),
+                ("B6 left of it", replaced(LIST_CH4_B2_COVERED, "B1", "B6"), self.list, False),
+                ("its label read", LIST_CH4_B2_COVERED + (("B2", 0.839, 0.504),), self.list, False),
+                ("caption clear of the callout", caption_at(0.600), self.list, False),
+                ("too little of the card showing", caption_at(0.800), self.list, False),
+                ("dimmed", LIST_CH4_B2_COVERED, dimmed(self.list, 0.5), False)):
+            with self.subTest(list=name):
+                self.setUp()
+                found = battle_missions.card_under_callout(self.story.show(texts), frame)
+                if unnamed:
+                    (x, y), mission = found
+                    self.assertAlmostEqual(COVERED_B2[0], x, delta=0.01)
+                    self.assertAlmostEqual(COVERED_B2[1], y, delta=0.01)
+                    self.assertIsNone(mission)
+                else:
+                    self.assertIsNone(found)
+                self.run_list(texts, frame)
+                self.assertEqual([], self.story.taps)
+                self.assertFalse(self.story.enabled)
+
+    def test_a_lit_covered_card_story_cannot_name_stops_as_failed_with_nothing_tapped(self):
+        """B1's label missed and another card's read instead: the card is open, so the run is no success."""
+        texts = replaced(LIST_CH4_B2_COVERED, "B1", None) + (("B4", 0.300, 0.504),)
+        self.assertEqual(["B4"], battle_missions.missions_read(self.story.show(texts)))
+        with mock.patch.object(battle_missions, "stop", wraps=battle_missions.stop) as stopped:
+            self.assertStoppedWithNothingTapped(texts, self.list)
+        self.assertEqual(1, stopped.call_count)
+        self.assertTrue(stopped.call_args.kwargs.get("failed", True))
+        self.assertEqual(["Battle Missions: the next open card is under the Promotion Missions callout, and the card left "
+                          "of it has no label Story could read, so it cannot tell which mission it is. Story leaves it "
+                          "to you and stopped."], self.story.notifications)
+        self.assertNotIn("no open mission is left", self.story.notifications[0])
+
+    def test_a_covered_reading_after_an_arrow_reading_of_the_same_card_waits_out_its_own_settle(self):
+        """The arrow read B2 on one list and the callout covers B2 on the next: the second is a new reading."""
+        self.one_pass(LIST_B2, frame_with("mission_list_b2"))
+        self.now += battle_missions.SETTLE + 0.1
+        self.assertEqual("handle_mission_list", self.one_pass(LIST_CH4_B2_COVERED, self.list))
+        self.assertEqual([], self.story.taps)
+        self.run_list(LIST_CH4_B2_COVERED, self.list, 2)
+        self.assertTappedAt(COVERED_B2)
+
+    def test_a_cleared_card_under_the_callout_is_not_tapped(self):
+        """LIVE39's cleared B1 painted where B2 shows: its gold stars light part of the band below, nothing above. And
+        B2's own stretch with only the band above it from B1: the band below alone never marks a card."""
+        shift = int((0.731 - 0.465) * WIDTH)
+        left, right = int(0.65 * WIDTH), int(battle_missions.CALLOUT_LEFT * WIDTH)
+        cleared = self.list.copy()
+        cleared[470:615, left:right] = self.list[470:615, left - shift:right - shift]
+        upper = (int(battle_missions.FRAME_BANDS[0][0] * HEIGHT), int(battle_missions.FRAME_BANDS[0][1] * HEIGHT))
+        unframed_above = self.list.copy()
+        unframed_above[upper[0]:upper[1], left:right] = self.list[upper[0]:upper[1], left - shift:right - shift]
+        story = self.story.show(LIST_CH4_B2_COVERED)
+        stretch = (0.731 - battle_missions.CARD_INSET, battle_missions.CALLOUT_LEFT - battle_missions.CALLOUT_GAP)
+        for name, frame in (("cleared card", cleared), ("no frame above", unframed_above)):
+            with self.subTest(frame=name):
+                self.assertEqual(0.0, battle_missions.framed(frame, *stretch, battle_missions.FRAME_BANDS[0]))
+                self.assertIsNone(battle_missions.card_under_callout(story, frame))
+        self.assertEqual(1.0, battle_missions.framed(unframed_above, *stretch, battle_missions.FRAME_BANDS[1]))
+
+    def test_the_promotion_missions_caption_is_never_a_card_caption(self):
+        for name, caption in (("Battle Missions", True), ("Batle Missions", True), ("Batte Missions", True),
+                              ("Promotion Missions", False), ("Promotion complete", False), ("美Battle", False)):
+            with self.subTest(caption=name):
+                self.assertEqual(caption, bool(battle_missions.CAPTION.fullmatch(name.casefold().replace(" ", ""))))
+
+    def test_the_covered_list_on_hard_stops_story_with_nothing_pressed(self):
+        hard = pills_moved(self.list, "HARD", "ABYSS")
+        self.assertEqual("HARD", battle_missions.selected_tab(self.story.show(LIST_CH4_B2_COVERED), hard))
+        self.assertStoppedWithNothingTapped(LIST_CH4_B2_COVERED, hard)
+        self.assertIn("the HARD tab is selected", self.story.notifications[0])
 
 
 if __name__ == "__main__":

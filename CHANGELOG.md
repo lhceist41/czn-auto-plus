@@ -42,6 +42,7 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 - **Story:** started on the Lobby, it now presses the Lobby's Story key, opens the newest chapter from the Story hub and plays on. Before, it stopped at once. With a tutorial guide on the Lobby it stops with nothing pressed, so you can follow the guide first.
 - **Story:** on an account whose story is finished, where the Lobby shows "Chapter 4 Completed", Story started on the Lobby now opens the Story hub and plays the open Battle Missions instead of stopping at once.
 - **Story:** on a chapter where a mission's page covers the difficulty tabs, such as Chapter 4, Story now enters the mission it opened from the NORMAL list. A mission page it did not open itself is closed by its X first, so the list shows which tab is selected.
+- **Story:** when the "Promotion Missions" sign at the right edge of the Battle Missions list covers the next open mission, Story now finds that mission and plays it on NORMAL instead of stopping with "no open mission is left". If it cannot tell which mission that is, it stops and says so instead of reporting the list as done. It still never plays the Promotion Mission itself.
 
 ### From steve's version
 
