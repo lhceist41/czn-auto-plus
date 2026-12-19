@@ -198,6 +198,7 @@ OFFICE_ENTRY = "Ark City's Policy Office"
 POLICY_CARD = "the Policy Office's policy card"
 POLICY_RESULT_CLOSE = "the approved policy's result"
 UNLOCK_POPUP_CANCEL = "the mission unlock popup's 取消"
+CHAIN_CARD_CONFIRM = "the completed policy chain's 确认"
 DOCUMENT_BACK = "the policy document's back arrow"
 OFFICE_BACK = "the Policy Office's back arrow"
 ARK_BACK = "Ark City's back arrow"
@@ -338,6 +339,7 @@ TARGETS = {
     # The result has no caption: a tap on its open middle closes it, kept above where an unlock banner draws its button.
     POLICY_RESULT_CLOSE: (0.500, 0.570),
     UNLOCK_POPUP_CANCEL: None,
+    CHAIN_CARD_CONFIRM: None,
     DOCUMENT_BACK: BACK,
     OFFICE_BACK: BACK,
     ARK_BACK: BACK,
@@ -389,7 +391,7 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               DIFF_LEFT: 3, LOCKED_CLOSE: 2, EFF_MINUS: 10, EFF_PLUS: 10, SIM_ENTER: 2, HIGHER_ENTER: 1, PREP_TICK: 1, PREP_ENTER: 2, AUTO: 2,
               RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3, CHAOS_ENTRY: 3, CHAOS_CARD: 3, PLANET: 3,
               REWARD_INFO: 2, RECORD_CLAIM: 2, RECORD_CLOSE: 3, DETAIL_BACK: 3, MAP_BACK: 3, CHAOS_BACK: 3, ARK_ENTRY: 3, OFFICE_ENTRY: 3,
-              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, UNLOCK_POPUP_CANCEL: 3, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3,
+              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, UNLOCK_POPUP_CANCEL: 3, CHAIN_CARD_CONFIRM: 1, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3,
               GREETING_NEXT: 3, CHAOS_FORMATION_BACK: 3}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
@@ -483,6 +485,11 @@ RANK_TITLE = ("Amusement Park Rank", (0.40, 0.10, 0.60, 0.17))
 RANK_ACHIEVED = re.compile(r"rank\s*\d+\s*achieved", re.I)
 RANK_ACHIEVED_REGION = (0.35, 0.47, 0.65, 0.57)
 RANK_CAPTION = ("点击屏幕关闭窗口", (0.40, 0.90, 0.60, 0.97))
+# Every Rank Up seen so far was free: nothing else read within 0.07 above or below its pill, the card's benefit lines
+# ending at 0.80 over a pill at 0.90. A box there with a digit, or one `press` refuses, is a price, and Daily pays none.
+# Cards stand 0.25 apart.
+RANK_PRICE_HALF_WIDTH = 0.10
+RANK_PRICE_HALF_HEIGHT = 0.07
 # The event's achievements: `Event Special Rewards` at (0.184, 0.045); its second tab lists the ride-level rewards as
 # `Reach [Merry-Go-Round] Level 50`.
 ACHIEVEMENTS_TITLE = ("Event Special Rewards", (0.08, 0.0, 0.30, 0.09))
@@ -699,6 +706,12 @@ UNLOCK_POPUP_LINE = re.compile(r"battlemission\w*hasbeenunlocked", re.ASCII)
 UNLOCK_POPUP_LINE_REGION = (0.25, 0.49, 0.75, 0.53)
 UNLOCK_POPUP_BUTTON = ("取消", (0.28, 0.60, 0.42, 0.66))
 UNLOCK_POPUP_GO = ("Go Now", (0.58, 0.60, 0.75, 0.66))
+# The card the last approval of a policy chain opens: the chain's name at (0.685, 0.345), `<chain> Completed` at
+# (0.767, 0.394), three index lines, `Achievement Reward` at (0.651, 0.703) over its items, and its only button,
+# `确认` at (0.917, 0.918), which leads to Ark City's overview.
+CHAIN_CARD_DONE = ("Completed", (0.55, 0.37, 0.98, 0.42))
+CHAIN_CARD_REWARD = ("Achievement Reward", (0.58, 0.68, 0.72, 0.73))
+CHAIN_CARD_BUTTON = ("确认", (0.87, 0.89, 0.96, 0.95))
 
 # How long the screen may stay one Daily does not know before it stops, and how long a Lobby read stays good for a
 # Lobby whose UI has faded out after a few idle seconds, which OCR reads as nothing but the odd low-confidence scrap:
@@ -1059,7 +1072,7 @@ def new_park():
             "skill_levels": [], "skill_note": None, "happy_presses": 0, "happy_levels": [], "happy_need": None,
             "skill_scrolls": 0, "skill_scrolled": None, "skill_scroll_names": None,
             "rank_checked": None, "rank_wanted": None, "rank_sent": set(), "rank_unmet": set(),
-            "ranked": set(), "rank_pressed": None, "pending": None, "no_rise": Counter(),
+            "ranked": set(), "rank_pressed": None, "rank_priced": False, "pending": None, "no_rise": Counter(),
             "scrolls": 0, "opening_scrolls": 0, "scrolled": None, "scroll_names": None,
             "claims_done": False, "claim_pressed": None, "claim_misses": 0, "ranks": [], "rank_ups": 0,
             "upgrades": 0, "builds": [], "claims": 0, "note": None, "result": None}
@@ -2312,24 +2325,45 @@ def handle_daily_rank_result(task):
     return press_once(task, RANK_RESULT_CLOSE, caption)
 
 
+def rank_price(task, button):
+    """Find a box on, above or below the Rank Up pill that reads as a price, or None."""
+    x, y = centre_of(button, task.width, task.height)
+    for box in getattr(task, "all_texts", None) or []:
+        if box is button:
+            continue
+        box_x, box_y = centre_of(box, task.width, task.height)
+        if (abs(box_x - x) <= RANK_PRICE_HALF_WIDTH and abs(box_y - y) <= RANK_PRICE_HALF_HEIGHT
+                and (re.search(r"\d", box.name) or refused(box.name))):
+            return box
+    return None
+
+
 def handle_daily_rank_screen(task):
-    """Press Rank Up only on the blue pill of an earned Rank, else close the screen.
+    """Press Rank Up only on the blue pill of an earned Rank with no price on it, else close the screen.
 
     The caption is drawn on the next Rank's card whether or not it is earned, and stays on the next, grey card after a rank
-    up, so the caption alone would press it again and again.
+    up, so the caption alone would press it again and again. A price once read keeps the pill unpressed until the screen
+    is reached again, also on a later pass whose read misses it.
     """
     if showing(task, RANK_TITLE) is None:
         return False
-    arrive(task, "rank")
     park = park_state(task)
+    if park["screen"] != "rank":
+        park["rank_priced"] = False
+    arrive(task, "rank")
     now = time.monotonic()
     pressed = park["rank_pressed"]
     if pressed is not None and now - pressed < RANK_WAIT:
         return True
     button = dream_park.rank_up_button(task)
     if park_active(task) and button is not None and dream_park.rank_up_live(frame_of(task), button, task.width, task.height):
-        park["rank_pressed"] = now
-        return press(task, RANK_UP, button)
+        price = rank_price(task, button)
+        if price is not None and not park["rank_priced"]:
+            park["rank_priced"] = True
+            task.log_info(f"not pressing {RANK_UP}: {price.name.strip()!r} reads by its pill, and Daily pays no price for a Rank Up")
+        if not park["rank_priced"]:
+            park["rank_pressed"] = now
+            return press(task, RANK_UP, button)
     if park["emotions"] is not None:
         park["rank_checked"] = park["emotions"][1]
     # Past `RANK_WAIT` the stamp no longer holds a press back, so dropping it here changes nothing on this screen; kept,
@@ -5257,11 +5291,8 @@ def handle_daily_unlock_popup(task):
     return press_settled(task, UNLOCK_POPUP_CANCEL, button)
 
 
-def handle_daily_policy_result(task):
-    """Close the screen an approval opens, counting the approval, with one tap on the open middle of the screen; it has no caption to tap."""
-    if showing(task, POLICY_RESULT) is None or showing(task, OFFICE_TITLE) is None or not chore_in_play(task, POLICIES):
-        return False
-    shown_for = chore_arrive(task, POLICIES, "result")
+def count_stamp(task):
+    """Count the approval whose stamp awaits its outcome, once: on its result, or on the chain card shown instead."""
     policies = run_state(task)["policies"]
     stamp = policies["stamp"]
     if stamp is not None:
@@ -5269,6 +5300,31 @@ def handle_daily_policy_result(task):
         policies["stamp"] = None
         # The next document can read just like this one (the same policy, rewards Daily does not know), and still settles.
         policies["whole"] = policies["whole_since"] = None
+
+
+def handle_daily_chain_card(task):
+    """Close the card a completed policy chain shows by its one 确认, once it has read for `SETTLE` seconds.
+
+    Only inside the policy chore, and only with `Completed` and `Achievement Reward` read in their places; a card that
+    stays after its press stops Daily at the next.
+    """
+    if showing(task, CHAIN_CARD_DONE) is None or showing(task, CHAIN_CARD_REWARD) is None or not chore_in_play(task, POLICIES):
+        return False
+    button = box_in(task, CHAIN_CARD_BUTTON[1], equals(CHAIN_CARD_BUTTON[0]))
+    if button is None:
+        return False
+    if chore_arrive(task, POLICIES, "chain card") < SETTLE:
+        return True
+    count_stamp(task)
+    return press_settled(task, CHAIN_CARD_CONFIRM, button)
+
+
+def handle_daily_policy_result(task):
+    """Close the screen an approval opens, counting the approval, with one tap on the open middle of the screen; it has no caption to tap."""
+    if showing(task, POLICY_RESULT) is None or showing(task, OFFICE_TITLE) is None or not chore_in_play(task, POLICIES):
+        return False
+    shown_for = chore_arrive(task, POLICIES, "result")
+    count_stamp(task)
     # The mission unlock popup takes the tap while it shows, so a pass that reads only part of it waits for the whole.
     if shown_for < UNKNOWN_SECONDS and (showing(task, UNLOCK_POPUP_TITLE) is not None or showing(task, UNLOCK_POPUP_GO) is not None):
         return True
@@ -5396,7 +5452,7 @@ def handle_daily_ark_city(task):
     if (showing(task, ARK_TITLE) is None or box_in(task, ARK_OFFICE[1], lambda text: ARK_OFFICE[0] in text) is None
             or not chore_in_play(task, POLICIES)):
         return False
-    chore_arrive(task, POLICIES, "overview", (ARK_ENTRY, OFFICE_BACK))
+    chore_arrive(task, POLICIES, "overview", (ARK_ENTRY, OFFICE_BACK, CHAIN_CARD_CONFIRM))
     if not chore_active(task, POLICIES):
         return press_settled(task, ARK_BACK)
     return press_settled(task, OFFICE_ENTRY)
@@ -5937,6 +5993,7 @@ PAGE_HANDLERS = [
     handle_daily_sim_list,
     handle_daily_sim_hub,
     handle_daily_sim_in_entry,
+    handle_daily_chain_card,
     handle_daily_policy_result,
     handle_daily_policy_document,
     handle_daily_policy_office,

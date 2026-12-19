@@ -204,9 +204,9 @@ def header_emotions(task):
 def value_readings(text):
     """Give every current/target a Manage box may stand for.
 
-    A box with a slash reads one way. Without one, OCR may have read the slash as `1`, as `80 179` for 80/79: each `1`
-    with one to three digits on either side is a candidate separator, so `1801179` gives 180/179 alone, its other `1`
-    leaving four digits before it.
+    A box with a slash reads one way, also when OCR read the slash as `|`, as `214 |214` for 214/214. Without one, OCR
+    may have read the slash as `1`, as `80 179` for 80/79: each `1` with one to three digits on either side is a candidate
+    separator, so `1801179` gives 180/179 alone, its other `1` leaving four digits before it.
 
     Args:
         text: The box's text.
@@ -214,7 +214,7 @@ def value_readings(text):
     Returns:
         A set of `(value, target)` pairs, empty when the text is no current/target.
     """
-    clean = re.fullmatch(r"(\d+)\s*/\s*(\d+)", text.strip())
+    clean = re.fullmatch(r"(\d+)\s*[/|]\s*(\d+)", text.strip())
     if clean is not None:
         return {(int(clean.group(1)), int(clean.group(2)))}
     digits = text.replace(" ", "")

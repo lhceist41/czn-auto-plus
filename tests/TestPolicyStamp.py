@@ -180,6 +180,24 @@ RESULT_UNLOCKED = (
     ("Affinity", 0.582, 0.923), ("▲ 10", 0.73, 0.925),
 )
 GO_NOW = (0.665, 0.635)
+# The card the second approval of a chain opened, and Ark City's overview its 确认 led to.
+CHAIN_CARD = (
+    ("Calamity Relief Operations", 0.685, 0.345), ("gation Optimization Completed Na", 0.767, 0.394),
+    ("Retain Administrative Index 50 or higher", 0.743, 0.481), ("56/50", 0.927, 0.481),
+    ("Retain Economic Activity 55 or higher", 0.736, 0.554), ("30/55", 0.928, 0.553),
+    ("Retain Public Order Index 55 or higher", 0.736, 0.625), ("51/55", 0.928, 0.625),
+    ("Achievement Reward", 0.651, 0.703), ("=", 0.648, 0.759), ("60", 0.621, 0.840), ("64,000", 0.681, 0.840),
+    ("确认", 0.917, 0.918),
+)
+# The card's `<chain> Completed` line is a marquee: some reads catch only part of it.
+CHAIN_CARD_MARQUEE = tuple((":tedNavigationOptimizationComr", x, y) if text == "gation Optimization Completed Na" else (text, x, y)
+                           for text, x, y in CHAIN_CARD)
+AFTER_CHAIN_CARD = (
+    ("方舟城市", 0.123, 0.047), ("?", 0.170, 0.045), ("N", 0.972, 0.031), ("Main Street", 0.308, 0.244), ("Academy", 0.692, 0.231),
+    ("Vacation Spot", 0.223, 0.480), ("Administrative District", 0.805, 0.454), ("Policy Office +Starshine Diner", 0.286, 0.922),
+    ("Garden Cafe", 0.444, 0.922), ("Research", 0.668, 0.907), ("前", 0.781, 0.869), ("创伤中心", 0.556, 0.924), ("Facility", 0.668, 0.938),
+    ("Nono's Shop", 0.781, 0.923),
+)
 # The Lobby read twice with its waiting policy's caption and no count while one policy waited, the player's name left out.
 LOBBY_CAPTION_ONLY = (
     ("等级", 0.055, 0.049), ("36", 0.055, 0.09), ("N", 0.136, 0.033), ("28%", 0.107, 0.084), ("1/240+", 0.709, 0.048), ("月", 0.846, 0.031),
@@ -1082,6 +1100,157 @@ class TestGreeting(Policies):
         self.assertFalse(daily.handle_daily_greeting(self.task.show(GREETING_FIRST)))
         self.assertIsNone(daily.hard_stop_sign(self.task))
         self.assertEqual([], self.task.clicks)
+
+
+class TestChainCard(Policies):
+    """The card a policy chain shows once its last approval completes it, with `确认` its only button."""
+
+    def setUp(self):
+        super().setUp()
+        self.entered()
+        self.state()["policies"]["approved"] = [("Prediction-based Precision Evasion", "10 Policy Points and indices up 3")] * 2
+
+    def test_the_card_gets_one_confirm_once_it_has_read_and_the_chore_goes_on_from_the_overview(self):
+        self.passes(CHAIN_CARD)
+        self.assertEqual([], self.task.clicks)
+        self.passes(CHAIN_CARD, count=daily.SETTLE)
+        self.assertPressed(daily.CHAIN_CARD_CONFIRM)
+        self.tick(daily.NAV_WAIT)
+        self.passes(AFTER_CHAIN_CARD)
+        self.assertPressed(daily.CHAIN_CARD_CONFIRM, daily.OFFICE_ENTRY)
+        self.assertEqual([], self.task.keys)
+        self.assertEqual(0, self.task.disabled)
+        self.assertNothingForbidden()
+        self.assertEqual(2, len(self.state()["policies"]["approved"]))
+
+    def test_the_approval_the_card_shows_instead_of_its_result_is_counted_once(self):
+        stamp = {"policy": "Stabilization Field Control", "option": "1 Research Note and indices up 2", "at": daily.time.monotonic()}
+        self.state()["policies"]["stamp"] = stamp
+        self.passes(CHAIN_CARD, count=daily.SETTLE + 3)
+        self.assertPressed(daily.CHAIN_CARD_CONFIRM)
+        approved = self.state()["policies"]["approved"]
+        self.assertEqual(3, len(approved))
+        self.assertEqual(("Stabilization Field Control", "1 Research Note and indices up 2"), approved[-1])
+        self.assertIsNone(self.state()["policies"]["stamp"])
+
+    def test_a_marquee_read_missing_completed_presses_nothing_and_the_next_whole_read_still_does(self):
+        """Live, 11 of 31 card reads caught only part of the `Completed` line, between whole ones."""
+        for texts in (CHAIN_CARD, CHAIN_CARD_MARQUEE, CHAIN_CARD_MARQUEE):
+            self.passes(texts)
+        self.assertEqual([], self.task.clicks)
+        self.passes(CHAIN_CARD)
+        self.assertPressed(daily.CHAIN_CARD_CONFIRM)
+        self.passes(CHAIN_CARD_MARQUEE, count=2)
+        self.assertPressed(daily.CHAIN_CARD_CONFIRM)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_reads_no_live_card_has_shown_are_pinned_as_they_are(self):
+        """No capture shows these; the tests pin what Daily does on them today. `Completed` is matched as part of a
+        line, so a `Not Completed` read or a second button still gets the one 确认. A partial card over Ark City's
+        overview gets the overview's press, and a partial card without its 确认 gets the unknown screen's skip."""
+        for name, texts in (("Not Completed", tuple(("Not Completed", x, y) if text == "gation Optimization Completed Na" else (text, x, y)
+                                                     for text, x, y in CHAIN_CARD)),
+                            ("a second button", CHAIN_CARD + (("取消", 0.750, 0.918),))):
+            with self.subTest(name):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(texts, count=daily.SETTLE + 1)
+                self.assertPressed(daily.CHAIN_CARD_CONFIRM)
+        partial = tuple(row for row in CHAIN_CARD if row[0] != "gation Optimization Completed Na")
+        with self.subTest("over the overview"):
+            self.task = Task()
+            self.before_policies()
+            self.entered()
+            self.passes(partial + AFTER_CHAIN_CARD)
+            self.assertPressed(daily.OFFICE_ENTRY)
+        with self.subTest("without its 确认"):
+            self.task = Task()
+            self.before_policies()
+            self.entered()
+            self.passes(tuple(row for row in partial if row[0] != "确认"), count=daily.UNKNOWN_SECONDS + 5)
+            self.assertEqual([], self.task.clicks)
+            self.assertEqual(["esc"], self.task.keys)
+            self.assertEqual(daily.SKIPPED, self.state()["steps"][daily.POLICIES])
+
+    def test_a_card_that_stays_gets_no_second_confirm_and_stops_daily(self):
+        self.passes(CHAIN_CARD, count=daily.SETTLE + 2 * daily.NAV_WAIT + 2)
+        self.assertPressed(daily.CHAIN_CARD_CONFIRM)
+        self.assertStopped(f"{daily.CHAIN_CARD_CONFIRM} was pressed 1 times")
+
+    def test_each_card_of_a_run_gets_its_own_confirm(self):
+        for _ in range(2):
+            self.passes(CHAIN_CARD, count=daily.SETTLE + 1)
+            self.tick(daily.NAV_WAIT)
+            self.passes(AFTER_CHAIN_CARD)
+            self.tick(daily.NAV_WAIT)
+        self.assertPressed(daily.CHAIN_CARD_CONFIRM, daily.OFFICE_ENTRY, daily.CHAIN_CARD_CONFIRM, daily.OFFICE_ENTRY)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_a_card_missing_a_phrase_or_its_button_in_place_gets_no_press(self):
+        done, reward = "gation Optimization Completed Na", "Achievement Reward"
+        for name, texts in (
+                ("no Completed", tuple(row for row in CHAIN_CARD if row[0] != done)),
+                ("no Achievement Reward", tuple(row for row in CHAIN_CARD if row[0] != reward)),
+                ("Completed off its place", tuple((text, 0.3, 0.6) if text == done else (text, x, y) for text, x, y in CHAIN_CARD)),
+                ("Achievement Reward off its place", tuple((text, 0.3, 0.2) if text == reward else (text, x, y) for text, x, y in CHAIN_CARD)),
+                ("no 确认", tuple(row for row in CHAIN_CARD if row[0] != "确认")),
+                ("确认 off its place", tuple(("确认", 0.5, 0.918) if text == "确认" else (text, x, y) for text, x, y in CHAIN_CARD)),
+                ("another button", tuple(("Go Now", x, y) if text == "确认" else (text, x, y) for text, x, y in CHAIN_CARD))):
+            with self.subTest(name):
+                self.assertFalse(daily.handle_daily_chain_card(self.task.show(texts)))
+                self.passes(texts, count=daily.SETTLE + 1)
+                self.assertEqual([], self.task.clicks)
+
+    def test_outside_the_policy_chore_the_card_is_not_dailys(self):
+        for name, setup in (("before the chore", lambda: self.state()["steps"].__setitem__(daily.STEPS[0].name, daily.PENDING)),
+                            ("the Lobby read since", lambda: (self.state()["steps"].__setitem__(daily.POLICIES, daily.DONE),
+                                                              self.state()["policies"].__setitem__("home", True)))):
+            with self.subTest(name):
+                self.task = Task()
+                self.before_policies()
+                setup()
+                self.passes(CHAIN_CARD, count=daily.SETTLE + 1)
+                self.assertEqual([], self.task.clicks)
+
+
+class TestChainCardWay(Policies):
+    """The card in the run's own flow: the approval it shows for is counted on the finish line."""
+
+    def finish(self):
+        self.passes(OFFICE_EMPTY, count=daily.SETTLE + 1)
+        self.passes(OVERVIEW)
+        steps = self.state()["steps"]
+        steps[daily.LATE] = steps[daily.EXPLORATION] = daily.DONE
+        self.passes(LOBBY_POLICIES)
+
+    def test_two_approvals_the_second_completing_a_chain_are_both_named(self):
+        """LIVE39: the first approval's result, then the second's chain card in place of its result."""
+        self.passes(LOBBY_POLICIES)
+        self.passes(OVERVIEW)
+        self.passes(OFFICE, count=daily.SETTLE + 1)
+        self.passes(DOC_DISKS, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(RESULT_DISKS)
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(CHAIN_CARD, count=daily.SETTLE + 2)
+        self.passes(AFTER_CHAIN_CARD)
+        self.finish()
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.CHAIN_CARD_CONFIRM,
+                           daily.OFFICE_ENTRY, daily.OFFICE_BACK, daily.ARK_BACK)
+        self.assertStopped("; policies approved: 2 (Crisis Management Countermeasure for 10 Policy Points, "
+                           "Stabilization Field Control for 1 Research Note and indices up 2).")
+
+    def test_a_single_approval_completing_a_chain_is_named_and_the_office_not_called_empty(self):
+        self.passes(LOBBY_POLICIES)
+        self.passes(OVERVIEW)
+        self.passes(OFFICE, count=daily.SETTLE + 1)
+        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        self.passes(CHAIN_CARD, count=daily.SETTLE + 2)
+        self.passes(AFTER_CHAIN_CARD)
+        self.finish()
+        self.assertStopped("; policies approved: 1 (Stabilization Field Control for 1 Research Note and indices up 2).")
+        self.assertNotIn("no policy waiting", self.task.notifications[0])
 
 
 if __name__ == "__main__":

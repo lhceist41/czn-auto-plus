@@ -643,6 +643,7 @@ POINTS = {
     daily.POLICY_CARD: (0.730, 0.550),
     daily.POLICY_RESULT_CLOSE: (0.500, 0.570),
     daily.UNLOCK_POPUP_CANCEL: (0.345, 0.633),
+    daily.CHAIN_CARD_CONFIRM: (0.917, 0.918),
     daily.DOCUMENT_BACK: (0.041, 0.046),
     daily.OFFICE_BACK: (0.041, 0.046),
     daily.ARK_BACK: (0.041, 0.046),
@@ -744,6 +745,7 @@ OWN = (
     daily.handle_daily_sim_list,
     daily.handle_daily_sim_hub,
     daily.handle_daily_sim_in_entry,
+    daily.handle_daily_chain_card,
     daily.handle_daily_policy_result,
     daily.handle_daily_policy_document,
     daily.handle_daily_policy_office,
@@ -1918,7 +1920,8 @@ class TestStops(Daily):
                    daily.CAPTAIN_CLAIM: 6, daily.PROMOTE: 2, daily.LEVEL_UP: 6, daily.AUTO_REGISTER: 8, daily.ACTIVATE: 10,
                    daily.ESCAPE_BACK: 1, daily.POPUP_CLOSE: 1, daily.GRAPHICS_CLOSE: 1, daily.LOCKED_CLOSE: 2, daily.EFF_MINUS: 10, daily.EFF_PLUS: 10,
                    daily.SIM_ENTER: 2, daily.HIGHER_ENTER: 1, daily.PREP_TICK: 1, daily.PREP_ENTER: 2, daily.AUTO: 2, daily.RESULT_CONFIRM: 2,
-                   daily.RECHARGE_CLOSE: 1, daily.REWARD_INFO: 2, daily.RECORD_CLAIM: 2, daily.POLICY_RESULT_CLOSE: 2}
+                   daily.RECHARGE_CLOSE: 1, daily.REWARD_INFO: 2, daily.RECORD_CLAIM: 2, daily.POLICY_RESULT_CLOSE: 2,
+                   daily.CHAIN_CARD_CONFIRM: 1}
         self.assertEqual({target: special.get(target, 3) for target in POINTS}, daily.TAP_LIMITS)
         self.assertEqual(set(POINTS), set(daily.TARGETS))
 

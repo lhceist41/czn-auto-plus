@@ -513,6 +513,38 @@ MANAGE_RANK9 = (
     ('Comfort', 0.716, 0.744), ('80 179', 0.936, 0.744), ('Happiness', 0.722, 0.811), ('80 /79', 0.936, 0.810),
     ('Amusement Park Rank', 0.804, 0.906),
 )
+# The Manage panel at Rank 17 with every emotion at its target 214, Happiness's slash read as `|`.
+MANAGE_RANK17 = (
+    ('17', 0.099, 0.045), ('The Superstar of the Amusement Park World', 0.323, 0.046), ('国', 0.878, 0.043),
+    ('85.44M', 0.955, 0.046), ('Rules of Gooal', 0.165, 0.132), ('N', 0.212, 0.122), ('Order', 0.190, 0.168),
+    ('Manage', 0.803, 0.139), ('0/54', 0.170, 0.204), ('Manage', 0.085, 0.295),
+    ('The Superstar of the Amusement Park World Rank 17', 0.804, 0.315), ('★★★★★★★★', 0.805, 0.349),
+    ('Recruit', 0.084, 0.383), ('o Profit Status', 0.691, 0.398), ('216/s', 0.931, 0.397), ('Operate', 0.088, 0.473),
+    ('o Total Profit', 0.687, 0.454), ('124.46M', 0.926, 0.453), ('o Max Simultaneous Visitors', 0.741, 0.509),
+    ('3', 0.953, 0.508), ('o Max ldle Time', 0.696, 0.564), ('14h', 0.945, 0.563), ('o Visitor Emotions', 0.705, 0.633),
+    ('Thril', 0.706, 0.675), ('216 /214', 0.927, 0.675), ('Comfort', 0.716, 0.744), ('216 /214', 0.928, 0.744),
+    ('Happiness', 0.722, 0.811), ('214 |214', 0.927, 0.809), ('Amusement Park Rank', 0.804, 0.906),
+)
+# The Rank screen it opens: Rank 18's objectives met and its Rank Up on the blue pill, with no price.
+RANK18_READY = (
+    ('√', 0.041, 0.043), ('17', 0.106, 0.044), ('The Superstar of the Amusement Park World', 0.323, 0.045),
+    ('85.44M', 0.955, 0.046), ('Amusement Park Rank', 0.501, 0.137), ('of the Amusement Park World★★★★★★★★', 0.210, 0.256),
+    ('RANK 17', 0.180, 0.347), ('RANK 18', 0.434, 0.348), ('RANK 19', 0.683, 0.348), ('RANK 20', 0.937, 0.345),
+    ('oObjective', 0.179, 0.408), ('oObjective', 0.430, 0.409), ('oObjective', 0.682, 0.410), ('。Objective', 0.933, 0.408),
+    ('171/171', 0.072, 0.463), ('·Thrill', 0.180, 0.464), ('193 /193', 0.321, 0.463), ('·Thrilll', 0.432, 0.463),
+    ('214/214', 0.572, 0.463), ('·Thrill', 0.683, 0.463), ('216/236', 0.823, 0.463), ('·Thril', 0.935, 0.464),
+    ('171/171', 0.072, 0.512), ('· Comfort', 0.191, 0.513), ('193 /193', 0.321, 0.513), ('·Comfort', 0.442, 0.513),
+    ('214/214', 0.572, 0.513), ('·Comfort', 0.693, 0.513), ('216/236', 0.822, 0.512), ('·Comfort', 0.945, 0.513),
+    ('171/171', 0.072, 0.564), ('· Happiness', 0.198, 0.564), ('193 / 193', 0.321, 0.563), ('· Happiness', 0.449, 0.564),
+    ('214/214', 0.572, 0.563), ('· Happiness', 0.701, 0.564), ('214/236', 0.822, 0.563), ('· Happine', 0.945, 0.564),
+    ('o Rank Up Benefits', 0.205, 0.624), ('o Rank Up Benefits', 0.457, 0.624), ('o Rank Up Benefits', 0.708, 0.624),
+    ('o Rank Up Be', 0.940, 0.624), ('10 min', 0.037, 0.679), ('t+1', 0.029, 0.706),
+    ('• Max Offline Time + 10 min', 0.228, 0.679), ('· [Swing Boat] unlocked', 0.221, 0.708),
+    ('• Max Offline Time +10 min', 0.480, 0.679), ('• Max Offline Time + 10 min', 0.731, 0.679),
+    ('·[Bumper Car!', 0.945, 0.708), ('· Max Offline T', 0.945, 0.677), (';expanded', 0.050, 0.737),
+    ('ne] can be', 0.049, 0.767), ('·[Social Etique', 0.945, 0.737), ('rs', 0.023, 0.797), ('Complete', 0.051, 0.901),
+    ('Achievement Complete', 0.252, 0.900), ('Rank Up', 0.502, 0.900),
+)
 # 028, the Facilities list at Rank 9 with every emotion at 80 of 79.
 FACILITIES_RANK9 = (
     ('9', 0.097, 0.047), ("The Ss Nightmare's Most Popular Spot", 0.291, 0.047), ('412.13K', 0.953, 0.047),
@@ -585,6 +617,7 @@ LIVE_RANK6 = rank_frame("dream_park_rank_up_live_rank6", (0.502, 0.900))
 GREY_RANK1 = rank_frame("dream_park_rank_up_grey", (0.152, 0.902))
 GREY_AFTER = rank_frame("dream_park_rank_up_grey_after", (0.503, 0.902))
 LIVE_RANK8 = rank_frame("dream_park_rank_up_live_rank8", (0.504, 0.900))
+LIVE_RANK18 = rank_frame("dream_park_rank_up_live_rank18", (0.502, 0.900))
 
 
 def claim_frame(*rows):
@@ -856,6 +889,12 @@ class TestEmotions(unittest.TestCase):
         self.assertEqual(((61, 36, 36), 36), dream_park.manage_emotions(Task().show(MANAGE)))
         self.assertEqual(((61, 36, 36), 43), dream_park.manage_emotions(Task().show(MANAGE_RANK6)))
 
+    def test_the_manage_panel_reads_through_a_slash_read_as_a_bar(self):
+        """Rank 17: Happiness reads `214 |214`, the other two `216 /214`."""
+        self.assertEqual({(214, 214)}, dream_park.value_readings("214 |214"))
+        self.assertEqual({(214, 214)}, dream_park.value_readings("214|214"))
+        self.assertEqual(((216, 216, 214), 214), dream_park.manage_emotions(Task().show(MANAGE_RANK17)))
+
     def test_a_garbled_or_missing_manage_value_does_not_read(self):
         garbled = tuple(("817", x, y) if name == "61/36" else (name, x, y) for name, x, y in MANAGE_RANK5)
         self.assertIsNone(dream_park.manage_emotions(Task().show(garbled)))
@@ -1032,6 +1071,61 @@ class TestRankUp(Park):
             with self.subTest(live=live, frame=frame is not None):
                 box = dream_park.rank_up_button(Task().show(screen))
                 self.assertEqual(live, dream_park.rank_up_live(frame, box, WIDTH, HEIGHT))
+
+    def test_rank_18s_rank_up_is_pressed_on_its_blue_pill_and_never_grey_or_with_a_price(self):
+        self.show(RANK18_READY, LIVE_RANK18)
+        self.assertPressed(daily.RANK_UP)
+        self.fresh()
+        self.show(RANK18_READY, GREY_AFTER)
+        self.assertPressed(daily.RANK_CLOSE)
+        for price in (("1,000", 0.502, 0.862), ("85.44M", 0.540, 0.900), ("x100", 0.470, 0.930), ("Crystals", 0.502, 0.862)):
+            with self.subTest(price=price[0]):
+                self.fresh()
+                self.park()["emotions"] = ((216, 216, 214), 214)
+                self.show(RANK18_READY + (price,), LIVE_RANK18)
+                self.assertPressed(daily.RANK_CLOSE)
+                self.assertEqual(214, self.park()["rank_checked"])
+                self.assertEqual(0, self.task.disabled)
+
+    def test_a_price_read_once_keeps_the_pill_unpressed_until_the_screen_is_reached_again(self):
+        """The price is read, the X is pressed, and the next read misses the price: still the X. Once the Rank screen is
+        left and reached again, a pill read with no price is pressed."""
+        self.park()["emotions"] = ((216, 216, 214), 214)
+        self.show(RANK18_READY + (("1,000", 0.502, 0.862),), LIVE_RANK18)
+        self.tick(daily.NAV_WAIT + 1)
+        self.show(RANK18_READY, LIVE_RANK18)
+        self.assertPressed(daily.RANK_CLOSE, daily.RANK_CLOSE)
+        self.assertEqual(1, sum("reads by its pill" in line for line in self.task.logged))
+        self.tick(daily.NAV_WAIT)
+        self.show(MANAGE_RANK17)
+        self.tick(daily.NAV_WAIT)
+        self.show(RANK18_READY, LIVE_RANK18)
+        self.assertPressed(daily.RANK_CLOSE, daily.RANK_CLOSE, daily.PARK_OPERATE, daily.RANK_UP)
+
+    def test_the_price_window_follows_the_pill(self):
+        """A pill drawn at 0.865 instead of 0.900: a price 0.025-0.04 above it, or 0.065 below, gets the X."""
+        texts = edited(RANK18_READY, ("Rank Up", None)) + (("Rank Up", 0.502, 0.865),)
+        frame = rank_frame("dream_park_rank_up_live_rank18", (0.502, 0.865))
+        self.show(texts, frame)
+        self.assertEqual(1, len(self.task.clicks))
+        self.assertTrue(self.pressed_at((0.502, 0.865)), self.task.clicks)
+        for y in (0.827, 0.835, 0.840, 0.930):
+            with self.subTest(y=y):
+                self.fresh()
+                self.show(texts + (("1,000", 0.502, y),), frame)
+                self.assertPressed(daily.RANK_CLOSE)
+
+    def test_a_number_beside_a_grey_pill_is_not_logged_as_a_price(self):
+        self.show(RANK18_READY + (("1,000", 0.502, 0.862),), GREY_AFTER)
+        self.assertPressed(daily.RANK_CLOSE)
+        self.assertFalse(any("reads by its pill" in line or "reads on its pill" in line for line in self.task.logged), self.task.logged)
+        self.assertFalse(self.park()["rank_priced"])
+
+    def test_negative_control_without_the_price_check_a_priced_rank_up_is_pressed(self):
+        """Proves the test above bites: with the price check gone, the blue pill under a price is pressed."""
+        with mock.patch.object(daily, "rank_price", lambda task, button: None):
+            self.show(RANK18_READY + (("1,000", 0.502, 0.862),), LIVE_RANK18)
+        self.assertPressed(daily.RANK_UP)
 
     def test_a_live_rank_up_is_pressed_and_a_grey_one_closes_the_screen(self):
         self.show(RANK_READY, LIVE_RANK6)
@@ -1367,6 +1461,25 @@ class TestManageAndFacilities(Park):
         self.assertPressed(daily.PARK_MANAGE, daily.PARK_RANK, daily.RANK_UP)
         self.assertEqual(0, self.park()["upgrades"])
         self.assertParkNothingForbidden()
+
+    def test_a_manage_panel_with_a_slash_read_as_a_bar_opens_the_rank_and_presses_rank_up(self):
+        """Rank 17, every emotion at 214 with Happiness read `214 |214`: on the visit's first Manage read and on the
+        trip the header sent for 214, the panel opens the Rank, and Rank 18's Rank Up is pressed."""
+        for name, wanted in (("first read", None), ("sent by the header", 214)):
+            with self.subTest(name):
+                self.fresh()
+                self.park()["phase"], self.park()["rank_wanted"] = daily.TO_MANAGE, wanted
+                if wanted is not None:
+                    self.park()["rank_sent"].add(wanted)
+                self.show(MANAGE_RANK17)
+                self.assertPressed(daily.PARK_RANK)
+                self.assertEqual(((216, 216, 214), 214), self.park()["emotions"])
+                self.assertEqual([17], self.park()["ranks"])
+                self.tick(daily.NAV_WAIT)
+                self.show(RANK18_READY, LIVE_RANK18)
+                self.assertPressed(daily.PARK_RANK, daily.RANK_UP)
+                self.assertEqual(0, self.park()["upgrades"])
+                self.assertParkNothingForbidden()
 
     def test_the_header_target_settles_a_manage_panel_that_splits_two_ways(self):
         """Every box reads `61 136`: 61 of 36 or 6 of 136. The header asked about 36, so the panel reads 61 of 36."""
