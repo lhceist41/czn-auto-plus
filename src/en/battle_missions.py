@@ -27,26 +27,35 @@ HUB_TITLE = "故事"
 HUB_TITLE_REGION = (0.0, 0.0, 0.25, 0.09)
 HUB_CARD = "Battle Missions"
 HUB_CARD_REGION = (0.55, 0.72, 0.95, 0.84)
-# The list: its title top left, read at (0.151, 0.046), and the difficulty tab at (0.522, 0.933). A mission's detail opens
-# over the list and keeps both, with its Enter read at (0.817, 0.931); Enter belongs to `handle_enter`.
+# The list: its title top left, read at (0.151, 0.046), and the difficulty tabs along the bottom. A mission's detail
+# opens over the list and keeps both, with its Enter read at (0.817, 0.931); Enter belongs to `handle_enter`.
 LIST_TITLE = "Battle Missions"
 LIST_TITLE_REGION = (0.05, 0.0, 0.30, 0.09)
 LIST_TAB = "NORMAL"
-LIST_TAB_REGION = (0.45, 0.90, 0.60, 0.97)
+# The tab bar keeps its right end and grows to the left with each tab a chapter has, so the count moves every caption:
+# Chapter 3's three read NORMAL at x 0.522, HARD at 0.703 and ABYSS at 0.883, Chapter 4's two NORMAL at 0.703 and HARD
+# at 0.882. The star count left of the bar, read at 0.359 and 0.538, holds no letters.
+TAB_ROW = (0.40, 0.90, 1.0, 0.97)
 # Every tab's caption shows on every tab, so which one is selected comes from its pill: the selected pill is drawn
 # lighter than its caption, the others darker. The difference survives the tutorial's dimming, where the selected pill
 # is only as bright as an unselected caption. Each pill is read as `(median - 5th percentile) - (95th - median)` of its
 # brightness: 47 to 160 on the selected NORMAL pill, -28 to -118 on the unselected ones, near 0 where no caption shows.
 TAB_BAND = (0.915, 0.950)
-TAB_PILLS = (("NORMAL", 0.44, 0.60), ("HARD", 0.64, 0.76), ("ABYSS", 0.82, 0.94))
+# Each tab's caption x and pill span on Chapter 3's bar, where the pills stay when no caption reads. A read caption
+# moves its own pill. A pill whose caption did not read follows the others only while the bar sits where Chapter 3 has
+# it: on a moved bar one misread caption could put NORMAL's pill on a lit HARD one. A pill moved off the screen is a tab
+# the bar does not have, unless its caption read there, and a single pill has nothing to check the lit one against. OCR
+# reads HARD beside its padlock as `HAR` now and then.
+TAB_PILLS = (("NORMAL", 0.522, 0.44, 0.60), ("HARD", 0.703, 0.64, 0.76), ("ABYSS", 0.883, 0.82, 0.94))
+TAB_WORDS = (("NORMAL", re.compile(r"normal")), ("HARD", re.compile(r"hard?")), ("ABYSS", re.compile(r"abyss")))
+# How far the captions read may disagree on where the bar sits, against 0.002 at most on every bar captured.
+TAB_SLIP = 0.02
 TAB_LIT = 20
 TAB_UNLIT = -10
 DETAIL_ENTER = "进入"
 DETAIL_ENTER_REGION = (0.60, 0.85, 1.0, 1.0)
 # Where `handle_enter` presses any "进入" on Story's screens.
 ENTER_REGION = (0.017, 0.771, 0.996, 0.992)
-# Each tab's caption, read in its pill's span of the tab row.
-TAB_CAPTIONS = tuple((name, (left, LIST_TAB_REGION[1], right, LIST_TAB_REGION[3])) for name, left, right in TAB_PILLS)
 # The gold play arrow on the next open card, cut from a capture of the list, and the row of cards it sits on. It scored
 # 0.999-1.000 on the open card of the two lists captured with one, and 0.84 at most on lists with no card open.
 ARROW_IMAGE = Path(__file__).with_name("images") / "mission_arrow.png"
@@ -124,32 +133,81 @@ def on_list(task):
         True on the bare list.
     """
     return (text_in_region(task, LIST_TITLE, LIST_TITLE_REGION) is not None
-            and text_in_region(task, LIST_TAB, LIST_TAB_REGION) is not None
+            and text_in_region(task, LIST_TAB, TAB_ROW) is not None
             and text_in_region(task, DETAIL_ENTER, DETAIL_ENTER_REGION) is None)
 
 
-def selected_tab(frame):
+def tab_word(box):
+    """Read a box as a difficulty tab's caption.
+
+    Args:
+        box: An OCR box.
+
+    Returns:
+        "NORMAL", "HARD" or "ABYSS" when the box's whole text is that caption, else None.
+    """
+    word = box.name.casefold().replace(" ", "")
+    return next((name for name, pattern in TAB_WORDS if pattern.fullmatch(word)), None)
+
+
+def tab_pills(task):
+    """Place each difficulty tab's pill on the tab row, by the captions OCR read there.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+
+    Returns:
+        `(name, left, right)` for each tab the bar has, as screen fractions, or None when the captions read disagree on
+        where the bar sits, a read caption's pill falls off the screen, a moved bar keeps a pill whose caption did not
+        read, or fewer than two pills are left.
+    """
+    read = {}
+    for box in getattr(task, "all_texts", None) or []:
+        if not in_region(box, TAB_ROW, task.width, task.height):
+            continue
+        name = tab_word(box)
+        if name is not None:
+            read.setdefault(name, []).append(centre_of(box, task.width, task.height)[0])
+    shifts = [x - caption for name, caption, _, _ in TAB_PILLS for x in read.get(name, ())]
+    if shifts and max(shifts) - min(shifts) > TAB_SLIP:
+        return None
+    shift = sum(shifts) / len(shifts) if shifts else 0.0
+    pills = []
+    for name, caption, left, right in TAB_PILLS:
+        moved = read[name][0] - caption if name in read else shift
+        if left + moved >= 0.0 and right + moved <= 1.0:
+            pills.append((name, left + moved, right + moved))
+        elif name in read:
+            return None
+    if abs(shift) > TAB_SLIP and any(name not in read for name, _, _ in pills):
+        return None
+    return pills if len(pills) >= 2 else None
+
+
+def selected_tab(task, frame):
     """Read which difficulty tab is selected on the list.
 
     Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
         frame: The current capture, or None when there is none.
 
     Returns:
         "NORMAL", "HARD" or "ABYSS" when exactly one pill reads selected and the others unselected, else None.
     """
-    if frame is None:
+    pills = tab_pills(task)
+    if frame is None or not pills:
         return None
     height, width = frame.shape[:2]
     band = grey(frame[int(TAB_BAND[0] * height):int(TAB_BAND[1] * height)])
     lit, unlit = [], []
-    for name, left, right in TAB_PILLS:
+    for name, left, right in pills:
         low, mid, high = np.percentile(band[:, int(left * width):int(right * width)], (5, 50, 95))
         contrast = (mid - low) - (high - mid)
         if contrast >= TAB_LIT:
             lit.append(name)
         elif contrast <= TAB_UNLIT:
             unlit.append(name)
-    return lit[0] if len(lit) == 1 and len(unlit) == len(TAB_PILLS) - 1 else None
+    return lit[0] if len(lit) == 1 and len(unlit) == len(pills) - 1 else None
 
 
 def mission_screen(task, frame, tab):
@@ -170,7 +228,8 @@ def mission_screen(task, frame, tab):
     """
     if text_in_region(task, LIST_TITLE, LIST_TITLE_REGION) is not None:
         return True
-    if any(text_in_region(task, name, region) is not None for name, region in TAB_CAPTIONS):
+    if any(in_region(box, TAB_ROW, task.width, task.height) and tab_word(box) is not None
+           for box in getattr(task, "all_texts", None) or []):
         return True
     if tab != LIST_TAB and find_icon(frame, TITLE_IMAGE, TITLE_MATCH, LIST_TITLE_REGION, grey) is not None:
         return True
@@ -362,7 +421,7 @@ def handle_mission_list(task):
         return False
     vars(task).pop(HUB_TAPPED, None)
     frame = frame_of(task)
-    tab = selected_tab(frame)
+    tab = selected_tab(task, frame)
     point = find_icon(frame, ARROW_IMAGE, ARROW_MATCH, CARD_ROW, grey)
     label = label_by(task, point) if point is not None else None
     mission = mission_of(label.name) if label is not None else None
@@ -417,7 +476,7 @@ def handle_list_off_normal(task):
         True when Story was held or stopped, which claims the frame, or False on NORMAL and on any other screen.
     """
     frame = frame_of(task)
-    tab = selected_tab(frame)
+    tab = selected_tab(task, frame)
     if tab == LIST_TAB:
         # A reading of another tab that did not hold, as on a screen still fading in, must not count towards a later stop.
         pending = vars(task).get(PENDING)

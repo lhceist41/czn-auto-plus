@@ -116,6 +116,17 @@ LIST_PROMOTION_COMPLETE = (
     ("Requires Lv. 20", 0.579, 0.530), ("Pilgrims' Walk", 0.848, 0.533), ("18/ 18", 0.359, 0.932), ("NORMAL", 0.522, 0.932),
     ("HARD", 0.703, 0.932), ("C", 0.773, 0.932), ("ABYSS", 0.883, 0.932),
 )
+# Chapter 4's list on B1 with its tab bar of two, NORMAL selected, which the bar's growing to the left puts where Chapter
+# 3's HARD and ABYSS sit.
+LIST_CH4 = (
+    ("Battle Missions", 0.151, 0.046), ("N", 0.276, 0.024), ("Chapter 3", 0.403, 0.040), ("N", 0.446, 0.023),
+    ("Chapter 4", 0.605, 0.040), ("N", 0.649, 0.023), ("D", 0.746, 0.043), ("N", 0.973, 0.030),
+    ("04 Blooming Resolve", 0.179, 0.455), ("Battle Missions", 0.465, 0.436), ("N", 0.593, 0.462),
+    ("Battle Missions", 0.731, 0.437), ("美Battle", 0.967, 0.434), ("B1", 0.562, 0.504), ("Promotion", 0.918, 0.481),
+    ("Clashing wills. When no one backs", 0.187, 0.547), ("Missions", 0.927, 0.517),
+    ("down, resolve blooms like a lotus in the", 0.201, 0.582), ("mud.", 0.087, 0.623), ("0/18", 0.538, 0.932),
+    ("NORMAL", 0.703, 0.933), ("HARD", 0.882, 0.932),
+)
 # B1's result.
 RESULT_B1 = (
     ("Lv.06", 0.61, 0.114), ("+400", 0.868, 0.122), ("(800/1500)", 0.931, 0.122), ("MVP", 0.087, 0.2),
@@ -139,12 +150,13 @@ CROPS = {
     "battle_auto_off": (0, 1344), "battle_auto_on": (0, 1344), "battle_auto_off_dark": (0, 1344), "battle_auto_on_dark": (0, 1344),
     "story_bar_off": (0, 1344), "mission_tabs_normal": (960, 0), "mission_tabs_tutorial": (960, 0), "mission_tabs_popup": (960, 0),
     "mission_detail_tabs": (960, 0), "mission_title_bar": (0, 0), "mission_title_tutorial": (0, 0),
-    "story_hub_title_bar": (0, 0), "chapter_node_title_bar": (0, 0),
+    "story_hub_title_bar": (0, 0), "chapter_node_title_bar": (0, 0), "mission_list_ch4": (500, 0), "mission_tabs_ch4": (960, 0),
 }
 # The difficulty tabs under each list crop, NORMAL selected: plain, under the tutorial's dimming, and under a window. A
 # detail's panel covers the HARD and ABYSS pills with its Enter, so only NORMAL's shows there.
 TAB_ROWS = {"mission_list_tutorial": "mission_tabs_tutorial", "mission_list_b2": "mission_tabs_normal",
-            "mission_list_cleared": "mission_tabs_normal", "mission_detail_b2": "mission_detail_tabs"}
+            "mission_list_cleared": "mission_tabs_normal", "mission_detail_b2": "mission_detail_tabs",
+            "mission_list_ch4": "mission_tabs_ch4"}
 ONLY_ENTER = (("进入", 0.817, 0.931),)
 # Each tab's pill as pixel x ranges of equal width, centred on its caption.
 PILLS = {"NORMAL": (830, 1175), "HARD": (1178, 1523), "ABYSS": (1523, 1868)}
@@ -154,6 +166,11 @@ SLOT_COLUMNS = ((0, 307), (326, 710), (730, 1114))
 # The arrows on the two lists, read off the captures.
 B1_ARROW = (0.581, 0.505)
 B2_ARROW = (0.579, 0.505)
+CH4_B1_ARROW = (0.581, 0.504)
+# Chapter 3's list on HARD where OCR read the HARD caption as `NORMAL` and missed the other two: one caption alone puts
+# the bar where Chapter 4 has it, so it must not move the pills it did not read.
+LIST_B2_HARD_AS_NORMAL = tuple(("NORMAL", x, y) if name == "HARD" else (name, x, y)
+                               for name, x, y in LIST_B2 if name not in ("NORMAL", "ABYSS"))
 # Where Auto sits on a Battle Mission's bar.
 BATTLE_AUTO = (0.830, 0.052)
 
@@ -605,7 +622,7 @@ class TestTabs(Clocked):
                                  ("HARD dimmed to 10%", dimmed(pills_moved(normal, "NORMAL", "HARD"), 0.1), None),
                                  ("no frame", None, None)):
             with self.subTest(tabs=name):
-                self.assertEqual(tab, battle_missions.selected_tab(frame))
+                self.assertEqual(tab, battle_missions.selected_tab(self.story.show(()), frame))
 
     def test_a_list_on_hard_or_abyss_stops_story_with_nothing_pressed(self):
         """B2's arrow and label are on the list, so only the tab keeps Story from starting it."""
@@ -686,7 +703,7 @@ class TestOffNormal(Clocked):
                             ("tutorial", titled(without_tabs(frame_with("mission_list_tutorial")), "mission_title_tutorial"))):
             with self.subTest(screen=name):
                 self.setUp()
-                self.assertIsNone(battle_missions.selected_tab(frame))
+                self.assertIsNone(battle_missions.selected_tab(self.story.show(()), frame))
                 self.assertStoppedOn(None, self.passes(battle_missions.handle_list_off_normal, (), frame, 5))
 
     def test_a_detail_off_normal_is_held_and_stopped_before_enter(self):
@@ -765,6 +782,104 @@ class TestOffNormal(Clocked):
         self.assertEqual([True], self.passes(battle_missions.handle_detail_off_normal, DETAIL_B2, without_tabs(normal), 1))
         self.assertTrue(self.story.enabled)
         self.assertEqual([], self.story.taps)
+
+
+class TestTabBars(Clocked):
+    """Each pill is read under its own caption, however many tabs the chapter's bar has and wherever it sits."""
+
+    def chapter_four(self, tab="NORMAL"):
+        """Draw Chapter 4's list with `tab` selected.
+
+        Synthetic for HARD, as in `pills_moved`: the bar's two pills sit where Chapter 3's HARD and ABYSS do, so swapping
+        those draws HARD selected.
+        """
+        frame = frame_with("mission_list_ch4")
+        return frame if tab == "NORMAL" else pills_moved(frame, "HARD", "ABYSS")
+
+    def test_the_selected_tab_is_read_under_its_caption_on_bars_of_two_and_three(self):
+        list_b2 = frame_with("mission_list_b2")
+        for name, texts, frame, tab in (
+                ("two tabs", LIST_CH4, self.chapter_four(), "NORMAL"),
+                ("two tabs, HARD read as HAR", replaced(LIST_CH4, "HARD", "HAR"), self.chapter_four(), "NORMAL"),
+                ("two tabs, only NORMAL read", replaced(LIST_CH4, "HARD", None), self.chapter_four(), None),
+                ("two tabs, only HARD read", replaced(LIST_CH4, "NORMAL", None), self.chapter_four(), None),
+                ("two tabs on HARD", LIST_CH4, self.chapter_four("HARD"), "HARD"),
+                ("two tabs on HARD, only HARD read", replaced(LIST_CH4, "NORMAL", None), self.chapter_four("HARD"), None),
+                ("three tabs", LIST_B2, list_b2, "NORMAL"),
+                ("three tabs on HARD", LIST_B2, pills_moved(list_b2, "NORMAL", "HARD"), "HARD"),
+                ("three tabs on ABYSS", replaced(LIST_B2, "NORMAL", None), pills_moved(list_b2, "NORMAL", "ABYSS"), "ABYSS"),
+                ("three tabs dimmed", LIST_TUTORIAL, frame_with("mission_list_tutorial"), "NORMAL"),
+                ("detail", DETAIL_B2, frame_with("mission_detail_b2"), "NORMAL")):
+            with self.subTest(bar=name):
+                self.assertEqual(tab, battle_missions.selected_tab(self.story.show(texts), frame))
+
+    def test_captions_that_cannot_place_every_pill_read_no_tab(self):
+        list_b2 = frame_with("mission_list_b2")
+        for name, texts, frame in (
+                ("three tabs on HARD, HARD read as a lone NORMAL", LIST_B2_HARD_AS_NORMAL,
+                 pills_moved(list_b2, "NORMAL", "HARD")),
+                ("HARD read past the right edge", (("NORMAL", 0.770, 0.933), ("HARD", 0.950, 0.932)), self.chapter_four()),
+                ("ABYSS read past the right edge, two read pills left",
+                 (("NORMAL", 0.629, 0.933), ("HARD", 0.810, 0.932), ("ABYSS", 0.990, 0.932)), self.chapter_four()),
+                ("two tabs on HARD, a lone NORMAL far right", (("NORMAL", 0.880, 0.933),), self.chapter_four("HARD"))):
+            with self.subTest(bar=name):
+                self.assertIsNone(battle_missions.tab_pills(self.story.show(texts)))
+                self.assertIsNone(battle_missions.selected_tab(self.story.show(texts), frame))
+
+    def test_a_lone_misread_caption_on_a_hard_list_stops_story_with_nothing_pressed(self):
+        self.passes(battle_missions.handle_mission_list, LIST_B2_HARD_AS_NORMAL,
+                    pills_moved(frame_with("mission_list_b2"), "NORMAL", "HARD"), 5)
+        self.assertEqual([], self.story.taps)
+        self.assertFalse(self.story.enabled)
+        self.assertIn("could not tell which difficulty tab is selected", self.story.notifications[0])
+
+    def test_a_bar_of_two_has_no_abyss_pill(self):
+        self.assertEqual(["NORMAL", "HARD"], [name for name, _, _ in battle_missions.tab_pills(self.story.show(LIST_CH4))])
+
+    def test_chapter_fours_list_starts_b1(self):
+        answers = self.passes(battle_missions.handle_mission_list, LIST_CH4, self.chapter_four(), 3)
+        self.assertEqual([True, True, True], answers)
+        self.assertTrue(self.story.enabled)
+        self.assertTappedAt(CH4_B1_ARROW)
+        self.assertEqual({"B1": 1}, vars(self.story)[battle_missions.STARTS])
+
+    def test_chapter_fours_list_on_normal_is_not_held(self):
+        for handler in (battle_missions.handle_list_off_normal, battle_missions.handle_detail_off_normal):
+            with self.subTest(handler=handler.__name__):
+                self.assertEqual([False] * 3, self.passes(handler, LIST_CH4, self.chapter_four(), 3))
+        self.assertTrue(self.story.enabled)
+        self.assertEqual([], self.story.taps)
+
+    def test_chapter_fours_list_on_hard_stops_story_with_nothing_pressed(self):
+        for name, handler, texts in (("list", battle_missions.handle_mission_list, LIST_CH4),
+                                     ("list, title missed", battle_missions.handle_list_off_normal,
+                                      replaced(LIST_CH4, "Battle Missions", None))):
+            with self.subTest(screen=name):
+                self.setUp()
+                self.passes(handler, texts, self.chapter_four("HARD"), 5)
+                self.assertEqual([], self.story.taps)
+                self.assertFalse(self.story.enabled)
+                self.assertEqual(["Battle Missions: the HARD tab is selected and Story plays NORMAL only, so it stopped. "
+                                  "Select NORMAL, then start Story again."], self.story.notifications)
+
+    def test_captions_that_disagree_on_where_the_bar_sits_stop_story_with_nothing_pressed(self):
+        """NORMAL where Chapter 3 has it and HARD where Chapter 4 has it fit no bar, so no pill can be trusted."""
+        texts = tuple((name, 0.882, y) if name == "HARD" else (name, x, y) for name, x, y in LIST_B2)
+        self.assertIsNone(battle_missions.tab_pills(self.story.show(texts)))
+        self.passes(battle_missions.handle_mission_list, texts, frame_with("mission_list_b2"), 5)
+        self.assertEqual([], self.story.taps)
+        self.assertFalse(self.story.enabled)
+        self.assertIn("could not tell which difficulty tab is selected", self.story.notifications[0])
+
+    def test_a_bar_of_two_with_no_caption_read_still_stops_story_with_nothing_pressed(self):
+        """With no caption to place them by, the pills stay where Chapter 3 has them, and Chapter 4's NORMAL reads as no
+        NORMAL there."""
+        frame = titled(self.chapter_four())
+        self.assertNotEqual("NORMAL", battle_missions.selected_tab(self.story.show(()), frame))
+        answers = self.passes(battle_missions.handle_list_off_normal, (), frame, 5)
+        self.assertTrue(all(answers))
+        self.assertEqual([], self.story.taps)
+        self.assertFalse(self.story.enabled)
 
 
 class TestStops(Clocked):
@@ -977,6 +1092,26 @@ class TestStoryList(StoryList):
                     self.assertEqual({"handle_list_off_normal"}, claimed)
                     self.assertEqual([], self.story.taps)
                     self.assertFalse(self.story.enabled)
+
+    def test_a_lone_misread_caption_with_the_title_missed_never_reaches_storys_own_arrow_tap(self):
+        self.with_arrow_feature(B2_ARROW)
+        texts = replaced(LIST_B2_HARD_AS_NORMAL, "Battle Missions", None)
+        claimed = {self.one_pass(texts, pills_moved(frame_with("mission_list_b2"), "NORMAL", "HARD")) for _ in range(5)}
+        self.assertEqual({"handle_list_off_normal"}, claimed)
+        self.assertEqual([], self.story.taps)
+        self.assertFalse(self.story.enabled)
+
+    def test_captions_read_as_har_mark_the_list_with_its_title_missed(self):
+        """Two `HAR` boxes that disagree on where the bar sits read no tab, and with no title read or shown only the
+        captions say it is the list."""
+        self.with_arrow_feature(B2_ARROW)
+        texts = replaced(replaced(replaced(LIST_B2, "Battle Missions", None), "NORMAL", None), "ABYSS", None)
+        texts = replaced(texts, "HARD", "HAR") + (("HAR", 0.882, 0.932),)
+        claimed = {self.one_pass(texts, pills_moved(frame_with("mission_list_b2"), "NORMAL", "HARD")) for _ in range(5)}
+        self.assertEqual({"handle_list_off_normal"}, claimed)
+        self.assertEqual([], self.story.taps)
+        self.assertFalse(self.story.enabled)
+        self.assertIn("could not tell which difficulty tab is selected", self.story.notifications[0])
 
     def test_a_normal_list_ocr_did_not_fully_read_still_reaches_storys_own_arrow_tap(self):
         self.with_arrow_feature(B2_ARROW)
