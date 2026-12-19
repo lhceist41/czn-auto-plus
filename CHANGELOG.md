@@ -28,10 +28,15 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 - **Updates:** by default the app updates itself from this repository's releases when it starts, never from or to steve's version. You can switch to manual updates or pick a version on the About page.
 - **Bug reports:** [open a bug report](https://github.com/lhceist41/czn-auto-plus/issues/new/choose) with your version from the About page and the log zip from **Export Logs**.
 
+### Fixed
+
+- **Daily:** Simulation reads Aether and Aether Cells written with a thousands separator, such as 1,539, and no longer waits on Combat Training's list without end: when the counts still do not read steady after 30 seconds, it skips Simulation for that run and goes on with the other chores.
+- **Daily:** the Policy Office stamp is dragged the way the game picks it up, so Daily approves policies again instead of leaving them pending.
+
 ### From steve's version
 
 - **Sortie:** a run that opens on a Combatant draft first opens the team page to read who is in the team, and waits up to 3 seconds for all three offers to show. It no longer drafts for the last run's team or from a row still dealing in.
-- **Chaos Manifestation:** with **Re-observe Bad Modifiers** on, when the start page's list of modifiers is cut off, the bot scrolls it down to judge every modifier. A modifier from your **Modifier Blacklist** further down now also re-observes the run, which spends event currency like every re-observe. The list is scrolled back up before that re-observe.
+- **Chaos Manifestation:** with **Re-observe Bad Modifiers** on, when the start page's list of modifiers is cut off, the bot scrolls it down to judge every modifier. A modifier from your **Modifier Blacklist** further down now also re-observes the run, which spends the season's Chaos currency like every re-observe. The list goes back up only before re-observing for a modifier found there.
 - **About page:** an update lists each release's notes once, instead of repeating the notes of the version you already have.
 - **The framework:** the app now runs on ok-script 3.0.23 and the pyappify 1.0.27 updater.
 - **Not taken:** steve's version also spends free Command Delegations in Chaos Manifestation, ticks "do not show again" on popups, and shortens the pauses after each tap. CZN Auto+ leaves all three out for now: a delegated run skips the fights the bot plans, and a ticked box can hide a warning you still want.

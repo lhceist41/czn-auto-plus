@@ -262,7 +262,7 @@ Play:
 
 Options:
 
-- **Re-observe:** it re-observes the Chaos start page while it carries a modifier on your blacklist (Anxiety and Plague by default), as far as your event currency allows. On by default.
+- **Re-observe:** it re-observes the Chaos start page while it carries a modifier on your blacklist (Anxiety and Plague by default), as far as the season's Chaos currency allows. On by default.
 - **Zero System Codex:** it can hunt a Codex for the Chaos, season and save limit you want.
 - **Seasons:** it handles Season 3 Persona cards, the Season 4 **Desire Faction** you pick, and Season 5 Memory cards and End of Memory.
 - **Stopping:** it stops after a set number of runs, or pauses before a chosen boss so you can take over.
@@ -311,7 +311,7 @@ Options:
 
 **May spend outside a run:**
 
-- Event currency for Re-observe (on by default).
+- The season's Chaos currency for Re-observe (on by default).
 - Credits or Chaos Orbs for Zero System merges, up to 3 per Codex by default.
 - Daily spends Dream Park's own profit.
 - For the Goal Combatants you set, Daily spends what a Promotion, Level Up or Potential node costs. That means Units, Manuals, certificates, Combat Memories, Support Data and Growth Stones. It never goes below Units to Keep.

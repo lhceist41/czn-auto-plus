@@ -542,6 +542,16 @@ class TestStartupUpdateCheck(unittest.TestCase):
         self.listed.assert_called_once()
         self.fetches["get_version_list"].assert_called_once()
 
+    def test_a_failing_checkout_ask_does_not_break_the_check_at_start(self):
+        # The check runs in the window's startup slot: an error there would skip the steps after it.
+        with mock.patch.object(self.pyappify, "is_local_checkout", side_effect=OSError("no repository")):
+            self.check(launcher=False, automatic=True)
+        self.listed.assert_called_once()
+
+    def test_the_app_applies_the_check_patch(self):
+        source = (REPO_ROOT / "src" / "globals.py").read_text(encoding="utf-8")
+        self.assertIn("update_check", re.findall(r"^\s*(\w+)\.apply\(\)", source, re.M))
+
 
 class TestAndroidInput(unittest.TestCase):
     """What the modes ask of an emulator that ok-script gets wrong on its own."""

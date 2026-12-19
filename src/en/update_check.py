@@ -29,9 +29,9 @@ def skipping_checkout(original):
             self: The update card.
             automatic: True for the check the app runs at start, False for the user's own press.
         """
-        is_local_checkout = getattr(self.pyappify_module, "is_local_checkout", None)
-        # Another run or a commit may be using that repository, so nothing is written into it without a press.
-        if automatic and callable(is_local_checkout) and is_local_checkout():
+        # Another run or a commit may be using that repository, so nothing is written into it without a press. The card
+        # asked pyappify once when it was built and took an error there as False, so a failing ask never breaks the start.
+        if automatic and getattr(self, "local_checkout", False):
             logger.info("skipping the update check at start: the app runs from a git checkout")
             return None
         return original(self, automatic=automatic)

@@ -9,6 +9,7 @@ Propose policy.
 """
 
 import sys
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,9 +18,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 
-from src.en import daily, skip_tutorial  # noqa: E402
+from src.en import daily, remote, skip_tutorial  # noqa: E402
 from ok.task.exceptions import TaskDisabledException  # noqa: E402
-import win32con  # noqa: E402
+from ok.task.task import ExecutorOperation  # noqa: E402
 from tests.fakes import FakeBox  # noqa: E402
 from tests.TestDailyMode import Daily, Task, run_pass  # noqa: E402
 
@@ -252,8 +253,8 @@ def left_pays_twenty(texts, label="Obtain Policy Point"):
 
 
 MISREAD_OBTAIN = ("Obtaln Policy Point", "0btain Policy Point")
-STAMP = (int(1920 * daily.STAMP_FROM[0]), int(1080 * daily.STAMP_FROM[1]),
-         int(1920 * daily.STAMP_TO_RIGHT[0]), int(1080 * daily.STAMP_TO_RIGHT[1]))
+# The stamp's drag as `swipe_relative` gets it: from, to, seconds.
+STAMP = daily.STAMP_FROM + daily.STAMP_TO_RIGHT + (daily.DRAG_DURATION,)
 
 
 class Policies(Daily):
@@ -367,7 +368,7 @@ class TestChoice(Policies):
             self.assertEqual("left", daily.policy_choice(options["left"], options["right"]))
             self.entered()
             self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertPressed(daily.DOCUMENT_BACK)
 
 
@@ -379,87 +380,48 @@ class TestStamp(Policies):
 
     def test_a_right_document_is_stamped_on_a_fresh_read_two_seconds_after_it_first_read_whole(self):
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.passes(DOC_NOTES)
-        self.assertEqual([STAMP], self.task.drags)
+        self.assertEqual([STAMP], self.task.swipes)
         self.assertEqual([], self.task.clicks)
 
-    def test_postmessage_stamp_drag_holds_steps_in_20_moves_and_settles_before_mouse_up(self):
-        from_px = (int(self.task.width * daily.STAMP_FROM[0]), int(self.task.height * daily.STAMP_FROM[1]))
-        to_px = (int(self.task.width * daily.STAMP_TO_RIGHT[0]), int(self.task.height * daily.STAMP_TO_RIGHT[1]))
-        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([], self.task.swipes)
-        self.assertEqual([STAMP], self.task.drags)
-        self.assertEqual(("mouse_down", *from_px), self.task.events[0])
-        self.assertEqual(("sleep", daily.STAMP_HOLD), self.task.events[1])
-        step_sleep = daily.STAMP_MOVE / daily.STAMP_STEPS
-        expected_steps = []
-        for step in range(1, daily.STAMP_STEPS + 1):
-            x = round(from_px[0] + (to_px[0] - from_px[0]) * step / daily.STAMP_STEPS)
-            y = round(from_px[1] + (to_px[1] - from_px[1]) * step / daily.STAMP_STEPS)
-            expected_steps.append(("move", x, y, win32con.MK_LBUTTON))
-            expected_steps.append(("sleep", step_sleep))
-        self.assertEqual(expected_steps, self.task.events[2:-2])
-        moves = [event for event in self.task.events if event[0] == "move"]
-        self.assertEqual(20, len(moves))
-        self.assertTrue(all(down_btn == win32con.MK_LBUTTON for _, _, _, down_btn in moves))
-        self.assertEqual(to_px, moves[-1][1:3])
-        self.assertEqual(("sleep", daily.STAMP_SETTLE), self.task.events[-2])
-        self.assertEqual(("mouse_up",), self.task.events[-1])
-
-    def test_non_postmessage_interaction_keeps_swipe_relative_for_the_stamp(self):
-        self.task.executor.interaction = object()
-        self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([daily.STAMP_FROM + daily.STAMP_TO_RIGHT + (daily.DRAG_DURATION,)], self.task.swipes)
-        self.assertEqual([], self.task.drags)
-        self.assertEqual([], [event for event in self.task.events if event[0] in ("mouse_down", "move", "mouse_up")])
-
-    def test_skip_tutorial_refusal_blocks_stamp_drag_before_mouse_down(self):
-        with mock.patch.object(skip_tutorial, "check", side_effect=TaskDisabledException()):
-            with self.assertRaises(TaskDisabledException):
-                self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([], self.task.events)
-        self.assertEqual([], self.task.drags)
-        self.assertEqual([], self.task.swipes)
-
-    def test_stamp_drag_releases_mouse_button_when_stopped_mid_drag(self):
-        from_px = (int(self.task.width * daily.STAMP_FROM[0]), int(self.task.height * daily.STAMP_FROM[1]))
-        for label, fail_at, expected_moves in (("during hold", 1, 0), ("mid move", 10, 9)):
-            with self.subTest(when=label):
+    def test_the_stamp_is_dragged_by_ok_scripts_swipe_as_the_debug_port_drags(self):
+        # The debug port's drag takes the stamp on the live client, from the stamp's body to inside the right document,
+        # where a slower down, step and up drag left it on its stand.
+        for label, interaction in (("PostMessage", self.task.executor.interaction), ("another interaction", object())):
+            with self.subTest(label):
                 self.task = Task()
+                self.task.executor.interaction = interaction
                 self.before_policies()
                 self.entered()
-                self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE)
-                self.task.events.clear()
-                calls = [0]
-                original_sleep = self.task.sleep
+                self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+                self.assertEqual([(0.734, 0.78, 0.86, 0.40, 0.2)], self.task.swipes)
+                self.assertEqual(remote.DRAG_DURATION, self.task.swipes[0][-1])
+                self.assertEqual([], [event for event in self.task.events if event[0] in ("mouse_down", "move", "mouse_up")])
 
-                def stopping_sleep(seconds):
-                    original_sleep(seconds)
-                    calls[0] += 1
-                    if calls[0] == fail_at:
-                        raise TaskDisabledException()
-
-                self.task.sleep = stopping_sleep
-                with self.assertRaises(TaskDisabledException):
-                    self.passes(DOC_NOTES)
-                self.assertEqual(("mouse_down", *from_px), self.task.events[0])
-                self.assertEqual(expected_moves, sum(1 for event in self.task.events if event[0] == "move"))
-                self.assertEqual(("mouse_up",), self.task.events[-1])
-                self.assertEqual(1, sum(1 for event in self.task.events if event[0] == "mouse_up"))
+    def test_skip_tutorial_refuses_the_stamp_drag_at_its_ends_before_any_input(self):
+        sent = []
+        self.task.swipe = types.MethodType(skip_tutorial.guarding_swipe(lambda task, *points, **kwargs: sent.append(points)), self.task)
+        self.task.swipe_relative = types.MethodType(ExecutorOperation.swipe_relative, self.task)
+        with mock.patch.object(skip_tutorial, "check", side_effect=TaskDisabledException()) as check:
+            with self.assertRaises(TaskDisabledException):
+                self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
+        check.assert_called_once_with(self.task, [(1409, 842), (1651, 432)], "drag")
+        self.assertEqual([], sent)
+        self.assertEqual([], self.task.events)
 
     def test_a_document_still_drawing_restarts_its_two_seconds(self):
         drawing = tuple(box for box in DOC_NOTES if box[0] != "Notes x1")
         self.passes(DOC_NOTES)
         self.passes(drawing)
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.passes(DOC_NOTES)
-        self.assertEqual([STAMP], self.task.drags)
+        self.assertEqual([STAMP], self.task.swipes)
 
     def test_a_left_document_is_never_stamped_and_the_chore_goes_back_with_a_note(self):
         self.passes(DOC_LEFT, count=daily.DOCUMENT_SETTLE + 1 + daily.NAV_WAIT)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertPressed(daily.DOCUMENT_BACK, daily.DOCUMENT_BACK)
         self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
         self.assertIn("Crisis Management Countermeasure: the rule picks the left option, which Daily does not approve yet",
@@ -472,7 +434,7 @@ class TestStamp(Policies):
                 self.before_policies()
                 self.entered()
                 self.passes(texts, count=daily.DOCUMENT_WAIT + 1)
-                self.assertEqual([], self.task.drags)
+                self.assertEqual([], self.task.swipes)
                 self.assertIn(daily.TARGETS[daily.DOCUMENT_BACK], self.task.clicks)
                 self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
 
@@ -483,7 +445,7 @@ class TestStamp(Policies):
                 self.before_policies()
                 self.entered()
                 self.passes(texts, count=daily.DOCUMENT_WAIT + 1)
-                self.assertEqual([], self.task.drags)
+                self.assertEqual([], self.task.swipes)
                 self.assertPressed(daily.DOCUMENT_BACK)
                 self.assertIn("Crisis Management Countermeasure: its options did not read", daily.policies_summary(self.state()))
 
@@ -495,7 +457,7 @@ class TestStamp(Policies):
                     self.before_policies()
                     self.entered()
                     self.passes(left_pays_twenty(texts, label), count=daily.DOCUMENT_WAIT + 1)
-                    self.assertEqual([], self.task.drags)
+                    self.assertEqual([], self.task.swipes)
                     self.assertPressed(daily.DOCUMENT_BACK)
                     self.assertIn("Systematic Emergency Evacuation: its options did not read", daily.policies_summary(self.state()))
             with self.subTest(read, label="clean"):
@@ -503,7 +465,7 @@ class TestStamp(Policies):
                 self.before_policies()
                 self.entered()
                 self.passes(texts, count=daily.DOCUMENT_SETTLE + 1)
-                self.assertEqual([STAMP], self.task.drags)
+                self.assertEqual([STAMP], self.task.swipes)
 
     def test_a_document_with_a_half_read_reward_or_index_line_is_never_stamped(self):
         cases = {"misspelt reward": DOC_MISSPELT, "split reward": DOC_SPLIT_POINT, "twice": DOC_TWICE, "letter reduce": DOC_LETTER_REDUCE,
@@ -515,7 +477,7 @@ class TestStamp(Policies):
                 self.before_policies()
                 self.entered()
                 self.passes(texts, count=daily.DOCUMENT_WAIT + 1)
-                self.assertEqual([], self.task.drags)
+                self.assertEqual([], self.task.swipes)
                 self.assertPressed(daily.DOCUMENT_BACK)
                 self.assertIn("its options did not read", daily.policies_summary(self.state()))
 
@@ -523,11 +485,11 @@ class TestStamp(Policies):
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
         self.passes(DOC_NOTES, count=daily.STAMP_WAIT)
         self.passes(RESULT_NOTES)
-        self.assertEqual([STAMP, STAMP], self.task.drags)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE)
-        self.assertEqual([STAMP, STAMP], self.task.drags)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
         self.passes(DOC_NOTES)
-        self.assertEqual([STAMP, STAMP, STAMP], self.task.drags)
+        self.assertEqual([STAMP, STAMP, STAMP], self.task.swipes)
         self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
 
     def test_no_drag_with_a_price_or_crystals_anywhere_on_the_document(self):
@@ -537,16 +499,36 @@ class TestStamp(Policies):
                 self.before_policies()
                 self.entered()
                 self.passes(DOC_NOTES + ((word, 0.62, 0.60),), count=daily.DOCUMENT_SETTLE + 1)
-                self.assertEqual([], self.task.drags)
+                self.assertEqual([], self.task.swipes)
                 self.assertPressed(daily.DOCUMENT_BACK)
                 self.assertIn("which Daily never approves", daily.policies_summary(self.state()))
+
+    def test_no_drag_when_either_option_charges_units_or_sets_a_tax_rate(self):
+        # As steve's policy reader reads a charge: a Units cost, alone, glued under `Notes x1`, OCR's run-together form,
+        # split over two boxes or written like a reward, and a tax rate, whole or split, on the right option the rule
+        # picks and on the left one. The first box of a split line is the one the note names.
+        for boxes in ((("Consume 1,000 Units", 0.86, 0.60),), (("Consume 1,000 Units", 0.86, 0.48),), (("Consume1000 Units", 0.86, 0.60),),
+                      (("Set Tax Rate to 4% for 2 hours", 0.86, 0.60),), (("Consume 1,000 Units", 0.62, 0.60),),
+                      (("Set Tax Rate to 4% for 2 hours", 0.62, 0.60),), (("Consume", 0.84, 0.60), ("1,000 Units", 0.88, 0.63)),
+                      (("Consume Units x1,000", 0.86, 0.60),), (("Set Tax", 0.84, 0.60), ("Rate to 4% for 2 hours", 0.88, 0.63)),
+                      (("Consume", 0.60, 0.60), ("1,000 Units", 0.64, 0.63))):
+            with self.subTest(boxes=boxes):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(DOC_NOTES + boxes, count=daily.DOCUMENT_SETTLE + 1)
+                self.assertEqual([], self.task.swipes)
+                self.assertPressed(daily.DOCUMENT_BACK)
+                note = f"Stabilization Field Control: the document reads {boxes[0][0]!r}, which Daily never approves"
+                self.assertIn(note, self.task.logged)
+                self.assertIn(note, daily.policies_summary(self.state()))
 
     def test_a_stamp_that_opens_nothing_is_retried_once_then_the_chore_goes_back(self):
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
         self.passes(DOC_NOTES, count=daily.STAMP_WAIT)
-        self.assertEqual([STAMP, STAMP], self.task.drags)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
         self.passes(DOC_NOTES, count=daily.STAMP_WAIT)
-        self.assertEqual([STAMP, STAMP], self.task.drags)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
         self.assertPressed(daily.DOCUMENT_BACK)
         self.assertIn("Stabilization Field Control: the stamp did not take", daily.policies_summary(self.state()))
         self.assertEqual(0, self.task.disabled)
@@ -560,26 +542,26 @@ class TestStamp(Policies):
     def test_the_approvals_stop_at_three_a_run(self):
         self.state()["policies"]["approved"].extend([("a", "b")] * daily.APPROVAL_CAP)
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertPressed(daily.DOCUMENT_BACK)
 
     def test_the_drags_stop_at_six_a_run(self):
         self.state()["policies"]["stamps"] = daily.STAMP_CAP
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertPressed(daily.DOCUMENT_BACK)
 
     def test_off_the_chore_a_document_only_gets_its_back_arrow(self):
         self.state()["steps"][daily.POLICIES] = daily.DONE
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertPressed(daily.DOCUMENT_BACK)
 
     def test_once_the_lobby_has_read_its_screens_are_no_longer_dailys(self):
         self.state()["steps"][daily.POLICIES] = daily.DONE
         self.state()["policies"]["home"] = True
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertEqual([], self.task.clicks)
 
 
@@ -675,7 +657,7 @@ class TestWay(Policies):
         steps = self.state()["steps"]
         steps[daily.LATE] = steps[daily.EXPLORATION] = daily.DONE
         self.passes(LOBBY_POLICIES)
-        self.assertEqual([STAMP, STAMP], self.task.drags)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
         self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.POLICY_RESULT_CLOSE,
                            daily.OFFICE_BACK, daily.ARK_BACK)
         self.assertStopped("; policies approved: 2 (Crisis Management Countermeasure for 10 Policy Points, "
@@ -699,7 +681,7 @@ class TestWay(Policies):
         steps = self.state()["steps"]
         steps[daily.LATE] = steps[daily.EXPLORATION] = daily.DONE
         self.passes(LOBBY_POLICIES)
-        self.assertEqual([STAMP, STAMP], self.task.drags)
+        self.assertEqual([STAMP, STAMP], self.task.swipes)
         self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.POLICY_CARD,
                            daily.POLICY_RESULT_CLOSE, daily.OFFICE_BACK, daily.ARK_BACK)
         self.assertStopped("; policies approved: 2 (Crisis Management Countermeasure for 10 Policy Points, "
@@ -718,7 +700,7 @@ class TestWay(Policies):
         steps = self.state()["steps"]
         steps[daily.LATE] = steps[daily.EXPLORATION] = daily.DONE
         self.passes(LOBBY_POLICIES)
-        self.assertEqual([STAMP] * 3, self.task.drags)
+        self.assertEqual([STAMP] * 3, self.task.swipes)
         self.assertEqual([], self.state()["skips"])
         self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.POLICY_CARD,
                            daily.POLICY_RESULT_CLOSE, daily.POLICY_CARD, daily.POLICY_RESULT_CLOSE, daily.OFFICE_BACK, daily.ARK_BACK)
@@ -763,7 +745,7 @@ class TestAnyGrade(Policies):
         return tuple(box for box in texts if box != CRYSTAL_REWARD) + ((line, x, y),)
 
     def assertLeftPending(self):
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertPressed(daily.DOCUMENT_BACK)
         self.assertIn("which Daily never approves", daily.policies_summary(self.state()))
 
@@ -792,18 +774,18 @@ class TestAnyGrade(Policies):
                 self.before_policies()
                 self.entered()
                 self.passes(self.with_line(DOC_A_GRADE, line), count=daily.DOCUMENT_SETTLE + 1)
-                self.assertEqual([STAMP], self.task.drags)
+                self.assertEqual([STAMP], self.task.swipes)
                 self.assertEqual([], self.task.clicks)
                 self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
 
     def test_a_b_grade_document_is_stamped_as_the_rule_picks(self):
         self.passes(DOC_B_GRADE, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([STAMP], self.task.drags)
+        self.assertEqual([STAMP], self.task.swipes)
 
     def test_a_special_grade_document_reads_whole_and_is_stamped_as_the_rule_picks(self):
         self.assertEqual({"left": daily.Option(10, 0, 1, 6), "right": daily.Option(20, 0, 0, 9)}, self.options(DOC_SPECIAL_GRADE))
         self.passes(DOC_SPECIAL_GRADE, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([STAMP], self.task.drags)
+        self.assertEqual([STAMP], self.task.swipes)
         self.assertEqual([], self.task.clicks)
         self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
 
@@ -815,7 +797,7 @@ class TestAnyGrade(Policies):
         no_caption = tuple(box for box in DOC_SPECIAL_GRADE if not box[0].startswith("Drag the stamp"))
         self.assertFalse(daily.on_document(self.task.show(no_caption)))
         self.passes(no_caption, count=daily.UNKNOWN_SECONDS + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertEqual([], self.task.clicks)
         self.assertIn(f"skipping the policy approvals: Daily has not known this screen for {daily.UNKNOWN_SECONDS}s", self.task.logged)
         self.assertEqual(daily.SKIPPED, self.state()["steps"][daily.POLICIES])
@@ -847,7 +829,7 @@ class TestAnyGrade(Policies):
         no_caption = tuple(box for box in DOC_A_GRADE if not box[0].startswith("Drag the stamp"))
         self.assertFalse(daily.on_document(self.task.show(no_caption)))
         self.passes(no_caption, count=daily.UNKNOWN_SECONDS + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertEqual([], self.task.clicks)
         self.assertEqual([], self.task.keys)
         self.assertStopped("Daily does not know this screen and pressed nothing")
@@ -856,7 +838,7 @@ class TestAnyGrade(Policies):
         moved = tuple(("A-Grade", 0.118, 0.563) if name == "A-Grade" else (name, x, y) for name, x, y in DOC_A_GRADE)
         self.assertFalse(daily.on_document(self.task.show(moved)))
         self.passes(moved, count=daily.DOCUMENT_SETTLE + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
 
     def test_off_a_document_the_crystal_reward_is_still_refused(self):
         self.assertTrue(daily.refused("Obtain Crystals x10"))
@@ -865,7 +847,7 @@ class TestAnyGrade(Policies):
         self.assertFalse(daily.handle_daily_policy_document(self.task.show(no_grade)))
         self.assertEqual("the screen reads 'Obtain Crystals x10'", daily.hard_stop_sign(self.task))
         self.passes(no_grade, count=daily.UNKNOWN_SECONDS + 1)
-        self.assertEqual([], self.task.drags)
+        self.assertEqual([], self.task.swipes)
         self.assertEqual([], self.task.clicks)
         self.assertEqual([], self.task.keys)
         self.assertStopped("Daily does not know this screen and pressed nothing")

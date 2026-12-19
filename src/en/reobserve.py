@@ -1,4 +1,4 @@
-"""Re-observe the Chaos start page until its modifiers avoid the blacklist, as far as the event currency allows.
+"""Re-observe the Chaos start page until its modifiers avoid the blacklist, as far as the season's Chaos currency allows.
 
 Upstream's `handle_season_chaos_initial_page` re-observes only for a low Save Data Storage Limit, and finds the page by its
 Chinese title and button. Neither is ever read on the Global client, so a run starts on whatever modifiers it was dealt.
@@ -45,7 +45,7 @@ TAG = re.compile(r"^\W*\[?([a-z]+) ?\d", re.I)
 # The page title, read as "Chaos" or glued to "Season Info", where upstream reads it.
 TITLE = "Chaos"
 TITLE_REGION = (0.075, 0.014, 0.305, 0.090)
-# The button, its cost beside it at (0.955, 0.794), and the event currency held at (0.846, 0.048).
+# The button, its cost beside it at (0.955, 0.794), and the season's Chaos currency held at (0.846, 0.048).
 BUTTON = "Re-observe"
 BUTTON_REGION = (0.659, 0.715, 0.993, 0.851)
 COST_REGION = (0.90, 0.76, 0.99, 0.83)

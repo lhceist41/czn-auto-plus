@@ -23,7 +23,7 @@ from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 TITLE = FakeBox("Chaos", 0.117, 0.046, units="fraction")
 REOBSERVE_BUTTON = FakeBox("Re-observe", 0.773, 0.794, width=180, units="fraction")
 COST = FakeBox("10", 0.955, 0.794, units="fraction")
-# The top bar: the Loot Certification count, the event currency, and a stray icon read as a digit beside it.
+# The top bar: the Loot Certification count, the season's Chaos currency, and a stray icon read as a digit beside it.
 TOP_BAR = [FakeBox("0/4+", 0.703, 0.045, units="fraction"), FakeBox("434", 0.846, 0.048, units="fraction"), FakeBox("0", 0.899, 0.052, units="fraction")]
 # Difficulty VI: four modifiers, the last one's description running off the bottom of the panel.
 ANXIETY_PLAGUE = [

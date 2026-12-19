@@ -56,11 +56,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import win32con
 from ok import Logger, TriggerTask
 from ok.device.interaction_methods.post_message import PostMessageInteraction
 
-from src.en import battle, chaos_entry, dream_park, farm_plan, invest, runs, skip_tutorial, unlock_banner
+from src.en import battle, chaos_entry, dream_park, farm_plan, invest, runs, unlock_banner
 from src.en.handlers import loaded
 from src.en.screen import centre_of, colour_share, frame_of, hsv_of, in_region, patch_of, text_in_region
 from src.en.dialog_ticks import UNTICKED, box_state
@@ -653,6 +652,10 @@ POLICY_POINTS = re.compile(r"obtainpolicypoints?\D*(\d+)", re.ASCII)
 # An option's Crystal reward, read whole in one box. It costs nothing, so on a document it is no price; any other Crystal
 # text there still is.
 CRYSTAL_REWARD = re.compile(r"obtaincrystals[x×]\d+", re.ASCII)
+# An option that takes a payment, as `policy.CHARGES` reads one: `Consume 1,000 Units`, `Set Tax Rate to 4% for 2 hours`.
+# Each box is matched alone, and OCR can split a line (`Consume` over `1,000 Units`, `Set Tax` over `Rate ...`), so either
+# word anywhere in a box is enough; a wrong refusal only leaves a policy pending. No captured document reads either word.
+DOCUMENT_CHARGE = re.compile(r"consume|tax", re.ASCII)
 RESEARCH_NOTES = re.compile(r"obtainresearch\D*notes?\D*(\d+)", re.ASCII)
 INCREASE = re.compile(r"increase\D*by(\d+)", re.ASCII)
 REDUCE = re.compile(r"reduce\D*by(\d+)", re.ASCII)
@@ -664,16 +667,12 @@ INDEX_AMOUNT = re.compile(r"by\d+", re.ASCII)
 REWARD_WORDS = ("polic", "point", "research", "note")
 # What a Research Note is worth in Policy Points: Nono's Shop sells one for 10.
 NOTE_POINTS = 10
-# The stamp's base ring, where a drag picks it up, and the right document's middle, where it is dropped. No drop on the
-# left document has worked on the live client yet, so a document whose rule picks the left option is left pending.
-STAMP_FROM = (0.735, 0.87)
-STAMP_TO_RIGHT = (0.88, 0.36)
-# Hold the stamp before moving, step smoothly across the document, and settle on the target before letting go so the game
-# does not miss the pick-up or the drop.
-STAMP_HOLD = 0.5
-STAMP_MOVE = 1.0
-STAMP_STEPS = 20
-STAMP_SETTLE = 0.3
+# The stamp's body, where a drag picks it up, and a point inside the right document, where it is dropped: the debug
+# port's drags between these points took the stamp on the live client. No drop on the left document has worked there
+# yet, so a document whose rule picks the left option is left pending. The drag is ok-script's swipe, as the debug
+# port's: a slower hold-and-step drag left the stamp on its stand.
+STAMP_FROM = (0.734, 0.78)
+STAMP_TO_RIGHT = (0.86, 0.40)
 # How long a document must have read whole before its stamp, how long its options may fail to read before the step
 # ends, how long a drag waits for its result before one retry, and how many approvals, drags on one document and drags
 # in all one run may make: the office holds 3 policies at most.
@@ -824,8 +823,11 @@ ENTER_REGION = (0.69, 0.89, 0.76, 0.94)
 FORMATION_AETHER_REGION = (0.90, 0.02, 0.99, 0.07)
 FORMATION_CELLS_REGION = (0.80, 0.02, 0.87, 0.07)
 PADLOCK_REGION = (0.86, 0.24, 0.92, 0.29)
-AETHER = re.compile(r"(\d+)/(\d+)[+十÷]?")
-CELLS = re.compile(r"\d+")
+# A count with or without thousands separators: the formation header writes `1,539` Aether Cells, Recharge `1539`. A
+# comma out of place, as in `15,39`, reads as nothing.
+COUNT = r"\d{1,3}(?:,\d{3})+|\d+"
+AETHER = re.compile(rf"({COUNT})/({COUNT})[+十÷]?")
+CELLS = re.compile(COUNT)
 EFFICIENCY = re.compile(r"(?i)combatefficiency[:：]?(\d+)")
 COST = re.compile(r"\d+")
 # `Enter`'s face: lit, every pixel above saturation 60 on 12 saved frames; grey, none on 8 (Aether short or padlocked).
@@ -1056,14 +1058,15 @@ def new_sim():
         short or None without a fresh goal file, the record, today's entries with the stages locked at Difficulty 3 and
         missing from the list, the plan, the entry under way, the after-fight check awaited, the counters the pass before
         read, the screen showing and since when, when guarded targets and any Simulation target were last pressed, when a
-        formation started offering no press, whether the list was dragged this visit, why the step ended, whether the
-        Lobby read since, why no more entries go today, the Aether last checked, the notes for the finish line, and
-        whether the step waits for the invest step, None until the Lobby decides it.
+        formation started offering no press, since when the stage list's counters have not read steady, whether the
+        list was dragged this visit, why the step ended, whether the Lobby read since, why no more entries go today,
+        the Aether last checked, the notes for the finish line, and whether the step waits for the invest step, None
+        until the Lobby decides it.
     """
     return {"started": None, "start": None, "cap": None, "opened": None, "units": None, "keys": None, "record": None,
             "today": {"entries": [], "locked": set(), "missing": set(), "notes": set()}, "plan": None, "entry": None, "check": None,
-            "last_counters": None, "screen": None, "since": None, "pressed": {}, "pressed_at": None, "idle_since": None, "dragged": False,
-            "ended": None, "home": False, "no_more": None, "aether_now": None, "notes": [], "after_invest": None}
+            "last_counters": None, "screen": None, "since": None, "pressed": {}, "pressed_at": None, "idle_since": None,
+            "unsteady_since": None, "dragged": False, "ended": None, "home": False, "no_more": None, "aether_now": None, "notes": [], "after_invest": None}
 
 
 def new_claims():
@@ -1483,6 +1486,8 @@ def handle_daily_held_time(task):
         check = state["sim"]["check"]
         if check is not None and check["since"] is not None:
             check["since"] += held
+        if state["sim"]["unsteady_since"] is not None:
+            state["sim"]["unsteady_since"] += held
     seen = note_sim_auto_lit(task, now)
     if seen is True:
         return True
@@ -3817,7 +3822,12 @@ def counters(task, aether_region, cells_region):
     """
     aether = number_in(task, aether_region, AETHER)
     cells = number_in(task, cells_region, CELLS)
-    return (int(aether.group(1)) if aether else None, int(aether.group(2)) if aether else None, int(cells.group()) if cells else None)
+    return (count_of(aether.group(1)) if aether else None, count_of(aether.group(2)) if aether else None, count_of(cells.group()) if cells else None)
+
+
+def count_of(text):
+    """Give the number a `COUNT` match writes, thousands separators dropped."""
+    return int(text.replace(",", ""))
 
 
 def steady_counters(task, read):
@@ -3850,7 +3860,7 @@ def on_sim_hub(task):
 
 
 def sim_list(task):
-    """Read Combat Training's stage list: its title, the four tabs and the Aether counter, all on one pass.
+    """Read Combat Training's stage list by its title and the four tabs, both on one pass, and its counters as they read.
 
     Returns:
         A dict with the tab boxes, the stage rows as boxes and the counters, or None.
@@ -3861,8 +3871,6 @@ def sim_list(task):
     if None in tabs.values():
         return None
     read = counters(task, LIST_AETHER_REGION, LIST_CELLS_REGION)
-    if read[0] is None:
-        return None
     rows = [box for box in getattr(task, "all_texts", None) or [] if in_region(box, ROWS_REGION, task.width, task.height)
             and farm_plan.family_of(box.name.strip())[0] is not None]
     return {"tabs": tabs, "rows": rows, "counters": read}
@@ -4658,9 +4666,12 @@ def enter_retry(task, entry, form, seconds):
     The formation stays on screen for a moment while the fight loads, its Aether already down by the cost. That reading
     counts as the entry taken: from then on nothing is pressed on the formation, and any other reading stops Daily.
     Once a dialog's `Enter` was pressed or the fight showed, the game may be taking the entry, so `Enter` is never pressed
-    again: an unchanged formation is waited on for `SIM_IDLE_SECONDS`, then Daily stops.
+    again: an unchanged formation is waited on for `SIM_IDLE_SECONDS`, then Daily stops. The retry needs the reads the
+    first `Enter` did: the cap read at the step start, counters the same as the pass before and `Enter` lit; without
+    the last two it waits up to `SIM_IDLE_SECONDS` more, then Daily stops.
     """
     now = time.monotonic()
+    steady = steady_counters(task, (form.aether, form.cap, form.cells))
     if entry["result"] is None and entry_taken(entry, form):
         if entry["taken"] is None:
             entry["taken"] = now
@@ -4680,6 +4691,13 @@ def enter_retry(task, entry, form, seconds):
         return True
     if entry["retried"]:
         return sim_stop(task, "Enter did not start the Simulation fight", "a Simulation formation")
+    sim = sim_state(task)
+    if form.cap != sim["cap"]:
+        return sim_stop(task, f"the Aether counter reads {form.aether}/{form.cap}, not out of the {sim['cap']} read at the step start", "a Simulation formation")
+    if not steady or not enter_lit(task):
+        if now - entry["entered"] < ENTER_RETRY + SIM_IDLE_SECONDS:
+            return True
+        return sim_stop(task, "Enter did not start the Simulation fight", "a Simulation formation")
     entry["retried"] = True
     entry["entered"] = time.monotonic()
     return press_sim(task, SIM_ENTER, form.enter_box)
@@ -4693,23 +4711,32 @@ def handle_daily_sim_list(task):
     if listed is None:
         return False
     names = tuple(box.name.strip() for box in listed["rows"])
-    seconds = sim_arrive(task, "list", names)
     sim = sim_state(task)
+    if sim["screen"] is None or sim["screen"][0] != "list":
+        sim["unsteady_since"] = None
+    seconds = sim_arrive(task, "list", names)
     if sim["entry"] is not None:
         return sim_stop(task, "the stage list showed during an entry", "Combat Training's stage list")
     if sim["ended"] is not None or run_state(task)["steps"][SIM] == SKIPPED:
         return press_sim_once(task, LIST_BACK)
     read = listed["counters"]
     steady = steady_counters(task, read)
+    if steady:
+        sim["unsteady_since"] = None
     if sim["start"] is None:
         if not steady:
-            return True
+            return unsteady_list(task)
         start_sim(task, read[0], read[1])
+    elif read[0] is None:
+        # Nothing on the list moves while the Aether is unread, as no row's budget can be weighed.
+        return unsteady_list(task)
     elif read[1] != sim["cap"]:
         return sim_stop(task, f"the Aether counter reads {read[0]}/{read[1]}, not out of the {sim['cap']} read at the step start", "Combat Training's stage list")
     plan = sim["plan"] or (plan_next(task, read[0]) if steady else None)
     if plan is None:
-        return press_sim_once(task, LIST_BACK) if sim["ended"] is not None else True
+        if sim["ended"] is not None:
+            return press_sim_once(task, LIST_BACK)
+        return True if steady else unsteady_list(task)
     row = next((box for box in listed["rows"] if farm_plan.same_stage(box.name, plan.stage)), None)
     pressed = sim["pressed_at"]
     if seconds < SETTLE or (pressed is not None and time.monotonic() - pressed < NAV_WAIT):
@@ -4732,6 +4759,23 @@ def handle_daily_sim_list(task):
     sim["today"]["missing"].add(plan.stage)
     sim["notes"].append(f"{plan.stage} not found in the list")
     sim["plan"] = None
+    return True
+
+
+def unsteady_list(task):
+    """Wait on the stage list while its counters do not read steady, pressing nothing, and end the step once that has
+    lasted `SIM_IDLE_SECONDS` since the list showed or last read steady; its back arrow then leaves on a later pass.
+
+    Returns:
+        True, which claims the frame.
+    """
+    sim = sim_state(task)
+    now = time.monotonic()
+    if sim["unsteady_since"] is None:
+        sim["unsteady_since"] = now
+    elif now - sim["unsteady_since"] >= SIM_IDLE_SECONDS:
+        reason = f"the Aether and Aether Cells counts did not read steady for {SIM_IDLE_SECONDS}s"
+        end_sim(task, reason if sim["today"]["entries"] else f"skipped, {reason}")
     return True
 
 
@@ -5202,43 +5246,13 @@ def crystal_reward(task, box):
             and any(in_region(box, region, task.width, task.height) for region in OPTION_COLUMNS.values()))
 
 
-def drag_stamp(task, start, end):
-    """Drag the Policy Office stamp from `start` to `end`, holding before moving and on the target before letting go.
-
-    Falls back to `swipe_relative` when the interaction is not ok-script's `PostMessageInteraction`, which is the only
-    interaction trusted with raw move drags. Both endpoints pass through `skip_tutorial.check` before the press.
-    """
-    interaction = getattr(getattr(task, "executor", None), "interaction", None)
-    if not isinstance(interaction, PostMessageInteraction):
-        task.swipe_relative(*start, *end, duration=DRAG_DURATION)
-        return
-    from_x, from_y = int(task.width * start[0]), int(task.height * start[1])
-    to_x, to_y = int(task.width * end[0]), int(task.height * end[1])
-    skip_tutorial.check(task, [(from_x, from_y), (to_x, to_y)], "drag")
-    task.mouse_down(from_x, from_y)
-    try:
-        task.sleep(STAMP_HOLD)
-        step_sleep = STAMP_MOVE / STAMP_STEPS
-        for step in range(1, STAMP_STEPS + 1):
-            if step == STAMP_STEPS:
-                x, y = to_x, to_y
-            else:
-                x = round(from_x + (to_x - from_x) * step / STAMP_STEPS)
-                y = round(from_y + (to_y - from_y) * step / STAMP_STEPS)
-            interaction.move(x, y, down_btn=win32con.MK_LBUTTON)
-            task.sleep(step_sleep)
-        task.sleep(STAMP_SETTLE)
-    finally:
-        task.mouse_up()
-
-
 def handle_daily_policy_document(task):
     """Stamp the document showing when the rule picks its right option, or leave it pending and go back.
 
     A drag needs both options read whole on the pass, for `DOCUMENT_SETTLE` seconds, and nothing on the screen that `press`
-    refuses, such as a price or Crystals, but an option's Crystal reward. A document whose rule picks the left option is
-    never stamped: no drop on the left document has been seen to work. A drag that opens no result is retried once, then
-    the chore ends.
+    refuses, such as a price or Crystals, but an option's Crystal reward, and no option that consumes Units or sets a tax
+    rate. A document whose rule picks the left option is never stamped: no drop on the left document has been seen to
+    work. A drag that opens no result is retried once, then the chore ends.
     """
     if not on_document(task) or not chore_in_play(task, POLICIES):
         return False
@@ -5263,7 +5277,7 @@ def handle_daily_policy_document(task):
         end_policies(task)
         return press_settled(task, DOCUMENT_BACK)
     for box in getattr(task, "all_texts", None) or []:
-        marker = not crystal_reward(task, box) and refused(box.name)
+        marker = not crystal_reward(task, box) and (refused(box.name) or DOCUMENT_CHARGE.search(folded(box.name)))
         if marker:
             end_policies(task, f"{name}: the document reads {box.name.strip()!r}, which Daily never approves")
             return press_settled(task, DOCUMENT_BACK)
@@ -5288,7 +5302,7 @@ def handle_daily_policy_document(task):
     policies["drags"] += 1
     policies["stamps"] += 1
     task.log_info(f"approving {name}: the rule picks the right option, {option_words(options['right'])}")
-    drag_stamp(task, STAMP_FROM, STAMP_TO_RIGHT)
+    task.swipe_relative(*STAMP_FROM, *STAMP_TO_RIGHT, duration=DRAG_DURATION)
     policies["stamp"] = {"policy": name, "option": option_words(options["right"]), "at": time.monotonic()}
     return True
 

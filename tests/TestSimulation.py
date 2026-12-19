@@ -1680,6 +1680,30 @@ class TestEfficiencyAndDifficulty(Sim):
         self.assertPressed(daily.SIM_ENTER, daily.SIM_ENTER)
         self.assertStopped("Enter did not start the Simulation fight")
 
+    def test_an_aether_cap_that_flips_or_misreads_after_enter_gets_no_second_enter(self):
+        wide = edited(FORM, ("145/240+", "145/2,400+"))
+        for label, screens in (("flips, 240 first", (FORM, wide)), ("flips, 2,400 first", (wide, FORM)), ("reads 2,400", (wide, wide))):
+            with self.subTest(label):
+                self.setUp()
+                self.planned()
+                self.frames(FORM, LIT, count=3)
+                self.assertPressed(daily.SIM_ENTER)
+                for index in range(daily.ENTER_RETRY + 4):
+                    self.frames(screens[index % 2], LIT, count=1)
+                self.assertPressed(daily.SIM_ENTER)
+                self.assertStopped("Stopped: the Aether counter reads 145/2400, not out of the 240 read at the step start")
+
+    def test_a_grey_enter_after_enter_gets_no_second_enter_and_stops_once_the_wait_is_over(self):
+        self.planned()
+        self.frames(FORM, LIT, count=3)
+        self.assertPressed(daily.SIM_ENTER)
+        self.frames(FORM, GREY, count=daily.ENTER_RETRY + daily.SIM_IDLE_SECONDS - 4)
+        self.assertPressed(daily.SIM_ENTER)
+        self.assertEqual(0, self.task.disabled)
+        self.frames(FORM, GREY, count=4)
+        self.assertPressed(daily.SIM_ENTER)
+        self.assertStopped("Enter did not start the Simulation fight")
+
     def test_combat_efficiency_that_never_moves_stops_after_ten_presses(self):
         self.planned(efficiency=1, aether=125)
         self.frames(FORM_E6, LIT, count=70)
@@ -2619,6 +2643,122 @@ class TestList(Sim):
     def test_the_hub_gets_one_combat_training_press_while_it_still_shows(self):
         self.frames(HUB, count=3)
         self.assertPressed(daily.COMBAT_TRAINING)
+
+    def test_counts_with_thousands_separators_read_on_the_list_and_the_formation(self):
+        cases = {"list": (LIST_GROWTH, "145/240÷", daily.LIST_AETHER_REGION, daily.LIST_CELLS_REGION),
+                 "formation": (FORM, "145/240+", daily.FORMATION_AETHER_REGION, daily.FORMATION_CELLS_REGION)}
+        reads = (("1,539", "240/240+", (240, 240, 1539)), ("1539", "1,239/2,000+", (1239, 2000, 1539)),
+                 ("12,345,678", "1,000/1,000÷", (1000, 1000, 12345678)), ("15,39", "240/240+", (240, 240, None)),
+                 ("1,539", "1,23/240+", (None, None, 1539)), ("1,5390", "240/2,40+", (None, None, None)))
+        for screen, (texts, aether, aether_region, cells_region) in cases.items():
+            for cells, counter, expected in reads:
+                with self.subTest(screen=screen, cells=cells, counter=counter):
+                    self.task.show(edited(texts, ("99", cells), (aether, counter)))
+                    self.assertEqual(expected, daily.counters(self.task, aether_region, cells_region))
+
+    def test_the_list_with_a_comma_in_aether_cells_starts_the_step(self):
+        self.task.show(HUB)
+        run_pass(self.task)
+        self.frames(edited(LIST_GROWTH, ("99", "1,539"), ("145/240÷", "240/240+")), count=3)
+        self.assertEqual((240, 240), (self.sim()["start"], self.sim()["cap"]))
+        self.assertIsNotNone(self.sim()["plan"])
+
+    def cells_unread(self, count):
+        """Show the Growth list for `count` passes with Aether Cells unread."""
+        self.frames(without(LIST_GROWTH, "99"), count=count)
+
+    def cells_changing(self, count):
+        """Show the Growth list for `count` passes with Aether Cells reading another number on every pass."""
+        for _ in range(count):
+            self.flip = not getattr(self, "flip", False)
+            self.frames(edited(LIST_GROWTH, ("99", "100" if self.flip else "101")), count=1)
+
+    def assertUnsteadyEnds(self, never_steady, started):
+        """Check that counts which never read steady end the step after `SIM_IDLE_SECONDS` with one log line and no
+        press, and that the list's back arrow leaves on the pass after."""
+        if started:
+            self.planned()
+            self.sim()["plan"] = None
+        never_steady(daily.SIM_IDLE_SECONDS)
+        self.assertIsNone(self.sim()["ended"])
+        never_steady(1)
+        self.assertEqual([], self.task.clicks)
+        self.assertTrue(self.task.enabled)
+        words = f"skipped, the Aether and Aether Cells counts did not read steady for {daily.SIM_IDLE_SECONDS}s"
+        self.assertEqual(words, self.sim()["ended"])
+        self.assertEqual(1, self.task.logged.count(f"Simulation: {words}"))
+        self.assertEqual(None if not started else 145, self.sim()["start"])
+        never_steady(1)
+        self.assertPressed(daily.LIST_BACK)
+        self.assertNever()
+
+    def test_cells_unread_before_the_step_started_end_it_after_30_seconds(self):
+        self.assertUnsteadyEnds(self.cells_unread, started=False)
+
+    def test_cells_changing_before_the_step_started_end_it_after_30_seconds(self):
+        self.assertUnsteadyEnds(self.cells_changing, started=False)
+
+    def test_cells_unread_with_no_plan_end_the_started_step_after_30_seconds(self):
+        self.assertUnsteadyEnds(self.cells_unread, started=True)
+
+    def test_cells_changing_with_no_plan_end_the_started_step_after_30_seconds(self):
+        self.assertUnsteadyEnds(self.cells_changing, started=True)
+
+    def aether_unread(self, count):
+        """Show the Growth list for `count` passes with its title and tabs read and the Aether counter not."""
+        self.frames(without(LIST_GROWTH, "145/240÷"), count=count)
+
+    def test_aether_unread_before_the_step_started_ends_only_the_step_after_30_seconds(self):
+        self.assertUnsteadyEnds(self.aether_unread, started=False)
+
+    def test_aether_unread_with_no_plan_ends_only_the_started_step_after_30_seconds(self):
+        self.assertUnsteadyEnds(self.aether_unread, started=True)
+
+    def test_aether_unread_beside_the_planned_row_presses_nothing_and_ends_only_the_step(self):
+        self.planned()
+        unread = without(LIST_COMBATANTS, "145/240÷")
+        self.frames(unread, count=daily.SIM_IDLE_SECONDS + 1)
+        self.assertEqual([], self.task.clicks)
+        self.assertTrue(self.task.enabled)
+        self.assertEqual(f"skipped, the Aether and Aether Cells counts did not read steady for {daily.SIM_IDLE_SECONDS}s", self.sim()["ended"])
+        self.frames(unread, count=1)
+        self.assertPressed(daily.LIST_BACK)
+        self.assertNever()
+
+    def test_a_hold_moves_the_unsteady_wait_on(self):
+        self.cells_unread(2)
+        self.tick(40)
+        setattr(self.task, daily.HELD, True)
+        self.cells_unread(1)
+        vars(self.task).pop(daily.HELD, None)
+        self.assertIsNone(self.sim()["ended"])
+        self.cells_unread(daily.SIM_IDLE_SECONDS - 2)
+        self.assertIsNone(self.sim()["ended"])
+        self.cells_unread(1)
+        self.assertIn("did not read steady", self.sim()["ended"])
+        self.assertEqual([], self.task.clicks)
+        self.assertTrue(self.task.enabled)
+
+    def test_the_unsteady_wait_starts_afresh_on_each_visit_to_the_list(self):
+        self.cells_unread(20)
+        self.frames(HUB, count=1)
+        self.cells_unread(20)
+        self.assertTrue(self.task.enabled)
+        self.assertIsNone(self.sim()["ended"])
+        self.assertPressed(daily.COMBAT_TRAINING)
+
+    def test_the_unsteady_wait_starts_afresh_after_a_steady_read(self):
+        self.planned()
+        self.sim()["plan"] = None
+        self.cells_unread(20)
+        self.frames(LIST_GROWTH, count=2)
+        self.assertIsNotNone(self.sim()["plan"])
+        self.sim()["plan"] = None
+        self.cells_unread(20)
+        self.assertTrue(self.task.enabled)
+        self.assertIsNone(self.sim()["ended"])
+        # The plan's row, Combatant Level Up Materials, pressed on the steady read; no back arrow.
+        self.assertEqual([(0.779, 0.444)], [(round(x, 3), round(y, 3)) for x, y in self.task.clicks])
 
     def test_aether_under_one_run_skips_the_step(self):
         self.frames(edited(LIST_GROWTH, ("145/240÷", "5/240+")), count=3)

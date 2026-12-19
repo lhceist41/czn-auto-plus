@@ -156,7 +156,7 @@ DESCRIPTIONS = {
     "指定记忆卡牌": "Free text matched loosely against a Memory card's name and description, on every Memory screen.",
     ETCHED_MEMORY: "Etched Memories to take at the Interior, best first. A page offering none of them is searched again while searches are left.",
     MEMORY_BONUS: f"The bonus to hold out for on the etched Memory Card. {KEEP_BONUS} never processes.",
-    REOBSERVE: "Spend event currency to Re-observe the Chaos start page while it carries a blacklisted modifier.",
+    REOBSERVE: "Spend the season's Chaos currency to Re-observe the Chaos start page while it carries a blacklisted modifier.",
     MODIFIER_BLACKLIST: "Modifiers to Re-observe or merge away, matched at any level, so Plague covers Plague 1 to 4.",
     CODEX: f"The Codex to hunt for, by its Chaos. {ANY} takes whichever Chaos the slots offer. It must also meet the Minimum Save Data Storage Limit and avoid the {MODIFIER_BLACKLIST}.",
     CODEX_SEASON: "The season the Codex has to carry. Only the seasons the chosen Codex can come with are offered.",

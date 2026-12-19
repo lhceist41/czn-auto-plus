@@ -55,7 +55,7 @@ CHAPTER_REGION = (0.35, 0.0, 0.65, 0.09)
 CHAPTER = re.compile(r"chapter\d+")
 NODE_REGION = (0.0, 0.40, 1.0, 0.60)
 NODE = re.compile(r"#\d{2}(?!\d)")
-# How a relayed run reads these Chaos settings, whatever the player saved. Re-observing pays event currency, and the
+# How a relayed run reads these Chaos settings, whatever the player saved. Re-observing pays the season's Chaos currency, and the
 # Storage Limit minimum re-observes on its own (the story Chaos offered 110 against the default 120). Additional Loot uses
 # weekly Loot Certification Cards, healing a Mental Breakdown pays a Communication Pass or gold, a Zero System merge pays
 # Credits or Chaos Orbs, and End of Memory's Processing uses materials. The save threshold deletes saves. The next four
