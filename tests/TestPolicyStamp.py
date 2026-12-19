@@ -160,6 +160,43 @@ DOC_SPECIAL_GRADE = (
     ("39/100", 0.206, 0.908), ("Drag the stamp onto the document to approve it", 0.735, 0.95),
 )
 CRYSTAL_REWARD = ("Obtain Crystals x10", 0.623, 0.38)
+# The popup an approval raised over its result when an index rise unlocked a Battle Mission, and the result once its 取消
+# closed it.
+UNLOCK_POPUP = (
+    ("Policy Office ?", 0.151, 0.044), ("B-Grade", 0.344, 0.056), ("Plasma Front Breakthrough", 0.582, 0.054), ("N", 0.973, 0.03),
+    ("From prep.to execution, flawless decision!", 0.673, 0.174), ("Adrninistrative Index", 0.619, 0.35), ("48", 0.843, 0.348), ("56", 0.939, 0.347),
+    ("Battle Missions", 0.501, 0.466), ("Battle Mission Chapter 3 B5-1 has been unlocked.", 0.5, 0.509), ("10", 0.948, 0.574),
+    ("Happiness", 0.093, 0.634), ("取消", 0.345, 0.633), ("•", 0.534, 0.634), ("Go Now", 0.665, 0.635), ("≤Administrative Index", 0.097, 0.722),
+    ("56/100", 0.205, 0.722), ("☰ Economic Activity", 0.095, 0.814), ("30/100", 0.205, 0.816), ("Time remaining until operations review", 0.693, 0.845),
+    ("D-3", 0.933, 0.845), ("Public Order Index", 0.106, 0.906), ("48/100", 0.205, 0.908), ("Affinity", 0.581, 0.923), ("10", 0.738, 0.925),
+)
+RESULT_UNLOCKED = (
+    ("Policy Office ?", 0.152, 0.046), ("B-Grade", 0.345, 0.056), ("Plasma Front Breakthrough", 0.583, 0.055), ("N", 0.973, 0.03), ("D", 0.103, 0.153),
+    ("From prep to execution, flawless decision!", 0.674, 0.174), ("Administrative Index", 0.618, 0.35), ("48", 0.843, 0.347), (">", 0.876, 0.35),
+    ("56", 0.939, 0.347), ("窗", 0.518, 0.42), ("Public Order Index", 0.611, 0.42), ("51", 0.845, 0.418), ("48", 0.94, 0.417),
+    ("Items Obtained", 0.6, 0.49), ("Current Grade", 0.117, 0.561), ("10", 0.947, 0.574), ("Happiness", 0.081, 0.633), ("31/100", 0.206, 0.633),
+    ("Administrative lndex", 0.096, 0.722), ("56/100", 0.206, 0.723), ("Economic Actity", 0.096, 0.814), ("30/100", 0.205, 0.816),
+    ("Time remaining until operations review", 0.693, 0.845), ("D-3", 0.933, 0.845), ("Public Order Index", 0.095, 0.904), ("48/100", 0.205, 0.909),
+    ("Affinity", 0.582, 0.923), ("▲ 10", 0.73, 0.925),
+)
+GO_NOW = (0.665, 0.635)
+# The Lobby read twice with its waiting policy's caption and no count while one policy waited, the player's name left out.
+LOBBY_CAPTION_ONLY = (
+    ("等级", 0.055, 0.049), ("36", 0.055, 0.09), ("N", 0.136, 0.033), ("28%", 0.107, 0.084), ("1/240+", 0.709, 0.048), ("月", 0.846, 0.031),
+    ("N", 0.972, 0.03), ("FT", 0.775, 0.076), ("★", 0.778, 0.056), ("F2", 0.836, 0.077), ("F3", 0.898, 0.076), ("Q", 0.959, 0.076),
+    ("Chapter 4 Completed", 0.844, 0.194), ("故事", 0.884, 0.156), ("0/1", 0.064, 0.261), ("time(s) at the Ark City Resear", 0.146, 0.234),
+    ("Operational Command", 0.828, 0.267), ("N", 0.047, 0.336), ("Simulation", 0.874, 0.353), ("F4", 0.035, 0.397), ("Chaos", 0.891, 0.442),
+    ("Awaiting policies", 0.851, 0.553), ("方舟城市", 0.883, 0.521), ("Combatants", 0.868, 0.617), ("N", 0.049, 0.736), ("营救", 0.886, 0.705),
+    ("3d7h", 0.941, 0.832), ("Dahlia", 0.16, 0.925), ("Rate up", 0.161, 0.893), ("Uponthe SnW", 0.889, 0.925), ("APromrse", 0.895, 0.887),
+)
+LOBBY_CAPTION_ONLY_LATER = (
+    ("等级", 0.055, 0.049), ("N", 0.136, 0.032), ("36", 0.055, 0.091), ("28%", 0.107, 0.084), ("2/240+", 0.707, 0.046), ("FT", 0.777, 0.076),
+    ("★", 0.777, 0.053), ("F2", 0.836, 0.077), ("F3", 0.898, 0.076), ("Q", 0.959, 0.076), ("Chapter 4 Completed", 0.844, 0.194), ("故事", 0.884, 0.156),
+    ("n 1 time(s) at the Ark City Res", 0.144, 0.234), ("0/1", 0.064, 0.262), ("Operational Command", 0.828, 0.267), ("N", 0.047, 0.336),
+    ("Simulation", 0.874, 0.353), ("F4", 0.036, 0.397), ("Chaos", 0.891, 0.442), ("Awaiting policies", 0.851, 0.553), ("方舟城市", 0.883, 0.521),
+    ("Combatants", 0.868, 0.617), ("营救", 0.887, 0.705), ("N", 0.049, 0.736), ("C", 0.023, 0.815), ("3d7h", 0.941, 0.832), ("Dahlia", 0.161, 0.926),
+    ("Rate up", 0.161, 0.893), ("Uponthe SnW", 0.889, 0.925), ("APromrse", 0.895, 0.887),
+)
 # Nono's greeting on the day's first Ark City visit: her first line while it types, whole, with her name misread and a
 # stray digit, then her second line.
 GREETING_TYPING = (("Nono", 0.121, 0.754), ("Captain! W", 0.141, 0.832))
@@ -551,6 +588,89 @@ class TestStamp(Policies):
         self.assertEqual([], self.task.swipes)
         self.assertPressed(daily.DOCUMENT_BACK)
 
+    def assertGoNowNeverPressed(self):
+        """Check no tap came near the popup's Go Now, which other dialogs share as their 确认's place, so it is no global rule."""
+        for x, y in self.task.clicks:
+            self.assertFalse(abs(x - GO_NOW[0]) < 0.05 and abs(y - GO_NOW[1]) < 0.03, f"pressed Go Now at ({x:.3f}, {y:.3f})")
+
+    def approved_plasma_front(self):
+        """Stand where the stamp on the B-Grade document has just been dragged and its result is awaited."""
+        self.state()["policies"]["stamp"] = {"policy": "Plasma Front Breakthrough", "option": "10 Policy Points and indices up 8",
+                                             "at": daily.time.monotonic()}
+
+    def test_the_unlock_popup_over_the_result_gets_its_cancel_then_the_result_is_closed_and_counted(self):
+        self.approved_plasma_front()
+        self.passes(UNLOCK_POPUP)
+        self.assertPressed(daily.UNLOCK_POPUP_CANCEL)
+        self.passes(RESULT_UNLOCKED, count=daily.NAV_WAIT)
+        self.assertPressed(daily.UNLOCK_POPUP_CANCEL, daily.POLICY_RESULT_CLOSE)
+        self.assertEqual([("Plasma Front Breakthrough", "10 Policy Points and indices up 8")], self.state()["policies"]["approved"])
+        self.assertEqual(0, self.task.disabled)
+        self.assertGoNowNeverPressed()
+        self.assertNothingForbidden()
+
+    def test_a_pass_that_reads_only_part_of_the_popup_holds_the_result_tap(self):
+        self.approved_plasma_front()
+        partial = tuple(row for row in UNLOCK_POPUP if row[0] != "Go Now")
+        self.passes(partial, count=2 * daily.NAV_WAIT)
+        self.assertEqual([], self.task.clicks)
+        self.passes(UNLOCK_POPUP)
+        self.passes(RESULT_UNLOCKED, count=daily.NAV_WAIT)
+        self.assertPressed(daily.UNLOCK_POPUP_CANCEL, daily.POLICY_RESULT_CLOSE)
+        self.assertEqual([("Plasma Front Breakthrough", "10 Policy Points and indices up 8")], self.state()["policies"]["approved"])
+        self.assertEqual(0, self.task.disabled)
+
+    def test_a_partial_popup_gets_the_result_tap_once_it_has_shown_the_unknown_screen_time(self):
+        self.approved_plasma_front()
+        partial = tuple(row for row in UNLOCK_POPUP if row[0] != "Go Now")
+        self.passes(partial, count=daily.UNKNOWN_SECONDS)
+        self.assertEqual([], self.task.clicks)
+        self.passes(partial)
+        self.assertPressed(daily.POLICY_RESULT_CLOSE)
+
+    def test_each_popup_gets_its_own_cancels(self):
+        """Two approvals that each unlock a mission, each popup missing its first 取消: Daily never stops."""
+        for document in (DOC_B_GRADE, DOC_NOTES):
+            self.passes(document)
+            self.approved_plasma_front()
+            self.passes(UNLOCK_POPUP, count=daily.NAV_WAIT + 1)
+            self.passes(RESULT_UNLOCKED, count=daily.NAV_WAIT)
+        self.assertPressed(*[daily.UNLOCK_POPUP_CANCEL, daily.UNLOCK_POPUP_CANCEL, daily.POLICY_RESULT_CLOSE] * 2)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_go_now_is_never_pressed_and_a_popup_that_stays_stops_daily_after_three_cancels(self):
+        self.approved_plasma_front()
+        self.passes(UNLOCK_POPUP, count=4 * daily.NAV_WAIT)
+        self.assertPressed(*[daily.UNLOCK_POPUP_CANCEL] * daily.TAP_LIMITS[daily.UNLOCK_POPUP_CANCEL])
+        self.assertStopped(f"{daily.UNLOCK_POPUP_CANCEL} was pressed 3 times")
+        self.assertGoNowNeverPressed()
+        self.assertNothingForbidden()
+
+    def test_any_other_popup_is_left_to_the_handlers_below(self):
+        """Without its title, its line or either button read in place it is not this popup, and the cancel is never pressed."""
+        line = "Battle Mission Chapter 3 B5-1 has been unlocked."
+        for name, texts in (
+                ("another title", tuple(("Content locked", x, y) if text == "Battle Missions" else (text, x, y) for text, x, y in UNLOCK_POPUP)),
+                ("another line", tuple(("Policy Recruitment is now available.", x, y) if text == line else (text, x, y) for text, x, y in UNLOCK_POPUP)),
+                ("no Go Now", tuple(row for row in UNLOCK_POPUP if row[0] != "Go Now")),
+                ("确认 for Go Now", tuple(("确认", x, y) if text == "Go Now" else (text, x, y) for text, x, y in UNLOCK_POPUP)),
+                ("no 取消", tuple(row for row in UNLOCK_POPUP if row[0] != "取消")),
+                ("确认 for 取消", tuple(("确认", x, y) if text == "取消" else (text, x, y) for text, x, y in UNLOCK_POPUP)),
+                ("取消 off its place", tuple(("取消", 0.345, 0.733) if text == "取消" else (text, x, y) for text, x, y in UNLOCK_POPUP)),
+                ("title off its place", tuple(("Battle Missions", 0.151, 0.046) if text == "Battle Missions" else (text, x, y)
+                                              for text, x, y in UNLOCK_POPUP))):
+            with self.subTest(name):
+                self.assertFalse(daily.handle_daily_unlock_popup(self.task.show(texts)))
+        self.assertEqual([], self.task.clicks)
+
+    def test_the_popup_is_answered_ahead_of_the_policy_document_and_result_it_covers(self):
+        names = [handler.__name__ for handler in daily.PAGE_HANDLERS]
+        popup = names.index("handle_daily_unlock_popup")
+        self.assertEqual(names.index("handle_daily_unlock_banner") + 1, popup)
+        for later in ("handle_daily_policy_result", "handle_daily_policy_document", "handle_daily_policy_office", "handle_daily_unknown_screen"):
+            with self.subTest(later):
+                self.assertLess(popup, names.index(later))
+
     def test_off_the_chore_a_document_only_gets_its_back_arrow(self):
         self.state()["steps"][daily.POLICIES] = daily.DONE
         self.passes(DOC_NOTES, count=daily.DOCUMENT_SETTLE + 1)
@@ -581,6 +701,29 @@ class TestWay(Policies):
                 self.assertNotIn(daily.TARGETS[daily.ARK_ENTRY], self.task.clicks)
                 self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
                 self.assertIsNone(daily.policies_summary(self.state()))
+
+    def test_a_lobby_caption_without_its_count_opens_ark_city(self):
+        for name, lobby in (("first", LOBBY_CAPTION_ONLY), ("later", LOBBY_CAPTION_ONLY_LATER)):
+            with self.subTest(lobby=name):
+                self.setUp()
+                self.assertIsNone(daily.lobby_policies(self.task.show(lobby)))
+                self.passes(lobby)
+                self.assertPressed(daily.ARK_ENTRY)
+                self.assertEqual(daily.POLICIES, self.state()["entered"])
+
+    def test_the_lobby_count_still_reads_and_no_caption_still_reads_none(self):
+        for lobby, count in ((LOBBY_POLICIES, 3), (LOBBY_TWO, 2), (LOBBY_ZERO, 0), (LOBBY_NONE, 0)):
+            with self.subTest(count=count, caption=any(row[0].startswith("Awaiting") for row in lobby)):
+                self.assertEqual(count, daily.lobby_policies(self.task.show(lobby)))
+
+    def test_after_a_caption_without_its_count_an_office_counting_none_ends_the_chore(self):
+        self.passes(LOBBY_CAPTION_ONLY)
+        self.passes(OVERVIEW)
+        self.passes(OFFICE_EMPTY)
+        self.assertEqual([], self.task.swipes)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.OFFICE_BACK)
+        self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+        self.assertIn("the Policy Office shows no policy waiting", daily.policies_summary(self.state()))
 
     def test_the_overview_opens_the_office_and_the_merged_label_is_no_refusal(self):
         self.entered()

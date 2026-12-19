@@ -2,8 +2,9 @@
 
 Story carries upstream's Lobby stop so that a run reaching the Lobby partway stops rather than tap templates on it. Started
 there, Story now presses the Lobby's Story key once and taps the hub's Story card, which opens the newest chapter's map on its
-next node, and plays from there. A Lobby showing a tutorial guide stops Story with nothing pressed: a key under a guide can
-leave the guide stuck. Any later Lobby in the run still goes to upstream's stop.
+next node, and plays from there. On an account whose story is finished, the Lobby and the card read `Chapter N Completed`:
+the card is left alone and the hub goes to Battle Missions. A Lobby showing a tutorial guide stops Story with nothing
+pressed: a key under a guide can leave the guide stuck. Any later Lobby in the run still goes to upstream's stop.
 """
 
 import re
@@ -27,6 +28,8 @@ STORY_MODE = "StoryMode"
 LOBBY_STORY = "故事"
 LOBBY_STORY_REGION = (0.84, 0.12, 0.93, 0.19)
 EPISODE = re.compile(r"chapter\s*\d+\s*,?\s*episode\s*\d+")
+# A finished story reads `Chapter 4 Completed` there instead, at (0.844, 0.194) on the Lobby and (0.291, 0.817) on the hub.
+COMPLETED = re.compile(r"chapter\s*\d+\s*completed")
 LOBBY_EPISODE_REGION = (0.70, 0.17, 0.95, 0.22)
 # A tutorial guide on the Lobby: `Skip Tutorial` read at (0.879, 0.056), and its box's line `Please proceed to the Epione
 # Center.` at (0.572, 0.552), which one capture read without `Skip Tutorial`.
@@ -48,7 +51,10 @@ ENTRY = "_en_story_entry_key"
 CARD = "_en_story_entry_card"
 # Set on Story once a chapter map has shown, after which the Lobby key is never pressed.
 ON_CHAPTER = "_en_story_entry_on_chapter"
-MARKS = (ENTRY, CARD, ON_CHAPTER)
+# Set on Story when the Lobby it pressed the key on read the story finished, so the hub's Story card is never tapped, even
+# on a pass that misses the card's own line.
+FINISHED = "_en_story_entry_finished"
+MARKS = (ENTRY, CARD, ON_CHAPTER, FINISHED)
 
 GUIDE_STOP = ("Story stopped with nothing pressed: the game is showing a tutorial guide on the Lobby. Follow it in the game, "
               "then start Story again.")
@@ -58,8 +64,14 @@ HUB_STOP = "Story tapped the Story card on the Story hub and the hub still shows
 _patched = False
 
 
+def story_line(task, pattern, region):
+    """Find a box in a region whose text matches an episode or finished-story line, or None."""
+    return next((box for box in task.all_texts
+                 if pattern.search(box.name.casefold()) and in_region(box, region, task.width, task.height)), None)
+
+
 def lobby_shown(task):
-    """Say whether the screen is the Lobby, by its Story entry and the episode line under it.
+    """Say whether the screen is the Lobby, by its Story entry and the episode or finished-story line under it.
 
     Args:
         task: The running task, whose `all_texts` holds the current OCR pass.
@@ -68,8 +80,7 @@ def lobby_shown(task):
         True on the Lobby with its menu up.
     """
     return (text_in_region(task, LOBBY_STORY, LOBBY_STORY_REGION) is not None
-            and any(EPISODE.search(box.name.casefold()) and in_region(box, LOBBY_EPISODE_REGION, task.width, task.height)
-                    for box in task.all_texts))
+            and any(story_line(task, pattern, LOBBY_EPISODE_REGION) is not None for pattern in (EPISODE, COMPLETED)))
 
 
 def guide_shown(task):
@@ -158,6 +169,8 @@ def handle_lobby_story_entry(task):
     if pressed is None:
         if guide_shown(task):
             return stop(task, GUIDE_STOP)
+        if story_line(task, COMPLETED, LOBBY_EPISODE_REGION) is not None:
+            setattr(task, FINISHED, True)
         setattr(task, ENTRY, (time.monotonic(), False))
         task.log_info("Story starts on the Lobby, opening the Story hub")
         task.send_key(STORY_KEY, after_sleep=1)
@@ -176,9 +189,10 @@ def handle_hub_story_card(task):
 
     Returns:
         True when the card was tapped, Story waits for it or Story stopped, which claims the frame. False when Story did not
-        start on the Lobby, or the card already took, which leaves the hub to `battle_missions.handle_story_hub` as before.
+        start on the Lobby, the card already took, or the story is finished, which leaves the hub to
+        `battle_missions.handle_story_hub` as before.
     """
-    if type(task).__name__ != STORY_MODE or ENTRY not in vars(task):
+    if type(task).__name__ != STORY_MODE or ENTRY not in vars(task) or FINISHED in vars(task):
         return False
     if battle_missions.on_hub(task) is None:
         moved_on(task, CARD)
@@ -188,6 +202,9 @@ def handle_hub_story_card(task):
         if waited is None:
             return True
         return stop(task, HUB_STOP) if waited else False
+    if story_line(task, COMPLETED, HUB_STORY_REGION) is not None:
+        setattr(task, FINISHED, True)
+        return False
     card = story_card(task)
     if card is None:
         return False

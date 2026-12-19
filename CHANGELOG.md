@@ -34,8 +34,12 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 - **Daily:** the Policy Office stamp is dragged the way the game picks it up, so Daily approves policies again instead of leaving them pending.
 - **Daily:** the Activity window opens on the season's Operation tab, which Daily now leaves for its own tabs without pressing anything on it, and a skipped Activity chore closes the window by its X, so Daily no longer stops there.
 - **Daily:** a goal Combatant whose name the Combatant List reads with an `l` for the `i`, such as Rei read as Rel, is found instead of skipped.
-- **Story:** Battle Missions reads which difficulty tab is selected under the tab's own name, so on a chapter with only NORMAL and HARD, such as Chapter 4, Story opens the next mission instead of stopping with "the HARD tab is selected" while NORMAL is. On such a chapter it still stops on the mission's page with nothing pressed, so start those Battle Missions yourself for now.
+- **Daily:** when approving a policy unlocks a Battle Mission, Daily closes the "has been unlocked" popup with Cancel, never Go Now, and goes on with the approvals instead of stopping.
+- **Daily:** when the Lobby shows "Awaiting policies" without a number, Daily still opens the Policy Office and goes by the office's own count, instead of skipping the policies.
+- **Story:** Battle Missions reads which difficulty tab is selected under the tab's own name, so on a chapter with only NORMAL and HARD, such as Chapter 4, Story opens the next mission instead of stopping with "the HARD tab is selected" while NORMAL is.
 - **Story:** started on the Lobby, it now presses the Lobby's Story key, opens the newest chapter from the Story hub and plays on. Before, it stopped at once. With a tutorial guide on the Lobby it stops with nothing pressed, so you can follow the guide first.
+- **Story:** on an account whose story is finished, where the Lobby shows "Chapter 4 Completed", Story started on the Lobby now opens the Story hub and plays the open Battle Missions instead of stopping at once.
+- **Story:** on a chapter where a mission's page covers the difficulty tabs, such as Chapter 4, Story now enters the mission it opened from the NORMAL list. A mission page it did not open itself is closed by its X first, so the list shows which tab is selected.
 
 ### From steve's version
 

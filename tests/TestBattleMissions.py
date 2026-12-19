@@ -127,6 +127,25 @@ LIST_CH4 = (
     ("down, resolve blooms like a lotus in the", 0.201, 0.582), ("mud.", 0.087, 0.623), ("0/18", 0.538, 0.932),
     ("NORMAL", 0.703, 0.933), ("HARD", 0.882, 0.932),
 )
+# Chapter 4's B1 with its detail open, whose panel covers both tabs, and the list once the panel's X closed it. One line
+# of the client's message is left out.
+DETAIL_CH4_B1 = (
+    ("Battle Missions", 0.151, 0.045), ("N", 0.276, 0.024), ("Chapter 3", 0.393, 0.039), ("N", 0.436, 0.022), ("Chapter", 0.588, 0.039),
+    ("…", 0.651, 0.019), ("Client information", 0.749, 0.143), ("Chaos Expeditionary Alliance of Neutral Nations", 0.825, 0.18),
+    ("Chaos we've discovered with some valuable", 0.785, 0.294), ("resources, but it's beyond our reach. Help us retrieve", 0.814, 0.329),
+    ("it, and we'll make sure you're well rewarded!", 0.785, 0.361), ("Blooming Resolve", 0.085, 0.459), ("Battle Missions", 0.349, 0.435),
+    ("Battle:", 0.59, 0.436), ("Win the battle", 0.719, 0.441), ("B1I", 0.445, 0.504), ("ng wills. When no one backs", 0.094, 0.545),
+    ("Win the battle within 15 turns", 0.77, 0.544), ("resolve blooms like a lotus in the", 0.109, 0.584), ("Win the battle within 12 turns", 0.769, 0.646),
+    ("Reward", 0.665, 0.733), ("800", 0.677, 0.854), ("30", 0.74, 0.853), ("10", 0.859, 0.854), ("5", 0.921, 0.854), ("72,000", 0.965, 0.853),
+    ("0/18", 0.538, 0.932), ("进入", 0.817, 0.931),
+)
+LIST_CH4_B1 = (
+    ("Battle Missions", 0.151, 0.046), ("N", 0.276, 0.024), ("Chapter 3", 0.393, 0.04), ("N", 0.436, 0.023), ("Chapter 4", 0.597, 0.04),
+    ("N", 0.973, 0.03), ("Blooming Resolve", 0.084, 0.46), ("Battle Missions", 0.348, 0.436), ("Battle Missions", 0.616, 0.436),
+    ("Battle Missions", 0.878, 0.435), ("B1", 0.444, 0.503), ("B2", 0.69, 0.503), ("Promotion", 0.921, 0.481),
+    ("ng wills. When no one backs", 0.093, 0.547), ("Missions", 0.93, 0.517), ("resolve blooms like a lotus in the", 0.109, 0.584),
+    ("0/18", 0.538, 0.932), ("NORMAL", 0.703, 0.933), ("HARD", 0.882, 0.932),
+)
 # B1's result.
 RESULT_B1 = (
     ("Lv.06", 0.61, 0.114), ("+400", 0.868, 0.122), ("(800/1500)", 0.931, 0.122), ("MVP", 0.087, 0.2),
@@ -151,12 +170,14 @@ CROPS = {
     "story_bar_off": (0, 1344), "mission_tabs_normal": (960, 0), "mission_tabs_tutorial": (960, 0), "mission_tabs_popup": (960, 0),
     "mission_detail_tabs": (960, 0), "mission_title_bar": (0, 0), "mission_title_tutorial": (0, 0),
     "story_hub_title_bar": (0, 0), "chapter_node_title_bar": (0, 0), "mission_list_ch4": (500, 0), "mission_tabs_ch4": (960, 0),
+    "mission_detail_ch4_b1": (500, 0), "mission_detail_ch4_tabs": (960, 0), "mission_list_ch4_b1": (500, 0), "mission_tabs_ch4_b1": (960, 0),
 }
 # The difficulty tabs under each list crop, NORMAL selected: plain, under the tutorial's dimming, and under a window. A
 # detail's panel covers the HARD and ABYSS pills with its Enter, so only NORMAL's shows there.
 TAB_ROWS = {"mission_list_tutorial": "mission_tabs_tutorial", "mission_list_b2": "mission_tabs_normal",
             "mission_list_cleared": "mission_tabs_normal", "mission_detail_b2": "mission_detail_tabs",
-            "mission_list_ch4": "mission_tabs_ch4"}
+            "mission_list_ch4": "mission_tabs_ch4", "mission_detail_ch4_b1": "mission_detail_ch4_tabs",
+            "mission_list_ch4_b1": "mission_tabs_ch4_b1"}
 ONLY_ENTER = (("进入", 0.817, 0.931),)
 # Each tab's pill as pixel x ranges of equal width, centred on its caption.
 PILLS = {"NORMAL": (830, 1175), "HARD": (1178, 1523), "ABYSS": (1523, 1868)}
@@ -167,6 +188,8 @@ SLOT_COLUMNS = ((0, 307), (326, 710), (730, 1114))
 B1_ARROW = (0.581, 0.505)
 B2_ARROW = (0.579, 0.505)
 CH4_B1_ARROW = (0.581, 0.504)
+LIVE_CH4_B1_ARROW = (0.462, 0.504)
+ENTER = (0.817, 0.931)
 # Chapter 3's list on HARD where OCR read the HARD caption as `NORMAL` and missed the other two: one caption alone puts
 # the bar where Chapter 4 has it, so it must not move the pills it did not read.
 LIST_B2_HARD_AS_NORMAL = tuple(("NORMAL", x, y) if name == "HARD" else (name, x, y)
@@ -669,6 +692,14 @@ class TestOffNormal(Clocked):
     def detail_off_normal(self, tab):
         return without_tabs(frame_with("mission_detail_b2")) if tab is None else detail_on(tab)
 
+    def assertClosedThenStopped(self, answers):
+        """A detail whose tab does not read is closed by its X twice, then Story stops with Enter never pressed."""
+        self.assertTrue(all(answers))
+        self.assertEqual([battle_missions.PANEL_CLOSE] * battle_missions.PANEL_CLOSES,
+                         [(round(x, 3), round(y, 3)) for x, y in self.story.taps])
+        self.story.taps = []
+        self.assertStoppedOn(None, [True])
+
     def assertStoppedOn(self, tab, answers):
         self.assertTrue(all(answers))
         self.assertEqual([], self.story.taps)
@@ -706,15 +737,15 @@ class TestOffNormal(Clocked):
                 self.assertIsNone(battle_missions.selected_tab(self.story.show(()), frame))
                 self.assertStoppedOn(None, self.passes(battle_missions.handle_list_off_normal, (), frame, 5))
 
-    def test_a_detail_off_normal_is_held_and_stopped_before_enter(self):
+    def test_a_detail_off_normal_is_held_closed_and_stopped_before_enter(self):
         """The panel covers the HARD and ABYSS pills, so a detail on either reads as no tab at all."""
         for tab in ("HARD", "ABYSS", None):
             for name, texts in (("read", DETAIL_B2), ("title missed", replaced(DETAIL_B2, "Battle Missions", None)),
                                 ("NORMAL caption missed", replaced(DETAIL_B2, "NORMAL", None))):
                 with self.subTest(tab=tab, texts=name):
                     self.setUp()
-                    answers = self.passes(battle_missions.handle_detail_off_normal, texts, self.detail_off_normal(tab), 5)
-                    self.assertStoppedOn(None, answers)
+                    answers = self.passes(battle_missions.handle_detail_off_normal, texts, self.detail_off_normal(tab), 15)
+                    self.assertClosedThenStopped(answers)
 
     def test_a_detail_off_normal_with_only_enter_read_is_known_by_its_title(self):
         for name, frame in (("HARD", titled(detail_on("HARD"))), ("ABYSS", titled(detail_on("ABYSS"))),
@@ -723,7 +754,7 @@ class TestOffNormal(Clocked):
                             ("HARD under the tutorial's title", titled(detail_on("HARD"), "mission_title_tutorial"))):
             with self.subTest(screen=name):
                 self.setUp()
-                self.assertStoppedOn(None, self.passes(battle_missions.handle_detail_off_normal, ONLY_ENTER, frame, 5))
+                self.assertClosedThenStopped(self.passes(battle_missions.handle_detail_off_normal, ONLY_ENTER, frame, 15))
 
     def test_the_title_image_marks_battle_missions_off_normal_only(self):
         normal = frame_with("mission_list_b2")
@@ -1132,16 +1163,18 @@ class TestStoryList(StoryList):
                 self.assertFalse(self.story.enabled)
 
     def test_a_detail_off_normal_never_reaches_enter(self):
-        """A detail on HARD or ABYSS reads as no tab, since its panel covers those pills."""
+        """A detail on HARD or ABYSS reads as no tab, since its panel covers those pills: it gets its X, never Enter."""
         self.with_arrow_feature(B2_ARROW)
         for tab in ("HARD", "ABYSS"):
             for name, texts, frame in (("all read", DETAIL_B2, detail_on(tab)),
                                        ("only Enter read", ONLY_ENTER, titled(detail_on(tab)))):
                 with self.subTest(tab=tab, texts=name):
-                    self.story.enabled, self.story.taps = True, []
-                    claimed = {self.one_pass(texts, frame) for _ in range(5)}
+                    self.setUp()
+                    self.with_arrow_feature(B2_ARROW)
+                    claimed = {self.one_pass(texts, frame) for _ in range(15) if self.story.enabled}
                     self.assertEqual({"handle_detail_off_normal"}, claimed)
-                    self.assertEqual([], self.story.taps)
+                    self.assertEqual([battle_missions.PANEL_CLOSE] * battle_missions.PANEL_CLOSES,
+                                     [(round(x, 3), round(y, 3)) for x, y in self.story.taps])
                     self.assertFalse(self.story.enabled)
 
     def test_a_normal_detail_with_only_enter_read_still_goes_through_enter(self):
@@ -1163,6 +1196,138 @@ class TestStoryList(StoryList):
         self.assertEqual({"handle_mission_list"}, claimed)
         self.assertEqual([], self.story.taps)
         self.assertFalse(self.story.enabled)
+
+
+
+class TestCoveredTabs(StoryList):
+    """Chapter 4's mission detail covers both difficulty tabs with its panel, as captured on the live client."""
+
+    def setUp(self):
+        super().setUp()
+        self.list = frame_with("mission_list_ch4_b1")
+        self.detail = frame_with("mission_detail_ch4_b1")
+
+    def taps(self):
+        return [(round(x, 3), round(y, 3)) for x, y in self.story.taps]
+
+    def open_from_the_list(self):
+        """Let Story start B1 from the Chapter 4 list on NORMAL, which opens its detail."""
+        claimed = [self.one_pass(LIST_CH4_B1, self.list) for _ in range(3)]
+        self.assertEqual(["handle_mission_list"] * 3, claimed)
+        self.assertTappedAt(LIVE_CH4_B1_ARROW)
+        self.story.taps = []
+
+    def test_the_captured_detail_reads_no_tab_and_its_closed_list_reads_normal(self):
+        self.assertIsNone(battle_missions.selected_tab(self.story.show(DETAIL_CH4_B1), self.detail))
+        self.assertEqual("NORMAL", battle_missions.selected_tab(self.story.show(LIST_CH4_B1), self.list))
+
+    def test_a_detail_story_opened_from_the_normal_list_goes_through_enter(self):
+        self.open_from_the_list()
+        self.assertEqual("handle_enter", self.one_pass(DETAIL_CH4_B1, self.detail))
+        self.assertTappedAt(ENTER)
+        self.assertTrue(self.story.enabled)
+
+    def test_a_covered_detail_story_did_not_open_is_closed_by_its_x_and_the_list_decides(self):
+        claimed = [self.one_pass(DETAIL_CH4_B1, self.detail) for _ in range(3)]
+        self.assertEqual(["handle_detail_off_normal"] * 3, claimed)
+        self.assertEqual([battle_missions.PANEL_CLOSE], self.taps())
+        self.assertIn("Battle Missions: a mission's detail covers the difficulty tabs, closing it to read the tab on the list", self.story.logged)
+        self.story.taps = []
+        self.open_from_the_list()
+        self.assertEqual("handle_enter", self.one_pass(DETAIL_CH4_B1, self.detail))
+        self.assertTappedAt(ENTER)
+        self.assertTrue(self.story.enabled)
+
+    def test_a_detail_that_stays_after_two_closes_stops_story_with_enter_never_pressed(self):
+        claimed = {self.one_pass(DETAIL_CH4_B1, self.detail) for _ in range(20) if self.story.enabled}
+        self.assertEqual({"handle_detail_off_normal"}, claimed)
+        self.assertEqual([battle_missions.PANEL_CLOSE] * battle_missions.PANEL_CLOSES, self.taps())
+        self.assertFalse(self.story.enabled)
+        self.assertIn("could not tell which difficulty tab is selected", self.story.notifications[0])
+
+    def test_a_list_on_hard_under_a_closed_detail_stops_story_with_enter_never_pressed(self):
+        for _ in range(3):
+            self.one_pass(DETAIL_CH4_B1, self.detail)
+        self.story.taps = []
+        hard = pills_moved(self.list, "HARD", "ABYSS")
+        self.assertEqual("HARD", battle_missions.selected_tab(self.story.show(LIST_CH4_B1), hard))
+        for _ in range(5):
+            if self.story.enabled:
+                self.one_pass(LIST_CH4_B1, hard)
+        self.assertEqual([], self.story.taps)
+        self.assertFalse(self.story.enabled)
+        self.assertIn("the HARD tab is selected", self.story.notifications[0])
+
+    def test_a_tab_read_off_normal_drops_the_mark_so_a_covered_detail_is_closed_not_entered(self):
+        """One pass of a list on HARD, read whole, with its title missed, or with only its tab row drawn so that upstream's
+        arrow tap takes it, and the next covered detail never gets Enter."""
+        hard = pills_moved(self.list, "HARD", "ABYSS")
+        # Chapter 3's bar, where the pills stay when no caption reads.
+        fading = np.zeros_like(hard)
+        fading[TABS_TOP:TABS_BOTTOM] = pills_moved(frame_with("mission_list_b2"), "NORMAL", "HARD")[TABS_TOP:TABS_BOTTOM]
+        self.assertEqual("HARD", battle_missions.selected_tab(self.story.show(()), fading))
+        self.assertFalse(battle_missions.mission_screen(self.story, fading, "HARD"))
+        for name, texts, frame, handler in (
+                ("read whole", LIST_CH4_B1, hard, "handle_mission_list"),
+                ("title missed", replaced(LIST_CH4_B1, "Battle Missions", None), hard, "handle_list_off_normal"),
+                ("only the tab row drawn", (), fading, "handle_enter_story_or_battle")):
+            with self.subTest(list=name):
+                self.setUp()
+                self.with_arrow_feature(LIVE_CH4_B1_ARROW)
+                self.open_from_the_list()
+                self.assertEqual(handler, self.one_pass(texts, frame))
+                self.assertNotIn(battle_missions.OPENED_ON_NORMAL, vars(self.story))
+                self.story.taps = []
+                claimed = [self.one_pass(DETAIL_CH4_B1, self.detail) for _ in range(3)]
+                self.assertEqual(["handle_detail_off_normal"] * 3, claimed)
+                self.assertEqual([battle_missions.PANEL_CLOSE], self.taps())
+                self.assertTrue(self.story.enabled)
+
+    def test_one_open_from_the_normal_list_buys_one_enter(self):
+        self.open_from_the_list()
+        self.assertEqual("handle_enter", self.one_pass(DETAIL_CH4_B1, self.detail))
+        self.assertTappedAt(ENTER)
+        self.story.taps = []
+        self.assertEqual("handle_detail_off_normal", self.one_pass(DETAIL_CH4_B1, self.detail))
+        self.assertEqual([], self.story.taps)
+        self.assertNotIn(battle_missions.OPENED_ON_NORMAL, vars(self.story))
+
+    def test_a_list_read_on_normal_with_its_title_missed_keeps_the_mark_for_the_detail(self):
+        self.with_arrow_feature(LIVE_CH4_B1_ARROW)
+        self.open_from_the_list()
+        texts = replaced(LIST_CH4_B1, "Battle Missions", None)
+        self.assertEqual("handle_enter_story_or_battle", self.one_pass(texts, self.list))
+        self.assertIn(battle_missions.OPENED_ON_NORMAL, vars(self.story))
+        self.story.taps = []
+        self.assertEqual("handle_enter", self.one_pass(DETAIL_CH4_B1, self.detail))
+        self.assertTappedAt(ENTER)
+
+    def test_a_list_whose_tab_reads_none_is_held_with_the_mark_set_and_nothing_tapped(self):
+        """The mark stands only for a detail: a list fading in, no Enter on it, still waits for its tab."""
+        self.with_arrow_feature(LIVE_CH4_B1_ARROW)
+        self.open_from_the_list()
+        texts = replaced(LIST_CH4_B1, "Battle Missions", None)
+        frame = without_tabs(self.list)
+        self.assertIsNone(battle_missions.selected_tab(self.story.show(texts), frame))
+        claimed = [self.one_pass(texts, frame) for _ in range(5) if self.story.enabled]
+        self.assertEqual({"handle_list_off_normal"}, set(claimed))
+        self.assertEqual([], self.story.taps)
+
+    def test_the_panel_x_is_where_the_live_capture_shows_it(self):
+        self.assertEqual((0.963, 0.045), battle_missions.PANEL_CLOSE)
+
+    def test_the_list_reading_again_restarts_the_close_count(self):
+        for _ in range(3):
+            self.one_pass(DETAIL_CH4_B1, self.detail)
+        self.assertEqual(1, vars(self.story)[battle_missions.PANEL_CLOSED])
+        self.one_pass(LIST_CH4_B1, self.list)
+        self.assertNotIn(battle_missions.PANEL_CLOSED, vars(self.story))
+
+    def test_a_stop_forgets_the_mark_and_the_close_count(self):
+        self.open_from_the_list()
+        setattr(self.story, battle_missions.PANEL_CLOSED, 1)
+        self.story.disable()
+        self.assertFalse({battle_missions.OPENED_ON_NORMAL, battle_missions.PANEL_CLOSED} & set(vars(self.story)))
 
 
 if __name__ == "__main__":

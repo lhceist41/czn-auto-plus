@@ -197,6 +197,7 @@ ARK_ENTRY = "the Lobby's Ark City"
 OFFICE_ENTRY = "Ark City's Policy Office"
 POLICY_CARD = "the Policy Office's policy card"
 POLICY_RESULT_CLOSE = "the approved policy's result"
+UNLOCK_POPUP_CANCEL = "the mission unlock popup's 取消"
 DOCUMENT_BACK = "the policy document's back arrow"
 OFFICE_BACK = "the Policy Office's back arrow"
 ARK_BACK = "Ark City's back arrow"
@@ -336,6 +337,7 @@ TARGETS = {
     POLICY_CARD: (0.730, 0.550),
     # The result has no caption: a tap on its open middle closes it, kept above where an unlock banner draws its button.
     POLICY_RESULT_CLOSE: (0.500, 0.570),
+    UNLOCK_POPUP_CANCEL: None,
     DOCUMENT_BACK: BACK,
     OFFICE_BACK: BACK,
     ARK_BACK: BACK,
@@ -387,8 +389,8 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               DIFF_LEFT: 3, LOCKED_CLOSE: 2, EFF_MINUS: 10, EFF_PLUS: 10, SIM_ENTER: 2, HIGHER_ENTER: 1, PREP_TICK: 1, PREP_ENTER: 2, AUTO: 2,
               RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3, CHAOS_ENTRY: 3, CHAOS_CARD: 3, PLANET: 3,
               REWARD_INFO: 2, RECORD_CLAIM: 2, RECORD_CLOSE: 3, DETAIL_BACK: 3, MAP_BACK: 3, CHAOS_BACK: 3, ARK_ENTRY: 3, OFFICE_ENTRY: 3,
-              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3, GREETING_NEXT: 3,
-              CHAOS_FORMATION_BACK: 3}
+              POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, UNLOCK_POPUP_CANCEL: 3, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3,
+              GREETING_NEXT: 3, CHAOS_FORMATION_BACK: 3}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
 LEVEL_CYCLES = 3
@@ -607,9 +609,10 @@ RECORD_READY_SHARE = 0.10
 # may show before Daily stops on it. Nothing on that prompt is pressed: its Escape abandons the run.
 PLANET_WAIT = 6
 RESUME_WAIT = 10
-# The Lobby's waiting policies, read as `Awaiting policies 3` at (0.855, 0.555) under Ark City at (0.883, 0.522).
+# The Lobby's waiting policies, read as `Awaiting policies 3` at (0.855, 0.555) under Ark City at (0.883, 0.522), and as
+# `Awaiting policies` alone at (0.850-0.851, 0.553-0.554) while one policy waited.
 LOBBY_POLICIES_REGION = (0.78, 0.535, 0.93, 0.575)
-LOBBY_POLICIES = re.compile(r"awaitingpolicies(\d+)", re.ASCII)
+LOBBY_POLICIES = re.compile(r"awaitingpolicies(\d*)", re.ASCII)
 LOBBY_ARK = ("方舟城市", (0.84, 0.50, 0.93, 0.545))
 # Ark City's overview: its title, and the Policy Office's label, which OCR reads together with the Starshine Diner's.
 ARK_TITLE = ("方舟城市", (0.06, 0.02, 0.20, 0.08))
@@ -688,6 +691,14 @@ DOCUMENT_DRAGS = 2
 STAMP_CAP = 6
 # The screen after an approval: Items Obtained at (0.599, 0.351-0.420) with no caption to tap, and the review timer.
 POLICY_RESULT = ("Time remaining until operations review", (0.55, 0.82, 0.85, 0.87))
+# The popup an approval raises over its result when an index rise unlocks a Battle Mission: title `Battle Missions` at
+# (0.501, 0.466), `Battle Mission Chapter 3 B5-1 has been unlocked.` at (0.500, 0.509), `取消` at (0.345, 0.633) and `Go Now`
+# at (0.665, 0.635). The result under it takes no tap while it shows, and Go Now leaves for the mission.
+UNLOCK_POPUP_TITLE = ("Battle Missions", (0.40, 0.44, 0.60, 0.49))
+UNLOCK_POPUP_LINE = re.compile(r"battlemission\w*hasbeenunlocked", re.ASCII)
+UNLOCK_POPUP_LINE_REGION = (0.25, 0.49, 0.75, 0.53)
+UNLOCK_POPUP_BUTTON = ("取消", (0.28, 0.60, 0.42, 0.66))
+UNLOCK_POPUP_GO = ("Go Now", (0.58, 0.60, 0.75, 0.66))
 
 # How long the screen may stay one Daily does not know before it stops, and how long a Lobby read stays good for a
 # Lobby whose UI has faded out after a few idle seconds, which OCR reads as nothing but the odd low-confidence scrap:
@@ -5230,11 +5241,27 @@ def end_policies(task, note=None):
     finish_step(task, POLICIES)
 
 
+def handle_daily_unlock_popup(task):
+    """Close the popup that says a Battle Mission has unlocked by its 取消, never its Go Now, which leaves for the mission.
+
+    It is known only by its title, its line and both buttons read in their places on the same pass; any other popup is
+    left to the handlers below it.
+    """
+    if (showing(task, UNLOCK_POPUP_TITLE) is None or box_in(task, UNLOCK_POPUP_LINE_REGION, UNLOCK_POPUP_LINE.search) is None
+            or showing(task, UNLOCK_POPUP_GO) is None):
+        return False
+    button = box_in(task, UNLOCK_POPUP_BUTTON[1], equals(UNLOCK_POPUP_BUTTON[0]))
+    if button is None:
+        return False
+    recognised(task)
+    return press_settled(task, UNLOCK_POPUP_CANCEL, button)
+
+
 def handle_daily_policy_result(task):
     """Close the screen an approval opens, counting the approval, with one tap on the open middle of the screen; it has no caption to tap."""
     if showing(task, POLICY_RESULT) is None or showing(task, OFFICE_TITLE) is None or not chore_in_play(task, POLICIES):
         return False
-    chore_arrive(task, POLICIES, "result")
+    shown_for = chore_arrive(task, POLICIES, "result")
     policies = run_state(task)["policies"]
     stamp = policies["stamp"]
     if stamp is not None:
@@ -5242,6 +5269,9 @@ def handle_daily_policy_result(task):
         policies["stamp"] = None
         # The next document can read just like this one (the same policy, rewards Daily does not know), and still settles.
         policies["whole"] = policies["whole_since"] = None
+    # The mission unlock popup takes the tap while it shows, so a pass that reads only part of it waits for the whole.
+    if shown_for < UNKNOWN_SECONDS and (showing(task, UNLOCK_POPUP_TITLE) is not None or showing(task, UNLOCK_POPUP_GO) is not None):
+        return True
     return press_settled(task, POLICY_RESULT_CLOSE)
 
 
@@ -5271,7 +5301,7 @@ def handle_daily_policy_document(task):
     policies = run_state(task)["policies"]
     if policies["screen"] != "document":
         policies["drags"] = 0
-    shown_for = chore_arrive(task, POLICIES, "document", (POLICY_CARD, POLICY_RESULT_CLOSE))
+    shown_for = chore_arrive(task, POLICIES, "document", (POLICY_CARD, POLICY_RESULT_CLOSE, UNLOCK_POPUP_CANCEL))
     if not chore_active(task, POLICIES):
         return press_settled(task, DOCUMENT_BACK)
     now = time.monotonic()
@@ -5397,21 +5427,24 @@ def handle_daily_greeting(task):
 
 
 def lobby_policies(task):
-    """Read how many policies the Lobby says are waiting, 0 when it says nothing."""
+    """Read how many policies the Lobby says are waiting: 0 when it says nothing, None when its caption reads without a count."""
     for box in getattr(task, "all_texts", None) or []:
         found = LOBBY_POLICIES.search(folded(box.name))
         if found and in_region(box, LOBBY_POLICIES_REGION, task.width, task.height):
-            return int(found.group(1))
+            return int(found.group(1)) if found.group(1) else None
     return 0
 
 
 def open_policies(task):
     """Press the Lobby's Ark City while policies wait, or end the chore when none does.
 
+    A caption read without its count counts as waiting: the Policy Office's own count then decides.
+
     Returns:
         What the press returned, or None once the chore is done.
     """
-    if lobby_policies(task) < 1:
+    waiting = lobby_policies(task)
+    if waiting is not None and waiting < 1:
         task.log_info("the Lobby shows no waiting policy, so the policy approvals are skipped")
         finish_step(task, POLICIES)
         return None
@@ -5849,8 +5882,8 @@ def save_unknown_frame(task, chore=None):
 # before the Details tabs under them. Recharge Aether's stop comes right behind the overtime stop, ahead of every handler
 # that presses; the Simulation's dialogs come before the screens under them, and while an entry is under way its last
 # handler takes every frame the others do not know, so nothing below presses on a loading frame or the victory scene.
-# The prompt to resume a Chaos run comes right behind the unlock banner, ahead of everything that presses. The policy
-# result comes before the document it covers, the Exploration Record before The Blue Pot's detail under it.
+# The mission unlock popup and the prompt to resume a Chaos run come right behind the unlock banner, ahead of everything that
+# presses. The policy result comes before the document it covers, the Exploration Record before The Blue Pot's detail under it.
 # The title screen comes after every known screen, so its tap goes only where none of them reads.
 # None of upstream's generic handlers is here: its Lobby stop would end Daily on its first frame, and its blind
 # taps and centred Confirm press what Daily never reads.
@@ -5860,6 +5893,7 @@ PAGE_HANDLERS = [
     handle_daily_tutorial,
     handle_daily_content_download,
     handle_daily_unlock_banner,
+    handle_daily_unlock_popup,
     handle_daily_resume_prompt,
     handle_daily_overtime,
     handle_daily_sim_recharge,

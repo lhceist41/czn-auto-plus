@@ -5,7 +5,8 @@ the Story hub to the list, and on the list it tapped whatever play arrow it saw 
 The game moves the arrow to the next open card after a clear and scrolls it into view, so the arrow alone says which
 mission is next. Each mission is started at most twice a run, so a lost fight is tried once more and never forever. A
 list or a mission's detail on any tab but NORMAL, a card Story cannot name, a lock, the growth tutorial and a list with
-nothing open stop the run with nothing pressed.
+nothing open stop the run with nothing pressed. Where a detail's panel covers the tabs, its Enter is pressed only on a
+detail Story opened from a list it read on NORMAL; any other such detail is closed by its X so the list's tab can read.
 """
 
 import re
@@ -54,6 +55,10 @@ TAB_LIT = 20
 TAB_UNLIT = -10
 DETAIL_ENTER = "进入"
 DETAIL_ENTER_REGION = (0.60, 0.85, 1.0, 1.0)
+# A detail's panel covers Chapter 4's tabs, which read again once its X at (0.963, 0.045) closes it. Closed at most this
+# often between two reads of the list.
+PANEL_CLOSE = (0.963, 0.045)
+PANEL_CLOSES = 2
 # Where `handle_enter` presses any "进入" on Story's screens.
 ENTER_REGION = (0.017, 0.771, 0.996, 0.992)
 # The gold play arrow on the next open card, cut from a capture of the list, and the row of cards it sits on. It scored
@@ -95,12 +100,15 @@ HUB_TAPS = 3
 SETTLE = 2.0
 GAP = 5.0
 
-# Parked on Story: how often each mission was started, how often the hub was tapped since the list last showed, and the
-# reading of the list waiting to settle. Any disable drops them, so every run starts afresh.
+# Parked on Story: how often each mission was started, how often the hub was tapped since the list last showed, the
+# reading of the list waiting to settle, whether the last card Story tapped was on a list that read NORMAL, and how often
+# a detail's panel was closed since the list last showed. Any disable drops them, so every run starts afresh.
 STARTS = "_en_mission_starts"
 HUB_TAPPED = "_en_mission_hub_taps"
 PENDING = "_en_mission_pending"
-MARKS = (STARTS, HUB_TAPPED, PENDING)
+OPENED_ON_NORMAL = "_en_mission_opened_on_normal"
+PANEL_CLOSED = "_en_mission_panel_closes"
+MARKS = (STARTS, HUB_TAPPED, PENDING, OPENED_ON_NORMAL, PANEL_CLOSED)
 
 GROWTH_STOP = ("Story stopped: the game wants a combatant levelled up first (Some Combatants do not meet the recommended "
                "level). Level the team up, then start Story again.")
@@ -420,8 +428,11 @@ def handle_mission_list(task):
     if not on_list(task):
         return False
     vars(task).pop(HUB_TAPPED, None)
+    vars(task).pop(PANEL_CLOSED, None)
     frame = frame_of(task)
     tab = selected_tab(task, frame)
+    if tab is not None and tab != LIST_TAB:
+        vars(task).pop(OPENED_ON_NORMAL, None)
     point = find_icon(frame, ARROW_IMAGE, ARROW_MATCH, CARD_ROW, grey)
     label = label_by(task, point) if point is not None else None
     mission = mission_of(label.name) if label is not None else None
@@ -457,6 +468,7 @@ def handle_mission_list(task):
                           "was likely lost. Strengthen the team, then start Story again.")
     count = vars(task).setdefault(STARTS, {})
     count[mission] = starts + 1
+    setattr(task, OPENED_ON_NORMAL, True)
     task.log_info(f"Battle Missions: starting {mission} (attempt {starts + 1} of {MAX_STARTS})")
     tap(task, point)
     return True
@@ -469,22 +481,42 @@ def handle_list_off_normal(task):
     where OCR reads the list's title and NORMAL caption. Any other pass reaches `handle_enter_story_or_battle`, whose
     template matches the arrow even on a list still fading in, and it taps at once.
 
+    A detail whose panel hides the tabs counts as NORMAL once, for its Enter, when Story opened it from a list it read on
+    NORMAL. Any other detail whose tab does not read is closed by its X, up to `PANEL_CLOSES` times before the list reads
+    again, so the list under it decides.
+
     Args:
         task: Story mode, whose `all_texts` and `frame` hold the current screen.
 
     Returns:
-        True when Story was held or stopped, which claims the frame, or False on NORMAL and on any other screen.
+        True when Story was held, closed a detail or stopped, which claims the frame, or False on NORMAL and on any other
+        screen.
     """
     frame = frame_of(task)
     tab = selected_tab(task, frame)
-    if tab == LIST_TAB:
+    detail = text_in_region(task, DETAIL_ENTER, DETAIL_ENTER_REGION) is not None
+    if tab == LIST_TAB or (tab is None and detail and vars(task).get(OPENED_ON_NORMAL)):
         # A reading of another tab that did not hold, as on a screen still fading in, must not count towards a later stop.
         pending = vars(task).get(PENDING)
-        if pending is not None and pending[0][0] == "tab":
+        if pending is not None and pending[0][0] in ("tab", "panel"):
             vars(task).pop(PENDING)
+        if tab is None:
+            # One open from a NORMAL list buys one Enter: a detail still showing after it is closed and read afresh.
+            vars(task).pop(OPENED_ON_NORMAL, None)
         return False
+    if tab is not None:
+        # Ahead of the screen test, which a list still fading in can miss: a lost mark costs only a close and a reopen.
+        vars(task).pop(OPENED_ON_NORMAL, None)
     if not mission_screen(task, frame, tab):
         return False
+    closes = vars(task).get(PANEL_CLOSED, 0)
+    if tab is None and detail and closes < PANEL_CLOSES:
+        if not settled(task, ("panel",)):
+            return True
+        setattr(task, PANEL_CLOSED, closes + 1)
+        task.log_info("Battle Missions: a mission's detail covers the difficulty tabs, closing it to read the tab on the list")
+        tap(task, PANEL_CLOSE)
+        return True
     if not settled(task, ("tab", tab)):
         return True
     return stop_off_normal(task, tab)
