@@ -388,11 +388,16 @@ def same_name(read, unit):
     return folded(read) == folded(unit)
 
 
+def letters_read(name):
+    """Fold a name for the Combatant List's match: OCR reads the `i` of Rei as `l` or `I`, so those three letters count as one."""
+    return folded(name).replace("l", "i")
+
+
 def card_point(task, unit):
     """Find where to tap a goal unit's card on the Combatant List's visible row.
 
-    A whole-name match wins. OCR has read Rei as `Re`, so a read of at least two letters that the name starts with counts
-    too, only when it is the one such read; the Stats tab's whole-name check then confirms whose card it was.
+    A whole-name match wins, with `i`, `l` and `I` counted as one letter (OCR has read Rei as `Rel`). OCR has also read
+    Rei as `Re`, so a read of at least two letters that the name starts with counts too, spelt exactly, only when it is the one such read; the Stats tab's whole-name check then confirms whose card it was.
 
     Args:
         task: The running task.
@@ -401,10 +406,10 @@ def card_point(task, unit):
     Returns:
         The point as `(x, y)` screen fractions, or None when the name is not on the row.
     """
-    wanted = folded(unit)
+    wanted = letters_read(unit)
     names = [box for box in boxes_in(task, LIST_NAMES_REGION) if re.fullmatch(r"[a-z][a-z ]*", folded(box.name))]
-    whole = [box for box in names if folded(box.name) == wanted]
-    start = [box for box in names if len(folded(box.name)) >= 2 and wanted.startswith(folded(box.name))]
+    whole = [box for box in names if letters_read(box.name) == wanted]
+    start = [box for box in names if len(folded(box.name)) >= 2 and folded(unit).startswith(folded(box.name))]
     found = whole if whole else start
     if len(found) != 1:
         return None

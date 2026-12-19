@@ -604,6 +604,30 @@ class TestReaders(unittest.TestCase):
         self.assertIsNone(invest.card_point(self.task, "Tressa"))
         self.assertIsNone(invest.card_point(self.task.show(LIST + (("Re", 0.9, 0.485),)), "Rei"))
 
+    def test_the_combatant_list_reads_the_i_of_rei_as_l_or_capital_i_and_no_other_unit_matches_by_it(self):
+        base = tuple(box for box in LIST if box[0] != "Re")
+        for read in ("Rel", "ReI", "Rei"):
+            with self.subTest(read=read):
+                point = invest.card_point(self.task.show(base + ((read, 0.659, 0.485),)), "Rei")
+                self.assertIsNotNone(point)
+                self.assertAlmostEqual(0.629, point[0], delta=0.001)
+        for read in ("Ren", "Reo", "Rex", "Rl", "Mei", "Mel"):
+            with self.subTest(read=read):
+                self.assertIsNone(invest.card_point(self.task.show(base + ((read, 0.659, 0.485),)), "Rei"))
+
+    def test_the_l_for_i_fold_applies_to_whole_names_only_never_to_a_start_of_one(self):
+        base = tuple(box for box in LIST if box[0] != "Re")
+
+        def point(read, unit, *more):
+            return invest.card_point(self.task.show(base + ((read, 0.659, 0.485),) + more), unit)
+
+        self.assertIsNone(point("Rl", "Rin"))
+        self.assertIsNone(point("Nl", "Nine"))
+        found = point("Ri", "Rin", ("Rl", 0.2, 0.485))
+        self.assertIsNotNone(found)
+        self.assertAlmostEqual(0.629, found[0], delta=0.001)
+        self.assertIsNotNone(point("Rel", "Rei"))
+
     def test_the_stats_name_must_match_whole(self):
         self.assertTrue(invest.same_name("Mei Lin", "Mei Lin"))
         self.assertTrue(invest.same_name("MeiLin", "Mei Lin"))

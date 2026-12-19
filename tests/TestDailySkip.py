@@ -22,7 +22,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "ok_tasks"))
 
 from src.en import daily, invest, story  # noqa: E402
-from tests.TestDailyMode import (CATEGORIES_NOTHING, EVENT_LIST, GUIDE_NOTHING, LOBBY, LOBBY_CARNIVAL, MAIL, MENU, SETTINGS, Daily,  # noqa: E402
+from tests.TestDailyMode import (CATEGORIES_NOTHING, OPERATION_TAB, OPERATION_TAB_UNTITLED, EVENT_LIST, GUIDE_NOTHING, LOBBY, LOBBY_CARNIVAL, MAIL, MENU, SETTINGS, Daily,  # noqa: E402
                                  placed, run_pass)
 from tests.TestDreamPark import FACILITIES, GREY_AFTER, LIVE_RANK6, PAGE, PARK_VIEW, RANK_AFTER, RANK_READY  # noqa: E402
 from tests.TestInvest import (LIST, MAP, NO_PARTNER, NODE_01_DONE, NODE_02, PARTNERS, PROMOTED, PROMOTION_READY, STATS,  # noqa: E402
@@ -193,6 +193,36 @@ class TestPopupX(unittest.TestCase):
 
 
 class TestSkip(Skip):
+
+    def test_a_skip_on_the_activity_window_presses_its_x_not_esc_and_the_run_goes_on(self):
+        """Esc does nothing on the Activity window; with its title unread but its pane read, the skip closes it by its X."""
+        self.entered("activity")
+        self.state()["entered"] = None
+        self.run_screens([MENU])
+        self.state()["entered"] = "activity"
+        self.unknown_for(OPERATION_TAB_UNTITLED)
+        self.assertEqual([], self.task.keys)
+        self.assertPressed(daily.ACTIVITY, daily.ACTIVITY_CLOSE)
+        self.assertEqual(daily.SKIPPED, self.state()["steps"]["activity"])
+        self.run_screens([LOBBY])
+        self.assertIsNone(self.state()["leaving"])
+        self.assertEqual(0, self.task.disabled)
+
+    def test_the_skips_x_is_pressed_once_while_the_titled_window_shows_within_the_settle_time(self):
+        self.entered("activity")
+        self.state()["entered"] = None
+        self.run_screens([MENU])
+        self.state()["entered"] = "activity"
+        self.unknown_for(OPERATION_TAB_UNTITLED)
+        before = len(self.task.clicks)
+        self.run_screens([OPERATION_TAB])
+        self.assertEqual(before, len(self.task.clicks))
+        self.assertEqual(1, sum(1 for click in self.task.clicks if abs(click[0] - 0.94) < 0.005 and abs(click[1] - 0.115) < 0.005))
+
+    def test_negative_control_an_unknown_screen_that_is_not_the_activity_window_still_gets_esc(self):
+        self.entered("activity")
+        self.unknown_for(NEW_POPUP)
+        self.assertEqual(["esc"], self.task.keys)
 
     def test_an_unknown_popup_in_activity_skips_it_with_one_esc_and_the_window_is_closed_on_the_way_home(self):
         """For Activity: entered from the menu, the popup gets Esc, the Activity window its X, the Lobby the next chore's Menu."""

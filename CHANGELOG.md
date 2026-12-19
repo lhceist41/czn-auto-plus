@@ -32,6 +32,8 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 
 - **Daily:** Simulation reads Aether and Aether Cells written with a thousands separator, such as 1,539, and no longer waits on Combat Training's list without end: when the counts still do not read steady after 30 seconds, it skips Simulation for that run and goes on with the other chores.
 - **Daily:** the Policy Office stamp is dragged the way the game picks it up, so Daily approves policies again instead of leaving them pending.
+- **Daily:** the Activity window opens on the season's Operation tab, which Daily now leaves for its own tabs without pressing anything on it, and a skipped Activity chore closes the window by its X, so Daily no longer stops there.
+- **Daily:** a goal Combatant whose name the Combatant List reads with an `l` for the `i`, such as Rei read as Rel, is found instead of skipped.
 - **Story:** Battle Missions reads which difficulty tab is selected under the tab's own name, so on a chapter with only NORMAL and HARD, such as Chapter 4, Story opens the next mission instead of stopping with "the HARD tab is selected" while NORMAL is. On such a chapter it still stops on the mission's page with nothing pressed, so start those Battle Missions yourself for now.
 - **Story:** started on the Lobby, it now presses the Lobby's Story key, opens the newest chapter from the Story hub and plays on. Before, it stopped at once. With a tutorial guide on the Lobby it stops with nothing pressed, so you can follow the guide first.
 

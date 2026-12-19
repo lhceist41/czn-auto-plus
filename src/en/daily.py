@@ -503,6 +503,10 @@ ACTIVITY_TITLE_REGION = (0.10, 0.08, 0.40, 0.14)
 GUIDE, SCHEDULE, WEEKLY, LOG = "Growth Guide", "Achievement schedule", "Weekly Schedule", "Achievement Log"
 ACTIVITY_TABS = {GUIDE: GUIDE_TAB, SCHEDULE: SCHEDULE_TAB, WEEKLY: WEEKLY_TAB, LOG: LOG_TAB}
 ACTIVITY_PHASES = tuple(ACTIVITY_TABS)
+# The season tab the window opens on by the game's own choice, whichever tab was used last. Nothing on its pane is ever
+# pressed: Daily leaves it for the next tab in `ACTIVITY_PHASES`. Its pane's own texts tell the window when the title does not read.
+OPERATION = "Operation"
+OPERATION_SIGNS = (("Galactic Medal", (0.75, 0.17, 0.95, 0.25)), ("Seasonal Chaos", (0.10, 0.60, 0.50, 0.80)))
 # The ready faces' colours, in OpenCV's HSV: orange on the Activity window, blue on the Achievement screen. A greyed
 # button or ring has none of either.
 ORANGE_LOW, ORANGE_HIGH = np.array((5, 120, 150)), np.array((25, 255, 255))
@@ -1948,8 +1952,16 @@ TAB_COUNTS = {WEEKLY: ("milestone",), LOG: ("log",)}
 
 
 def activity_tab(task):
-    """Give the title of the Activity tab that shows, or None when the Activity window does not."""
-    return next((title for title in ACTIVITY_PHASES if text_in_region(task, title, ACTIVITY_TITLE_REGION) is not None), None)
+    """Give the title of the Activity tab that shows, or None when the Activity window does not.
+
+    The title can also be `Operation`, the season tab, which is not a key of `ACTIVITY_TABS`: guard before indexing.
+    """
+    return next((title for title in (*ACTIVITY_PHASES, OPERATION) if text_in_region(task, title, ACTIVITY_TITLE_REGION) is not None), None)
+
+
+def activity_window_open(task):
+    """Say whether the Activity window shows on any tab, its title read or not, so a skip may close it by its X."""
+    return activity_tab(task) is not None or any(showing(task, sign) is not None for sign in OPERATION_SIGNS)
 
 
 def handle_daily_activity(task):
@@ -1962,7 +1974,7 @@ def handle_daily_activity(task):
     tab = activity_tab(task)
     if tab is None:
         return False
-    shown_for = arrive_claim_screen(task, tab, (MENU, ACTIVITY, ACTIVITY_TABS[tab]))
+    shown_for = arrive_claim_screen(task, tab, (MENU, ACTIVITY) + ((ACTIVITY_TABS[tab],) if tab in ACTIVITY_TABS else ()))
     if not claim_step_active(task, "activity"):
         return press_settled(task, ACTIVITY_CLOSE)
     waiting = claim_outcome(task)
@@ -5589,7 +5601,8 @@ def handle_daily_lobby(task):
             claims = state["claims"]
             claims["phase"], claims["screen"], claims["misses"] = 0, None, 0
             # Each pass gets the allowance one pass had: a Claim All retried in the first would otherwise stop the second.
-            for target in (GUIDE_CLAIM, STAGE_CLAIM, SCHEDULE_CLAIM, GOAL_CLAIM, MILESTONE_CLAIM, LOG_CLAIM, ACTIVITY_CLOSE):
+            for target in (GUIDE_CLAIM, STAGE_CLAIM, SCHEDULE_CLAIM, GOAL_CLAIM, MILESTONE_CLAIM, LOG_CLAIM, ACTIVITY_CLOSE,
+                           *ACTIVITY_TABS.values()):
                 state["taps"][target] = 0
         else:
             # Nothing ran since the Activity step that could have earned a claim, so the step leaves no trace.
@@ -5728,6 +5741,9 @@ def skip_chore(task, frame):
     if point is not None:
         x, y = point[0] * task.width, point[1] * task.height
         return press(task, POPUP_CLOSE, Spot("X", x - 1, y - 1, 2, 2))
+    if activity_window_open(task):
+        # Esc does nothing on the Activity window, so its own X is the way out.
+        return press_settled(task, ACTIVITY_CLOSE)
     state["leaving"]["esc"] = True
     task.log_info("pressing Esc")
     task.send_key("esc")

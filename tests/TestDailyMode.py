@@ -2323,6 +2323,18 @@ def edited_text(screen, old, new, at=None):
     return tuple(edited)
 
 
+# The Activity window as OCR read it when it opened on the season's Operation tab: its title, the season list and two `Move` buttons.
+OPERATION_TAB = (
+    ("|Operation", 0.151, 0.112), ("Galactic Disaster", 0.171, 0.207), ("① 3d 10h remaining", 0.171, 0.246),
+    ("UntiMeritRankingendsearemaing", 0.452, 0.206), ("Galactic Medal", 0.83, 0.211), ("Sortie", 0.132, 0.319), ("0%", 0.869, 0.244),
+    ("7", 0.057, 0.339), ("Joint Operation", 0.167, 0.431), ("Reward Preview", 0.36, 0.437), ("Basin of Hyperspace", 0.174, 0.542),
+    ("Move", 0.892, 0.538), ("Full- Scale Offensive", 0.174, 0.652), ("Seasonal Chaos", 0.359, 0.666), ("Weekly Progress", 0.767, 0.66),
+    ("0/8000", 0.905, 0.659), ("Spiral Tower of Screams", 0.176, 0.765), ("Move", 0.892, 0.78),
+)
+# The same window with its title unread.
+OPERATION_TAB_UNTITLED = tuple(box for box in OPERATION_TAB if box[0] != "|Operation")
+
+
 class TestActivity(Claims):
 
     def setUp(self):
@@ -2431,6 +2443,31 @@ class TestActivity(Claims):
                     self.state()["taps"][target] = daily.TAP_LIMITS[target]
                     run_pass(self.task.show(screen))
                     self.assertEqual(0, self.state()["taps"][target])
+
+    def test_the_operation_tab_gets_the_daily_tabs_press_never_a_move_button(self):
+        """The window opens on the season's Operation tab: Daily presses its own first tab, once it has drawn, and nothing on the pane."""
+        self.run_screens([OPERATION_TAB] * (SETTLED + 2))
+        self.assertGreaterEqual(len(self.task.clicks), 1)
+        self.assertPressed(*[daily.GUIDE_TAB] * len(self.task.clicks))
+        self.assertNothingForbidden()
+
+    def test_the_operation_tab_hands_over_to_the_guide_then_the_schedule_and_daily_stays_on(self):
+        self.run_screens([OPERATION_TAB] * SETTLED + [GUIDE_NOTHING] * SETTLED + [SCHEDULE_NOTHING] * SETTLED)
+        presses = [target for (x, y) in self.task.clicks
+                   for target in (daily.GUIDE_TAB, daily.SCHEDULE_TAB) if abs(POINTS[target][0] - x) < 0.005 and abs(POINTS[target][1] - y) < 0.005]
+        self.assertEqual(daily.GUIDE_TAB, presses[0])
+        self.assertIn(daily.SCHEDULE_TAB, presses)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_the_operation_tab_with_the_window_off_the_step_is_closed_on_its_x(self):
+        self.finish_chores()
+        self.run_screens([OPERATION_TAB])
+        self.assertPressed(daily.ACTIVITY_CLOSE)
+
+    def test_negative_control_without_the_operation_title_the_tab_reads_as_no_activity_window(self):
+        with mock.patch.object(daily, "OPERATION", "Not a tab"):
+            self.assertIsNone(daily.activity_tab(self.task.show(OPERATION_TAB)))
+            self.assertFalse(daily.handle_daily_activity(self.task))
 
     def test_off_the_activity_step_the_window_is_only_closed(self):
         self.finish_chores()
@@ -2656,7 +2693,7 @@ class TestLateClaims(Claims):
         """Each Activity button the first pass may have pressed to its limit gets the whole allowance back, not only the schedule's."""
         self.entry_made()
         targets = (daily.GUIDE_CLAIM, daily.STAGE_CLAIM, daily.SCHEDULE_CLAIM, daily.GOAL_CLAIM, daily.MILESTONE_CLAIM, daily.LOG_CLAIM,
-                   daily.ACTIVITY_CLOSE)
+                   daily.ACTIVITY_CLOSE, *daily.ACTIVITY_TABS.values())
         for target in targets:
             self.state()["taps"][target] = daily.TAP_LIMITS[target]
         self.run_screens([LOBBY])
