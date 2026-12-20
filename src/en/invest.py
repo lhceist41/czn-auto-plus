@@ -19,9 +19,11 @@ import os
 import re
 from collections import namedtuple
 
+import cv2
+
 from src.en.game_battle import COMBATANT_ATTRIBUTE
 from src.en.game_quality import COMBATANT_CLASS
-from src.en.screen import centre_of, in_region
+from src.en.screen import centre_of, frame_of, in_region, patch_of
 from src.en.spend_guard import folded
 
 # What each goal unit is still short of, and how far each was read, written whole whenever the invest step learns more, so a
@@ -83,6 +85,9 @@ NODE_TEXT_REGION = (0.74, 0.39, 0.95, 0.50)
 LIST_HEADER_REGION = (0.10, 0.02, 0.24, 0.07)
 PRESET_REGION = (0.88, 0.91, 0.98, 0.96)
 LIST_NAMES_REGION = (0.10, 0.46, 1.0, 0.51)
+# OCR's pass over the whole screen can leave out a name in plain view there; the band read on its own, enlarged, gives it a
+# second chance.
+NAMES_ZOOM = 2
 # A name reads 0.03-0.05 right of its card's middle, so the tap goes a little left of it, on the portrait above.
 CARD_LEFT_OF_NAME = 0.03
 CARD_Y = 0.33
@@ -393,11 +398,49 @@ def letters_read(name):
     return folded(name).replace("l", "i")
 
 
+def close_up_names(task):
+    """Read the Combatant List's name band again on its own, enlarged, for a name the pass over the whole screen left out.
+
+    Args:
+        task: The running task, for its frame and OCR.
+
+    Returns:
+        `(text, x)` pairs, `x` the read's centre across the screen as a fraction, or an empty list when there is no frame.
+    """
+    frame = frame_of(task)
+    band = patch_of(frame, LIST_NAMES_REGION)
+    if band is None or band.size == 0:
+        return []
+    width = frame.shape[1]
+    left = int(LIST_NAMES_REGION[0] * width)
+    band = cv2.resize(band, None, fx=NAMES_ZOOM, fy=NAMES_ZOOM, interpolation=cv2.INTER_CUBIC)
+    return [(box.name, (left + (box.x + box.width / 2) / NAMES_ZOOM) / width) for box in task.ocr(frame=band) or []]
+
+
+def named_x(reads, unit):
+    """Pick the one read on the name band that names a goal unit.
+
+    Args:
+        reads: `(text, x)` pairs, `x` the read's centre across the screen as a fraction.
+        unit: The goal unit's name.
+
+    Returns:
+        That read's `x`, or None when no read names the unit or more than one does.
+    """
+    wanted = letters_read(unit)
+    names = [(text, x) for text, x in reads if re.fullmatch(r"[a-z][a-z ]*", folded(text))]
+    whole = [x for text, x in names if letters_read(text) == wanted]
+    start = [x for text, x in names if len(folded(text)) >= 2 and folded(unit).startswith(folded(text))]
+    found = whole if whole else start
+    return found[0] if len(found) == 1 else None
+
+
 def card_point(task, unit):
     """Find where to tap a goal unit's card on the Combatant List's visible row.
 
     A whole-name match wins, with `i`, `l` and `I` counted as one letter (OCR has read Rei as `Rel`). OCR has also read
     Rei as `Re`, so a read of at least two letters that the name starts with counts too, spelt exactly, only when it is the one such read; the Stats tab's whole-name check then confirms whose card it was.
+    When the screen's own pass names no single card for the unit, an enlarged read of the name band alone gets the same test.
 
     Args:
         task: The running task.
@@ -406,14 +449,12 @@ def card_point(task, unit):
     Returns:
         The point as `(x, y)` screen fractions, or None when the name is not on the row.
     """
-    wanted = letters_read(unit)
-    names = [box for box in boxes_in(task, LIST_NAMES_REGION) if re.fullmatch(r"[a-z][a-z ]*", folded(box.name))]
-    whole = [box for box in names if letters_read(box.name) == wanted]
-    start = [box for box in names if len(folded(box.name)) >= 2 and folded(unit).startswith(folded(box.name))]
-    found = whole if whole else start
-    if len(found) != 1:
+    reads = [(box.name, centre_of(box, task.width, task.height)[0]) for box in boxes_in(task, LIST_NAMES_REGION)]
+    x = named_x(reads, unit)
+    if x is None:
+        x = named_x(close_up_names(task), unit)
+    if x is None:
         return None
-    x, _ = centre_of(found[0], task.width, task.height)
     return x - CARD_LEFT_OF_NAME, CARD_Y
 
 

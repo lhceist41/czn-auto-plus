@@ -19,13 +19,17 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
+
+from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from src.en import daily, invest  # noqa: E402
 from tests.TestDailyMode import LOBBY, POINTS, Daily, Task, run_pass  # noqa: E402
+from tests.fakes import frame_with  # noqa: E402
 
 # The Combatant List, Mei Lin's card second, Rei's name read as `Re`.
 LIST = (
@@ -35,6 +39,19 @@ LIST = (
     ("Mika", 0.799, 0.485), ("Owen", 0.943, 0.485), ("2", 0.415, 0.686), ("Synchronization", 0.053, 0.951),
     ("Growth Guide", 0.717, 0.938), ("Preset", 0.936, 0.938),
 )
+# The Combatant List sorted by Level as the screen's own pass read it: Rei's card fourth, her name in plain view at about
+# (0.659, 0.486) and no box for it.
+LIST_REI_UNREAD = (
+    ("√", 0.042, 0.043), ("主战员列表", 0.164, 0.044), ("Level", 0.784, 0.044), ("J", 0.849, 0.045), ("N", 0.972, 0.031),
+    ("□", 0.672, 0.117), ("ALL", 0.053, 0.154), ("6", 0.274, 0.204), ("等级", 0.127, 0.436), ("等级", 0.276, 0.434),
+    ("等级", 0.565, 0.434), ("Mei Lin", 0.208, 0.483), ("30", 0.272, 0.472), ("Veronica", 0.348, 0.486), ("Selena", 0.501, 0.485),
+    ("Mika", 0.8, 0.485), ("Owen", 0.943, 0.485), ("Synchronization", 0.053, 0.951), ("Growth Guide", 0.716, 0.938), ("Preset", 0.936, 0.938),
+)
+# That capture's name band, rows 486-561 across the whole width.
+NAMES_BAND = REPO_ROOT / "tests" / "images" / "combatant_list_names.png"
+NAMES_BAND_CORNER = (0, 486)
+# Rei's name on it, as 1080p pixels.
+REI_NAME_PIXELS = (slice(500, 545), slice(1200, 1300))
 # Mei Lin's Details, Stats tab, at her cap 20/20.
 STATS = (
     ("Details", 0.129, 0.046), ("N", 0.972, 0.029), ("00", 0.800, 0.110), ("Mei Lin", 0.767, 0.164), ("八", 0.736, 0.212),
@@ -1249,6 +1266,113 @@ class TestLevelHold(Invest):
         self.earlier(STATS)
         self.selena_levels()
         self.assertPressed(daily.AUTO_REGISTER, daily.LEVEL_UP)
+
+
+class CloseUpTask(InvestTask):
+    """Daily whose reads of part of a frame run the real OCR engine, placing each box the way `task.ocr` does."""
+
+    engine = None
+
+    def __init__(self, goals=("Mei Lin",), floor=daily.UNITS_FLOOR):
+        super().__init__(goals, floor)
+        # The size of each image handed to OCR as its own frame.
+        self.read_sizes = []
+
+    def ocr(self, x=0, y=0, to_x=1, to_y=1, frame=None, threshold=0.2, **kwargs):
+        """Read part of a frame, or of the screen's own frame, dropping reads less sure than `task.ocr`'s default does."""
+        if CloseUpTask.engine is None:
+            CloseUpTask.engine = ONNXPaddleOcr(use_angle_cls=False, use_openvino=False)
+        self.zones.append((x, y, to_x, to_y))
+        if frame is not None:
+            self.read_sizes.append(frame.shape[:2])
+        image = self.frame if frame is None else frame
+        height, width = image.shape[:2]
+        left, top = round(x * width), round(y * height)
+        image = image[top:round(to_y * height), left:round(to_x * width)]
+        return [SimpleNamespace(name=text.strip(), x=left + corners[0][0], y=top + corners[0][1], width=corners[2][0] - corners[0][0],
+                                height=corners[2][1] - corners[0][1])
+                for corners, (text, confidence) in self.engine.ocr(image)[0] or [] if confidence >= threshold]
+
+
+def names_band_frame(hide_rei=False):
+    """Give the Combatant List's capture with only its name band drawn, Rei's name painted out with `hide_rei`."""
+    frame = frame_with(NAMES_BAND, NAMES_BAND_CORNER)
+    if hide_rei:
+        frame[REI_NAME_PIXELS] = 0
+    return frame
+
+
+class TestNameBandCloseUp(unittest.TestCase):
+    """The screen's own pass left Rei's name out; the enlarged read of the name band alone finds her card."""
+
+    def setUp(self):
+        self.task = CloseUpTask()
+
+    def test_rei_left_out_by_the_screen_pass_is_found_on_the_enlarged_name_band(self):
+        """Negative control: with her name painted out of the band, she is not found."""
+        x, y = invest.card_point(self.task.show(LIST_REI_UNREAD, names_band_frame()), "Rei")
+        self.assertAlmostEqual(0.659 - invest.CARD_LEFT_OF_NAME, x, delta=0.006)
+        self.assertEqual(invest.CARD_Y, y)
+        self.assertEqual(1, len(self.task.zones))
+        self.assertEqual([(108, 3456)], self.task.read_sizes)
+        self.assertIsNone(invest.card_point(self.task.show(LIST_REI_UNREAD, names_band_frame(hide_rei=True)), "Rei"))
+
+    def test_two_screen_reads_naming_the_unit_leave_the_choice_to_the_close_up(self):
+        two_reads = LIST_REI_UNREAD + (("Re", 0.659, 0.485), ("Re", 0.355, 0.485))
+        x, y = invest.card_point(self.task.show(two_reads, names_band_frame()), "Rei")
+        self.assertAlmostEqual(0.659 - invest.CARD_LEFT_OF_NAME, x, delta=0.006)
+        self.assertEqual(invest.CARD_Y, y)
+        self.assertEqual(1, len(self.task.zones))
+
+    def test_the_other_goal_units_are_found_by_the_screen_pass_alone(self):
+        self.task.show(LIST_REI_UNREAD, names_band_frame())
+        for unit, x in (("Mei Lin", 0.208), ("Selena", 0.501), ("Mika", 0.8)):
+            with self.subTest(unit=unit):
+                point = invest.card_point(self.task, unit)
+                self.assertAlmostEqual(x - invest.CARD_LEFT_OF_NAME, point[0], delta=0.001)
+                self.assertEqual(invest.CARD_Y, point[1])
+        self.assertEqual([], self.task.zones)
+
+    def test_a_unit_on_neither_read_is_not_found(self):
+        self.assertIsNone(invest.card_point(self.task.show(LIST_REI_UNREAD, names_band_frame()), "Tressa"))
+        self.assertEqual(1, len(self.task.zones))
+
+    def test_without_a_frame_only_the_screen_pass_counts(self):
+        self.assertIsNone(invest.card_point(self.task.show(LIST_REI_UNREAD), "Rei"))
+        self.assertEqual([], self.task.zones)
+
+
+class TestReiFromTheCloseUp(Invest):
+
+    goals = ("Rei",)
+
+    def setUp(self):
+        super().setUp()
+        self.task = CloseUpTask(self.goals)
+        self.to_invest()
+
+    def test_her_card_is_tapped_and_a_stats_tab_naming_another_unit_spends_nothing(self):
+        """The tap on Rei's card showed Mei Lin's Stats. Negative control: with the name check taken away, the corner is pressed."""
+        run_pass(self.task.show(LIST_REI_UNREAD, names_band_frame()))
+        self.tick()
+        run_pass(self.task.show(STATS))
+        self.assertEqual(2, len(self.task.clicks), self.task.clicks)
+        self.assertAlmostEqual(0.659 - invest.CARD_LEFT_OF_NAME, self.task.clicks[0][0], delta=0.006)
+        self.assertAlmostEqual(invest.CARD_Y, self.task.clicks[0][1], delta=0.002)
+        self.task.clicks = self.task.clicks[1:]
+        self.assertPressed(daily.DETAILS_LEAVE)
+        self.assertNeverPressed()
+        inv = daily.invest_state(self.task)
+        self.assertEqual([], inv["spends"])
+        self.assertIn("Rei", inv["held"])
+        self.task = CloseUpTask(self.goals)
+        self.to_invest()
+        with mock.patch.object(invest, "same_name", lambda read, unit: True):
+            run_pass(self.task.show(LIST_REI_UNREAD, names_band_frame()))
+            self.tick()
+            run_pass(self.task.show(STATS))
+        self.task.clicks = self.task.clicks[1:]
+        self.assertPressed(daily.OPEN_PROMOTION)
 
 
 class TestLevelUpToTheCap(Invest):
