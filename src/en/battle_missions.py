@@ -64,6 +64,10 @@ PANEL_CLOSE = (0.963, 0.045)
 PANEL_CLOSES = 2
 # Where `handle_enter` presses any "进入" on Story's screens.
 ENTER_REGION = (0.017, 0.771, 0.996, 0.992)
+# A mission's detail heads its panel with this, read at (0.749, 0.143) on every mission and Promotion Mission detail
+# captured and on no other screen, so it marks a detail whose title OCR and title image both missed.
+PANEL_HEADER = "Client information"
+PANEL_HEADER_REGION = (0.65, 0.10, 0.85, 0.19)
 # The gold play arrow on the next open card, cut from a capture of the list, and the row of cards it sits on. It scored
 # 0.999-1.000 on the open card of the two lists captured with one, and 0.84 at most on lists with no card open.
 ARROW_IMAGE = Path(__file__).with_name("images") / "mission_arrow.png"
@@ -98,6 +102,10 @@ REQUIREMENT = re.compile(r"requires\s*lv\.?\s*\d+")
 # left edge 0.059 to its left. OCR reads the caption as `Batle Missions` now and then.
 CALLOUT_REGION = (0.85, 0.44, 1.0, 0.56)
 CALLOUT_LEFT = 0.776
+# The callout's "Promotion" reads 0.142 right of its left edge on every capture (0.918 over 0.776, 0.921 over 0.779), so
+# the edge follows a callout drawn further left. It never goes right of `CALLOUT_LEFT`, so a box OCR places too far
+# right cannot widen what is checked and tapped beside the callout.
+CALLOUT_TEXT = 0.142
 CAPTION_ROW = (0.0, 0.40, 1.0, 0.47)
 CAPTION = re.compile(r"bat\w*missions")
 LABEL_OFFSET = 0.108
@@ -139,6 +147,8 @@ SPENDS_MARK = "_en_spends_mission_mark"
 GROWTH_STOP = ("Story stopped: the game wants a combatant levelled up first (Some Combatants do not meet the recommended "
                "level). Level the team up, then start Story again.")
 HUB_STOP = "Story tapped Battle Missions on the Story hub {taps} times and the list did not open. Check the game, then start Story again."
+LONE_ENTER_STOP = ("Story stopped: it could read nothing on the screen but Enter, so it could not tell what Enter would start "
+                   "and did not press it. Check the game, then start Story again.")
 
 _patched = False
 
@@ -383,6 +393,20 @@ def framed(frame, left, right, band):
     return float(lit.any(axis=0).mean())
 
 
+def callout_left(task):
+    """Find where the Promotion Missions callout at the list's right edge starts, from its caption.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+
+    Returns:
+        The callout's left edge as a screen fraction, at most `CALLOUT_LEFT`, or None when the callout does not read.
+    """
+    read = [centre_of(box, task.width, task.height)[0] for box in task.all_texts
+            if in_region(box, CALLOUT_REGION, task.width, task.height) and PROMOTION in box.name.casefold()]
+    return min(min(read) - CALLOUT_TEXT, CALLOUT_LEFT) if read else None
+
+
 def card_under_callout(task, frame):
     """Find the next open card when the Promotion Missions callout hides its label and arrow.
 
@@ -396,8 +420,8 @@ def card_under_callout(task, frame):
         puts its label under it with no label read there, and its uncovered part carries the gold frame, and None
         when the card left of it reads B6, since the Promotion Mission follows B6.
     """
-    if frame is None or not any(PROMOTION in box.name.casefold() for box in task.all_texts
-                                if in_region(box, CALLOUT_REGION, task.width, task.height)):
+    edge = callout_left(task)
+    if frame is None or edge is None:
         return None
     labels = [(centre_of(box, task.width, task.height)[0], mission_of(box.name)) for box in task.all_texts
               if in_region(box, CARD_ROW, task.width, task.height) and mission_of(box.name)]
@@ -406,8 +430,8 @@ def card_under_callout(task, frame):
                 and CAPTION.fullmatch(box.name.casefold().replace(" ", ""))):
             continue
         x = centre_of(box, task.width, task.height)[0]
-        left, right = x - CARD_INSET, CALLOUT_LEFT - CALLOUT_GAP
-        if x + LABEL_OFFSET < CALLOUT_LEFT or right - left < CARD_SHOWING:
+        left, right = x - CARD_INSET, edge - CALLOUT_GAP
+        if x + LABEL_OFFSET < edge or right - left < CARD_SHOWING:
             continue
         if any(x < at <= x + LEFT_LABEL[0] for at, _ in labels):
             return None
@@ -520,6 +544,11 @@ def handle_mission_list(task):
     if tab is not None and tab != LIST_TAB:
         vars(task).pop(OPENED_ON_NORMAL, None)
     point = find_icon(frame, ARROW_IMAGE, ARROW_MATCH, CARD_ROW, grey)
+    edge = callout_left(task)
+    # The callout hides every card's arrow under it, so a match there is no card Story can name.
+    hidden = point is not None and edge is not None and point[0] >= edge
+    if hidden:
+        point = None
     label = label_by(task, point) if point is not None else None
     mission = mission_of(label.name) if label is not None else None
     covered = card_under_callout(task, frame) if point is None else None
@@ -530,7 +559,7 @@ def handle_mission_list(task):
     if tab != LIST_TAB:
         reading = ("tab", tab)
     elif point is None:
-        reading = ("none",)
+        reading = ("unknown",) if hidden else ("none",)
     elif mission is None:
         reading = ("unknown",)
     elif starts >= MAX_STARTS:
@@ -580,7 +609,8 @@ def handle_list_off_normal(task):
 
     A detail whose panel hides the tabs counts as NORMAL once, for its Enter, when Story opened it from a list it read on
     NORMAL. Any other detail whose tab does not read is closed by its X, up to `PANEL_CLOSES` times before the list reads
-    again, so the list under it decides.
+    again, so the list under it decides. Its panel's header marks it where its title missed. An Enter read where a detail
+    puts it, with nothing else on a screen with no tab read, is held until more reads, and stops Story once that holds.
 
     Args:
         task: Story mode, whose `all_texts` and `frame` hold the current screen.
@@ -592,10 +622,16 @@ def handle_list_off_normal(task):
     frame = frame_of(task)
     tab = selected_tab(task, frame)
     detail = text_in_region(task, DETAIL_ENTER, DETAIL_ENTER_REGION) is not None
-    if tab == LIST_TAB or (tab is None and detail and vars(task).get(OPENED_ON_NORMAL)):
+    # Enter where a detail, formation or chapter node puts it, with no other line read, says nothing about whose Enter it
+    # is. A fight's enemy card shows its key hint "进入" at (0.499, 0.980) with as little read, and is left as it was.
+    lone = detail and not any(worded(box) for box in getattr(task, "all_texts", None) or [])
+    if not lone and vars(task).get(PENDING, ((None,),))[0] == ("lone",):
+        # Only an unbroken run of such passes stops Story.
+        vars(task).pop(PENDING)
+    if tab == LIST_TAB or (tab is None and detail and not lone and vars(task).get(OPENED_ON_NORMAL)):
         # A reading of another tab that did not hold, as on a screen still fading in, must not count towards a later stop.
         pending = vars(task).get(PENDING)
-        if pending is not None and pending[0][0] in ("tab", "panel"):
+        if pending is not None and pending[0][0] in ("tab", "panel", "lone"):
             vars(task).pop(PENDING)
         if tab is None:
             # One open from a NORMAL list buys one Enter: a detail still showing after it is closed and read afresh.
@@ -604,7 +640,13 @@ def handle_list_off_normal(task):
     if tab is not None:
         # Ahead of the screen test, which a list still fading in can miss: a lost mark costs only a close and a reopen.
         vars(task).pop(OPENED_ON_NORMAL, None)
-    if not mission_screen(task, frame, tab):
+    screen = text_in_region(task, PANEL_HEADER, PANEL_HEADER_REGION) is not None or mission_screen(task, frame, tab)
+    if tab is None and lone and (vars(task).get(OPENED_ON_NORMAL) or not screen):
+        # Held, mark and all, until a pass reads more: Story's own detail then gets its Enter, any other screen its rule.
+        if not settled(task, ("lone",)):
+            return True
+        return stop(task, LONE_ENTER_STOP)
+    if not screen:
         return False
     closes = vars(task).get(PANEL_CLOSED, 0)
     if tab is None and detail and closes < PANEL_CLOSES:
@@ -633,11 +675,33 @@ def handle_detail_off_normal(task):
     return handle_list_off_normal(task)
 
 
+def entrance_under_callout(task):
+    """Say whether Story's entrance tap would take a play arrow under the Promotion Missions callout.
+
+    Args:
+        task: Story mode, whose `all_texts` holds the current OCR pass.
+
+    Returns:
+        True when the callout reads and the leftmost arrow the entrance's templates find sits at or right of its edge.
+    """
+    edge = callout_left(task)
+    if edge is None:
+        return False
+    # The same search and pick as `handle_enter_story_or_battle`, which taps the leftmost match with no label check.
+    area = task.box_of_screen(0.085, 0.124, 0.995, 0.874)
+    found = [*task.find_feature(feature_name="enterstory", box=area),
+             *task.find_feature(feature_name="enterbattle", box=area, threshold=0.85)]
+    if not found:
+        return False
+    return centre_of(min(found, key=lambda box: box.x), task.width, task.height)[0] >= edge
+
+
 def spending_the_mark(entrance):
     """Wrap Story's entrance tap so a tap on a pass whose tab did not read NORMAL spends the mark of a card opened on NORMAL.
 
     The tap takes whatever play arrow its template finds, also on a list still fading in whose tab reads nothing yet. The
-    detail that tap opens could be on any tab, so it is closed and read again rather than entered.
+    detail that tap opens could be on any tab, so it is closed and read again rather than entered. An arrow under the
+    Promotion Missions callout is never tapped, since no card's arrow shows there, and the mark goes with it.
 
     Args:
         entrance: Story's entrance tap as its handler list holds it.
@@ -647,6 +711,9 @@ def spending_the_mark(entrance):
     """
     @functools.wraps(entrance)
     def entering(task):
+        if entrance_under_callout(task):
+            vars(task).pop(OPENED_ON_NORMAL, None)
+            return False
         if not vars(task).get(OPENED_ON_NORMAL):
             return entrance(task)
         normal = selected_tab(task, frame_of(task)) == LIST_TAB
