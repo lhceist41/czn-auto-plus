@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from ok.task.exceptions import TaskDisabledException  # noqa: E402
 
-from src.en import claims, equipment, etched_memory, farm_restart, guard_health, handlers, heal, reason, shell, shop_price, sortie_cost, sortie_reason, spend_guard  # noqa: E402
+from src.en import battle_missions, claims, equipment, etched_memory, farm_restart, guard_health, handlers, heal, reason, shell, shop_price, sortie_cost, sortie_reason, spend_guard  # noqa: E402
 from src.en.handlers import WRAPS  # noqa: E402
 
 CHAOS, SORTIE, STORY, DAILY = guard_health.CHAOS, guard_health.SORTIE, guard_health.STORY, guard_health.DAILY
@@ -78,6 +78,11 @@ SHOP_PRICE = [carrying("handle_card_assign", shop_price.CARD_TAG), carrying("han
 ZERO_SYSTEM = [*((f"Zero System Codex ({name})", ("name", name, None))
                  for name in ("handle_select_codex", "handle_merge_codices", "handle_codex_obtained")),
                ("Zero System Codex (handle_discovery_select)", ("identity", "handle_discovery_select", None))]
+ENTRANCE = "handle_enter_story_or_battle"
+BATTLE_MISSIONS = [*((f"Battle Missions stops ({name} ahead of {anchor})", ("before", name, anchor)) for name, anchor in (
+                       ("handle_mission_stop", CONFIRM), ("handle_mission_list", ENTRANCE),
+                       ("handle_list_off_normal", ENTRANCE), ("handle_detail_off_normal", "handle_enter"))),
+                   carrying(ENTRANCE, battle_missions.ENTRANCE_TAG)]
 # Every need each mode's start checks with a farm setting on, written out rather than read from `guard_health.GUARDS`
 # so a need dropped from the table fails a test: its label, then how the real-install test undoes it.
 PINS = {
@@ -104,7 +109,7 @@ PINS = {
     "StoryMode": ("utils_story", dict([
         *spend_pins(("handle_next_step", "handle_close_page"), taps_and_escape=False),
         ("story relay hand-over (handle_story_chaos_stage ahead of handle_enter)", ("before", "handle_story_chaos_stage", "handle_enter")),
-        STUCK_STOP, LANGUAGE_CHECK])),
+        *BATTLE_MISSIONS, STUCK_STOP, LANGUAGE_CHECK])),
     "DailyMode": ("src.en.daily", dict([("Rescue stop (handle_rescue_screen)", ("name", "handle_rescue_screen", None)),
                                          ("Recharge Aether stop (handle_daily_sim_recharge ahead of handle_daily_sim_formation)", ("before", "handle_daily_sim_recharge", "handle_daily_sim_formation")),
                                          STUCK_STOP])),
@@ -125,6 +130,7 @@ RAISED = {
     "src.en.farm_restart": (("farm restart off", ("ChaosMode",)),),
     "src.en.etched_memory": (("End of Memory switch", ("ChaosMode",)),),
     "src.en.story_relay": (("story relay hand-over", ("StoryMode",)),),
+    "src.en.battle_missions": (("Battle Missions stops", ("StoryMode",)),),
     "src.en.stuck_stop": (("stuck stop", ("ChaosMode", "SortieMode", "StoryMode", "DailyMode")),),
     "src.en.language_check": (("Game Language check", ("ChaosMode", "SortieMode", "StoryMode")),),
 }
@@ -645,6 +651,7 @@ class TestGuardHealth(unittest.TestCase):
             "src.en.zero_system": ("ChaosMode",),
             "src.en.etched_memory": ("ChaosMode",),
             "src.en.story_relay": ("StoryMode",),
+            "src.en.battle_missions": ("StoryMode",),
             "src.en.stuck_stop": ("ChaosMode", "DailyMode", "SortieMode", "StoryMode"),
             "src.en.language_check": ("ChaosMode", "SortieMode", "StoryMode"),
             "src.en.dice": (),
@@ -657,7 +664,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 38, "SortieMode": 33, "StoryMode": 9, "DailyMode": 3},
+        self.assertEqual({"ChaosMode": 38, "SortieMode": 33, "StoryMode": 14, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):
@@ -715,6 +722,17 @@ class TestGuardHealth(unittest.TestCase):
         entries.remove(rescue)
         entries.append(rescue)
         self.assert_refused(STORY, guard_health.RESCUE.label)
+
+    def test_a_same_named_stand_in_for_a_battle_missions_stop_refuses_story(self):
+        entries = self.modules[STORY].PAGE_HANDLERS
+        whole = list(entries)
+        self.assert_started(STORY)
+        for function, anchor in guard_health.MISSION_ORDER:
+            with self.subTest(handler=function.__name__):
+                entries[:] = [handler(entry.__name__, self.called) if entry is function else entry for entry in whole]
+                self.assert_refused(STORY, f"Battle Missions stops ({function.__name__} ahead of {anchor})")
+        entries[:] = whole
+        self.assert_started(STORY)
 
     def test_story_without_relay_hand_over_ahead_of_enter_refuses(self):
         label = "story relay hand-over (handle_story_chaos_stage ahead of handle_enter)"

@@ -6,7 +6,9 @@ from the same captures. What Story must never do: tap a card it cannot name, sta
 still settling, press through a lock or the tutorial, or press Next Mission.
 """
 
+import json
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -23,6 +25,7 @@ import utils  # noqa: E402
 import utils_story  # noqa: E402
 
 from src.en import battle_missions, dashboard, story  # noqa: E402
+from src.en.handlers import WRAPS  # noqa: E402
 from src.en.runs import forgetting  # noqa: E402
 from tests.fakes import HEIGHT, WIDTH, FakeBox  # noqa: E402
 
@@ -158,6 +161,22 @@ LIST_CH4_B2_COVERED = (
 )
 # Where Story taps B2 on that list: the middle of the part the callout leaves showing.
 COVERED_B2 = (0.728, 0.505)
+# Chapter 3's Promotion Mission detail, open over the list with its card left of the panel, as read on its first visit
+# and again after a lost attempt: the same title, NORMAL tab and Enter as any mission's detail.
+DETAIL_PROMOTION = (
+    ("Battle Missions", 0.151, 0.045), ("N", 0.276, 0.024), ("Chapter 3", 0.403, 0.04), ("N", 0.447, 0.022),
+    ("Chaos Operations Assessment Officer", 0.826, 0.18), ("Client information", 0.749, 0.144), ("①Win the battle", 0.696, 0.262),
+    ("You uncovered the atrocities of Crux Cardinalis", 0.796, 0.331), ("Judas. The Silver Order has requested a", 0.771, 0.368),
+    ("Promotion Missions", 0.474, 0.415), ("reassessment of your ship's Chaos operation", 0.788, 0.403),
+    ("capabilities. If you pass the evaluation, you will be", 0.804, 0.437), ("granted the title of [Veteran Captain].", 0.761, 0.469),
+    ("Requires Lv.3", 0.573, 0.529), ("Reward", 0.665, 0.731), ("500", 0.677, 0.854), ("20", 0.739, 0.854), ("5", 0.803, 0.853),
+    ("48,000", 0.907, 0.854), ("18/18", 0.359, 0.931), ("NORMAL", 0.523, 0.932), ("进入", 0.817, 0.931),
+)
+DETAIL_PROMOTION_AGAIN = tuple({"Requires Lv.3": ("Requires Lv. 3", 0.572, 0.527), "500": ("500", 0.678, 0.854)}.get(box[0], box)
+                               for box in DETAIL_PROMOTION)
+# Where the Promotion card's play arrow would sit on that list in view, beside its caption. Synthetic: the account's card
+# needs Lv. 30, so no capture shows it open.
+PROMOTION_ARROW = (0.620, 0.505)
 # B1's result.
 RESULT_B1 = (
     ("Lv.06", 0.61, 0.114), ("+400", 0.868, 0.122), ("(800/1500)", 0.931, 0.122), ("MVP", 0.087, 0.2),
@@ -184,6 +203,7 @@ CROPS = {
     "story_hub_title_bar": (0, 0), "chapter_node_title_bar": (0, 0), "mission_list_ch4": (500, 0), "mission_tabs_ch4": (960, 0),
     "mission_detail_ch4_b1": (500, 0), "mission_detail_ch4_tabs": (960, 0), "mission_list_ch4_b1": (500, 0), "mission_tabs_ch4_b1": (960, 0),
     "mission_list_ch4_b2_covered": (470, 0), "mission_tabs_ch4_b2_covered": (960, 0), "mission_list_ch4_b2_locked_covered": (470, 0),
+    "mission_detail_promotion_tabs": (960, 0), "mission_detail_promotion_again_tabs": (960, 0),
 }
 # The difficulty tabs under each list crop, NORMAL selected: plain, under the tutorial's dimming, and under a window. A
 # detail's panel covers the HARD and ABYSS pills with its Enter, so only NORMAL's shows there.
@@ -408,6 +428,12 @@ class Clocked(unittest.TestCase):
         patcher = mock.patch.object(battle_missions.time, "monotonic", lambda: self.now)
         patcher.start()
         self.addCleanup(patcher.stop)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.saved = Path(folder.name) / "unknown"
+        saving = mock.patch.object(battle_missions, "SAVED_FOLDER", self.saved)
+        saving.start()
+        self.addCleanup(saving.stop)
         self.story = StoryMode()
 
     def passes(self, handler, texts, frame, count):
@@ -763,14 +789,64 @@ class TestOffNormal(Clocked):
                     answers = self.passes(battle_missions.handle_detail_off_normal, texts, self.detail_off_normal(tab), 15)
                     self.assertClosedThenStopped(answers)
 
-    def test_a_detail_off_normal_with_only_enter_read_is_known_by_its_title(self):
+    def test_a_detail_off_normal_with_only_enter_read_is_held_and_stopped_with_nothing_pressed(self):
+        """Its title shows, but with nothing read beside Enter it is held like any such screen, so a title that shows on
+        some passes and not on others reads the same either way."""
         for name, frame in (("HARD", titled(detail_on("HARD"))), ("ABYSS", titled(detail_on("ABYSS"))),
                             ("no tab read", titled(self.detail_off_normal(None))),
                             ("HARD dimmed to 10%", dimmed(titled(detail_on("HARD")), 0.1)),
                             ("HARD under the tutorial's title", titled(detail_on("HARD"), "mission_title_tutorial"))):
             with self.subTest(screen=name):
                 self.setUp()
-                self.assertClosedThenStopped(self.passes(battle_missions.handle_detail_off_normal, ONLY_ENTER, frame, 15))
+                answers = self.passes(battle_missions.handle_detail_off_normal, ONLY_ENTER, frame, 15)
+                self.assertTrue(all(answers))
+                self.assertEqual([], self.story.taps)
+                self.assertFalse(self.story.enabled)
+                self.assertEqual([battle_missions.LONE_ENTER_STOP], self.story.notifications)
+
+    def test_an_enter_read_alone_over_a_title_that_comes_and_goes_still_stops_story(self):
+        frames = (titled(detail_on("HARD")), np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8))
+        answers = []
+        for index in range(40):
+            if not self.story.enabled:
+                break
+            answers.append(battle_missions.handle_detail_off_normal(self.story.show(ONLY_ENTER, frames[index % 2])))
+            self.now += 1
+        self.assertTrue(all(answers))
+        self.assertLess(len(answers), 10)
+        self.assertEqual([], self.story.taps)
+        self.assertFalse(self.story.enabled)
+        self.assertEqual([battle_missions.LONE_ENTER_STOP], self.story.notifications)
+
+    def test_an_enter_read_with_stray_marks_alone_is_held_and_stops_story(self):
+        """Upstream presses Enter once the marks are stripped, so the hold must strip them as well."""
+        for name in ("进·入", "进入!", " 进入 "):
+            with self.subTest(enter=name):
+                self.setUp()
+                answers = self.passes(battle_missions.handle_detail_off_normal, ((name, 0.817, 0.931),),
+                                      np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8), 5)
+                self.assertTrue(all(answers))
+                self.assertEqual([], self.story.taps)
+                self.assertEqual([battle_missions.LONE_ENTER_STOP], self.story.notifications)
+
+    def test_a_lone_enter_stop_saves_its_frame_and_ocr(self):
+        frame = titled(detail_on("HARD"))
+        self.passes(battle_missions.handle_detail_off_normal, ONLY_ENTER, frame, 5)
+        self.assertFalse(self.story.enabled)
+        saved = sorted(path.name for path in self.saved.iterdir())
+        self.assertEqual(2, len(saved))
+        png, texts = (self.saved / name for name in saved)
+        self.assertTrue(png.name.endswith("_story_lone_enter.png"))
+        self.assertTrue(texts.name.endswith("_story_lone_enter.texts.json"))
+        self.assertTrue(np.array_equal(frame, cv2.imread(str(png))))
+        self.assertEqual([{"text": "进入", "x": 0.817, "y": 0.931}], json.loads(texts.read_text(encoding="utf-8")))
+
+    def test_a_lone_enter_stop_that_cannot_save_still_stops_and_leaves_no_file(self):
+        with mock.patch.object(Path, "write_bytes", side_effect=OSError("disk full")):
+            self.passes(battle_missions.handle_detail_off_normal, ONLY_ENTER, titled(detail_on("HARD")), 5)
+        self.assertFalse(self.story.enabled)
+        self.assertEqual([battle_missions.LONE_ENTER_STOP], self.story.notifications)
+        self.assertEqual([], list(self.saved.iterdir()) if self.saved.exists() else [])
 
     def test_the_title_image_marks_battle_missions_off_normal_only(self):
         normal = frame_with("mission_list_b2")
@@ -1068,6 +1144,21 @@ class StoryList(Clocked):
     def names(self):
         return [handler.__name__ for handler in self.module.PAGE_HANDLERS]
 
+    def through_entrance(self, texts, frame):
+        """Run Story's list up to its entrance tap once over a screen.
+
+        In a full run other modules' installs put handlers behind the entrance that this stand-in Story cannot serve.
+
+        Returns:
+            The name of the handler that claimed the frame, or None.
+        """
+        self.story.show(texts, frame)
+        self.now += 1
+        for handler in self.module.PAGE_HANDLERS[:self.names().index(battle_missions.ENTRANCE) + 1]:
+            if handler(self.story):
+                return handler.__name__
+        return None
+
     def with_arrow_feature(self, point):
         """Have upstream's `enterbattle` template find a play arrow, as it does on the list at 0.99.
 
@@ -1179,11 +1270,155 @@ class TestStoryList(StoryList):
         self.assertFalse(self.story.enabled)
         self.assertIn("could not tell which difficulty tab is selected", self.story.notifications[0])
 
-    def test_a_normal_list_ocr_did_not_fully_read_still_reaches_storys_own_arrow_tap(self):
+    def test_a_normal_list_ocr_did_not_fully_read_is_left_for_the_list_to_read(self):
+        """Story's own arrow tap names no card, so it waits for a pass the list's own handler can read."""
         self.with_arrow_feature(B2_ARROW)
-        texts = replaced(LIST_B2, "Battle Missions", None)
-        self.assertEqual("handle_enter_story_or_battle", self.one_pass(texts, frame_with("mission_list_b2")))
-        self.assertTappedAt(B2_ARROW)
+        normal = frame_with("mission_list_b2")
+        for name, texts, frame in (("title missed", replaced(LIST_B2, "Battle Missions", None), normal),
+                                   ("NORMAL caption missed", replaced(LIST_B2, "NORMAL", None), normal),
+                                   ("no line read, title shown", (), titled(normal))):
+            with self.subTest(list=name):
+                self.assertIsNone(self.through_entrance(texts, frame))
+        self.assertEqual([], self.story.taps)
+        self.assertTrue(self.story.enabled)
+        self.assertEqual("handle_mission_list", self.one_pass(LIST_B2, normal))
+
+    def test_storys_own_tap_never_opens_the_promotion_card_on_a_list_pass_ocr_did_not_fully_read(self):
+        """The Promotion card in view, its arrow found by upstream's template, and the list's title or captions missed:
+        the list's own handlers decline, and the entrance would tap the leftmost arrow with no label read. Also with
+        the callout covering the arrow, and with a card opened on NORMAL before."""
+        promotion = frame_with("mission_list_cleared")
+        covered = tuple(box for box in LIST_CH4_B2_COVERED if box[:2] != ("Battle Missions", 0.151))
+        for name, texts, frame, arrow in (
+                ("title missed", replaced(LIST_PROMOTION, "Battle Missions", None), promotion, PROMOTION_ARROW),
+                ("only the captions read", tuple(box for box in LIST_PROMOTION if box[0] in ("NORMAL", "HARD", "ABYSS")),
+                 promotion, PROMOTION_ARROW),
+                ("no line read, title shown", (), titled(promotion), PROMOTION_ARROW),
+                ("callout, title missed", covered, frame_with("mission_list_ch4_b2_covered"), (0.918, 0.505))):
+            for marked in (False, True):
+                with self.subTest(list=name, marked=marked):
+                    self.setUp()
+                    self.with_arrow_feature(arrow)
+                    if marked:
+                        setattr(self.story, battle_missions.OPENED_ON_NORMAL, True)
+                    claimed = {self.through_entrance(texts, frame) for _ in range(4)}
+                    self.assertEqual({None}, claimed)
+                    self.assertEqual([], self.story.taps)
+                    self.assertTrue(self.story.enabled)
+
+    def test_storys_own_tap_never_taps_where_only_a_details_header_reads(self):
+        """A detail whose title, title image, tab captions and Enter all missed, its panel's header read: the entrance
+        alone still keeps off the list under it."""
+        self.with_arrow_feature(PROMOTION_ARROW)
+        entrance = next(entry for entry in self.module.PAGE_HANDLERS if entry.__name__ == battle_missions.ENTRANCE)
+        header = (("Client information", 0.749, 0.144),)
+        self.assertFalse(entrance(self.story.show(header, np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8))))
+        self.assertEqual([], self.story.taps)
+
+    def test_storys_own_tap_still_takes_a_chapter_maps_arrow(self):
+        """Neither the list's title, its captions, its title image nor a detail's header shows on a chapter map."""
+        self.with_arrow_feature((0.420, 0.505))
+        texts = replaced(CHAPTER_NODE, "进入", None)
+        for name, frame in (("its title shown", titled(without_tabs(frame_with("mission_list_b2")), "chapter_node_title_bar")),
+                            ("blank", np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8))):
+            with self.subTest(screen=name):
+                self.story.taps = []
+                self.assertEqual("handle_enter_story_or_battle", self.through_entrance(texts, frame))
+                self.assertTappedAt((0.420, 0.505))
+
+    def test_the_promotion_missions_detail_is_closed_by_its_x_and_never_entered(self):
+        """Its tab reads NORMAL as on any mission's detail, also when Story opened a card from the list on NORMAL just
+        before. Closed twice, then Story stops."""
+        for name, texts, crop in (("first visit", DETAIL_PROMOTION, "mission_detail_promotion_tabs"),
+                                  ("after a lost attempt", DETAIL_PROMOTION_AGAIN, "mission_detail_promotion_again_tabs")):
+            frame = frame_with(crop)
+            for marked in (False, True):
+                with self.subTest(detail=name, marked=marked):
+                    self.setUp()
+                    self.with_arrow_feature(PROMOTION_ARROW)
+                    self.assertEqual("NORMAL", battle_missions.selected_tab(self.story.show(texts), frame))
+                    if marked:
+                        setattr(self.story, battle_missions.OPENED_ON_NORMAL, True)
+                    with mock.patch.object(battle_missions, "stop", wraps=battle_missions.stop) as stopped:
+                        claimed = {self.one_pass(texts, frame) for _ in range(20) if self.story.enabled}
+                    self.assertEqual({"handle_detail_off_normal"}, claimed)
+                    self.assertEqual([battle_missions.PANEL_CLOSE] * battle_missions.PANEL_CLOSES,
+                                     [(round(x, 3), round(y, 3)) for x, y in self.story.taps])
+                    self.assertFalse(self.story.enabled)
+                    self.assertEqual([battle_missions.PROMOTION_STOP], self.story.notifications)
+                    self.assertTrue(stopped.call_args.kwargs.get("failed", True))
+                    self.assertIn("Battle Missions: the Promotion Mission's detail is open and Story never plays it, closing it",
+                                  self.story.logged)
+
+    def test_a_promotion_missions_detail_read_once_is_never_entered_on_a_pass_that_misses_its_card(self):
+        """Its card's two lines missed on the next pass, or on a pass after the first X left the detail open: until the
+        list reads again it is still the Promotion Mission's detail, closed twice, then Story stops."""
+        frame = frame_with("mission_detail_promotion_tabs")
+        missed = tuple(box for box in DETAIL_PROMOTION if box[0] not in ("Promotion Missions", "Requires Lv.3"))
+        for name, read in (("next pass", 1), ("after the first X", 3)):
+            with self.subTest(missed=name):
+                self.setUp()
+                claimed = [self.one_pass(DETAIL_PROMOTION, frame) for _ in range(read)]
+                claimed += [self.one_pass(missed, frame) for _ in range(20) if self.story.enabled]
+                self.assertEqual({"handle_detail_off_normal"}, set(claimed))
+                self.assertEqual([battle_missions.PANEL_CLOSE] * battle_missions.PANEL_CLOSES,
+                                 [(round(x, 3), round(y, 3)) for x, y in self.story.taps])
+                self.assertEqual([battle_missions.PROMOTION_STOP], self.story.notifications)
+
+    def test_a_detail_whose_enter_is_missed_now_and_then_is_still_closed_twice_at_most(self):
+        """A pass that misses Enter reads as the list under it, but the panel's header still reads, so the closes made
+        so far still count: the X is tapped `PANEL_CLOSES` times, then Story stops."""
+        for name, texts, frame, stopped in (
+                ("Promotion Mission", DETAIL_PROMOTION, frame_with("mission_detail_promotion_tabs"), battle_missions.PROMOTION_STOP),
+                ("HARD", DETAIL_B2, detail_on("HARD"), "could not tell which difficulty tab is selected")):
+            with self.subTest(detail=name):
+                self.setUp()
+                no_enter = replaced(texts, "进入", None)
+                passes = ([texts] * 3 + [no_enter]) * 10
+                claimed = {self.one_pass(seen, frame) for seen in passes if self.story.enabled}
+                self.assertNotIn("handle_enter", claimed)
+                self.assertEqual([battle_missions.PANEL_CLOSE] * battle_missions.PANEL_CLOSES,
+                                 [(round(x, 3), round(y, 3)) for x, y in self.story.taps])
+                self.assertFalse(self.story.enabled)
+                self.assertEqual(1, len(self.story.notifications))
+                self.assertIn(stopped, self.story.notifications[0])
+
+    def test_a_missions_detail_is_not_taken_for_the_promotion_missions(self):
+        """The card a detail opened sits left of its panel; the next card along, the Promotion Mission's too, sits under
+        the panel's edge, so Story's own detail still gets its Enter."""
+        beside = DETAIL_B2 + (("Promotion Missions", 0.600, 0.415), ("Requires Lv. 30", 0.700, 0.529))
+        for name, texts in (("Chapter 1's B2", DETAIL_B2), ("next to the Promotion Mission's card", beside)):
+            with self.subTest(detail=name):
+                self.setUp()
+                self.assertFalse(battle_missions.promotion_detail(self.story.show(texts)))
+                self.assertEqual("handle_enter", self.one_pass(texts, frame_with("mission_detail_b2")))
+                self.assertTappedAt(ENTER)
+        self.assertTrue(battle_missions.promotion_detail(self.story.show(DETAIL_PROMOTION)))
+
+    def test_a_hard_detail_right_after_an_enter_on_normal_is_closed_not_entered(self):
+        """The Enter on Story's own detail, whose tab read NORMAL, spends the mark, so a detail on another tab that follows
+        it with no list read between is closed by its X."""
+        normal = frame_with("mission_list_b2")
+        self.assertEqual(["handle_mission_list"] * 3, [self.one_pass(LIST_B2, normal) for _ in range(3)])
+        self.assertEqual("handle_enter", self.one_pass(DETAIL_B2, frame_with("mission_detail_b2")))
+        self.assertNotIn(battle_missions.OPENED_ON_NORMAL, vars(self.story))
+        self.story.taps = []
+        claimed = [self.one_pass(DETAIL_B2, detail_on("HARD")) for _ in range(3)]
+        self.assertEqual(["handle_detail_off_normal"] * 3, claimed)
+        self.assertEqual([battle_missions.PANEL_CLOSE], [(round(x, 3), round(y, 3)) for x, y in self.story.taps])
+        self.assertTrue(self.story.enabled)
+
+    def test_a_pass_another_handler_takes_breaks_a_run_of_lone_enters(self):
+        blank = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+        self.assertEqual("handle_detail_off_normal", self.one_pass(ONLY_ENTER, blank))
+        self.assertEqual("handle_confirm", self.one_pass(RESULT_B1, frame_with("mission_result_buttons")))
+        self.story.taps = []
+        self.assertEqual("handle_detail_off_normal", self.one_pass(ONLY_ENTER, blank))
+        self.assertTrue(self.story.enabled)
+        claimed = {self.one_pass(ONLY_ENTER, blank) for _ in range(5) if self.story.enabled}
+        self.assertEqual({"handle_detail_off_normal"}, claimed)
+        self.assertEqual([], self.story.taps)
+        self.assertEqual([battle_missions.LONE_ENTER_STOP], self.story.notifications)
 
     def test_a_list_off_normal_with_no_line_and_no_tab_read_never_reaches_storys_own_arrow_tap(self):
         self.with_arrow_feature(B2_ARROW)
@@ -1198,17 +1433,18 @@ class TestStoryList(StoryList):
                 self.assertFalse(self.story.enabled)
 
     def test_a_detail_off_normal_never_reaches_enter(self):
-        """A detail on HARD or ABYSS reads as no tab, since its panel covers those pills: it gets its X, never Enter."""
+        """A detail on HARD or ABYSS reads as no tab, since its panel covers those pills: it gets its X, never Enter. With
+        only Enter read it is held and stopped, X and all."""
         self.with_arrow_feature(B2_ARROW)
         for tab in ("HARD", "ABYSS"):
-            for name, texts, frame in (("all read", DETAIL_B2, detail_on(tab)),
-                                       ("only Enter read", ONLY_ENTER, titled(detail_on(tab)))):
+            for name, texts, frame, closes in (("all read", DETAIL_B2, detail_on(tab), battle_missions.PANEL_CLOSES),
+                                               ("only Enter read", ONLY_ENTER, titled(detail_on(tab)), 0)):
                 with self.subTest(tab=tab, texts=name):
                     self.setUp()
                     self.with_arrow_feature(B2_ARROW)
                     claimed = {self.one_pass(texts, frame) for _ in range(15) if self.story.enabled}
                     self.assertEqual({"handle_detail_off_normal"}, claimed)
-                    self.assertEqual([battle_missions.PANEL_CLOSE] * battle_missions.PANEL_CLOSES,
+                    self.assertEqual([battle_missions.PANEL_CLOSE] * closes,
                                      [(round(x, 3), round(y, 3)) for x, y in self.story.taps])
                     self.assertFalse(self.story.enabled)
 
@@ -1353,9 +1589,9 @@ class TestCoveredTabs(StoryList):
         self.with_arrow_feature(LIVE_CH4_B1_ARROW)
         self.open_from_the_list()
         texts = replaced(LIST_CH4_B1, "Battle Missions", None)
-        self.assertEqual("handle_enter_story_or_battle", self.one_pass(texts, self.list))
+        self.assertIsNone(self.through_entrance(texts, self.list))
+        self.assertEqual([], self.story.taps)
         self.assertIn(battle_missions.OPENED_ON_NORMAL, vars(self.story))
-        self.story.taps = []
         self.assertEqual("handle_enter", self.one_pass(DETAIL_CH4_B1, self.detail))
         self.assertTappedAt(ENTER)
 
@@ -1376,19 +1612,25 @@ class TestCoveredTabs(StoryList):
         texts = tuple(box for box in DETAIL_CH4_B1 if box[:2] != ("Battle Missions", 0.151))
         self.assertIsNone(battle_missions.selected_tab(self.story.show(texts), self.detail))
         self.assertFalse(battle_missions.mission_screen(self.story, self.detail, None))
-        claimed = {self.one_pass(texts, self.detail) for _ in range(20) if self.story.enabled}
+        with mock.patch.object(battle_missions, "stop", wraps=battle_missions.stop) as stopped:
+            claimed = {self.one_pass(texts, self.detail) for _ in range(20) if self.story.enabled}
         self.assertEqual({"handle_detail_off_normal"}, claimed)
         self.assertEqual([battle_missions.PANEL_CLOSE] * battle_missions.PANEL_CLOSES, self.taps())
         self.assertFalse(self.story.enabled)
         self.assertIn("could not tell which difficulty tab is selected", self.story.notifications[0])
+        self.assertEqual(1, stopped.call_count)
+        self.assertTrue(stopped.call_args.kwargs.get("failed", True))
 
     def test_a_lone_enter_with_no_mark_is_never_pressed(self):
         blank = np.zeros_like(self.detail)
-        claimed = {self.one_pass(ONLY_ENTER, blank) for _ in range(5) if self.story.enabled}
+        with mock.patch.object(battle_missions, "stop", wraps=battle_missions.stop) as stopped:
+            claimed = {self.one_pass(ONLY_ENTER, blank) for _ in range(5) if self.story.enabled}
         self.assertEqual({"handle_detail_off_normal"}, claimed)
         self.assertEqual([], self.story.taps)
         self.assertFalse(self.story.enabled)
         self.assertEqual([battle_missions.LONE_ENTER_STOP], self.story.notifications)
+        self.assertEqual(1, stopped.call_count)
+        self.assertTrue(stopped.call_args.kwargs.get("failed", True))
 
     def test_a_lone_enter_after_a_normal_open_waits_with_the_mark_for_the_detail(self):
         """The mark buys Enter on Story's own detail, not on a pass that reads nothing else, also one whose title shows."""
@@ -1420,14 +1662,17 @@ class TestCoveredTabs(StoryList):
         for _ in range(3):
             self.one_pass(DETAIL_CH4_B1, self.detail)
         self.assertEqual(1, vars(self.story)[battle_missions.PANEL_CLOSED])
+        setattr(self.story, battle_missions.PROMOTION_OPEN, True)
         self.one_pass(LIST_CH4_B1, self.list)
-        self.assertNotIn(battle_missions.PANEL_CLOSED, vars(self.story))
+        self.assertFalse({battle_missions.PANEL_CLOSED, battle_missions.PROMOTION_OPEN} & set(vars(self.story)))
 
     def test_a_stop_forgets_the_mark_and_the_close_count(self):
         self.open_from_the_list()
         setattr(self.story, battle_missions.PANEL_CLOSED, 1)
+        setattr(self.story, battle_missions.PROMOTION_OPEN, True)
         self.story.disable()
-        self.assertFalse({battle_missions.OPENED_ON_NORMAL, battle_missions.PANEL_CLOSED} & set(vars(self.story)))
+        self.assertFalse({battle_missions.OPENED_ON_NORMAL, battle_missions.PANEL_CLOSED, battle_missions.PROMOTION_OPEN}
+                         & set(vars(self.story)))
 
     def test_storys_own_tap_on_a_pass_whose_tab_reads_nothing_spends_the_mark(self):
         """A list fading in whose tab, title and captions all miss, where upstream's template still finds an arrow: the
@@ -1462,7 +1707,7 @@ class TestCoveredTabs(StoryList):
 
     def test_storys_own_tap_is_wrapped_once_in_storys_list_alone(self):
         entrance = self.module.PAGE_HANDLERS[self.names().index(battle_missions.ENTRANCE)]
-        self.assertTrue(getattr(entrance, battle_missions.SPENDS_MARK, False))
+        self.assertEqual(1, getattr(entrance, WRAPS, ()).count(battle_missions.ENTRANCE_TAG))
         self.assertIs(utils_story.handle_enter_story_or_battle, entrance.__wrapped__)
         sortie = types.ModuleType("utils_sortie")
         sortie.PAGE_HANDLERS = [utils_story.handle_enter_story_or_battle]
@@ -1721,14 +1966,14 @@ class TestCardUnderCallout(StoryList):
                     self.assertFalse(any(handler(self.story) for handler in through_entrance))
                 self.assertEqual([], self.story.taps)
                 self.assertNotIn(battle_missions.OPENED_ON_NORMAL, vars(self.story))
-        # An arrow left of the callout is what upstream taps, also beside one under it.
+        # An arrow left of the callout is left alone too while the list's captions read, also beside one under it.
         arrows = [FakeBox("enterbattle", x, 0.505, width=30, height=37) for x in (0.918, 0.700)]
         for arrow in arrows:
             arrow.confidence = 0.99
         self.story.find_feature = lambda feature_name=None, **kwargs: arrows if feature_name == "enterbattle" else []
         self.story.show(texts, self.list)
-        self.assertTrue(through_entrance[-1](self.story))
-        self.assertTappedAt((0.700, 0.505))
+        self.assertFalse(through_entrance[-1](self.story))
+        self.assertEqual([], self.story.taps)
 
     def test_the_covered_list_on_hard_stops_story_with_nothing_pressed(self):
         hard = pills_moved(self.list, "HARD", "ABYSS")

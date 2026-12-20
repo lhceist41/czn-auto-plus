@@ -12,7 +12,7 @@ from typing import Callable, NamedTuple
 from ok import Logger
 from ok.task.exceptions import TaskDisabledException
 
-from src.en import equipment, etched_memory, farm_restart, heal, language_check, memory_limit, reason, shop_price, sortie_cost, sortie_reason, spend_guard, stuck_stop, zero_system
+from src.en import battle_missions, equipment, etched_memory, farm_restart, heal, language_check, memory_limit, reason, shop_price, sortie_cost, sortie_reason, spend_guard, stuck_stop, zero_system
 from src.en import handlers
 from src.en.dashboard import give_up
 from src.en.handlers import HANDLER_LIST, WRAPS, loaded
@@ -122,6 +122,17 @@ ZERO_SYSTEM = (
     Need(f"Zero System Codex ({zero_system.handle_discovery_select.__name__})", zero_system.handle_discovery_select.__name__,
          function=zero_system.handle_discovery_select),
 )
+MISSION_ORDER = (
+    (battle_missions.handle_mission_stop, CONFIRM),
+    (battle_missions.handle_mission_list, battle_missions.ENTRANCE),
+    (battle_missions.handle_list_off_normal, battle_missions.ENTRANCE),
+    (battle_missions.handle_detail_off_normal, "handle_enter"),
+)
+BATTLE_MISSIONS = (
+    *(Need(f"Battle Missions stops ({handler.__name__} ahead of {anchor})", handler.__name__, before=anchor,
+           function=handler) for handler, anchor in MISSION_ORDER),
+    tagged(battle_missions.ENTRANCE, battle_missions.ENTRANCE_TAG),
+)
 
 
 def spend_needs(mode):
@@ -195,6 +206,8 @@ GUARDS = (
         Need("story relay hand-over (handle_story_chaos_stage ahead of handle_enter)", "handle_story_chaos_stage",
              before="handle_enter"),
     )}),
+    # Without them Story's own arrow tap takes the Promotion card's arrow, and its Enter starts a mission on any tab.
+    Guard("Battle Missions stops", battle_missions.__name__, (STORY,), {STORY: BATTLE_MISSIONS}),
     Guard("stuck stop", stuck_stop.__name__, (CHAOS, SORTIE, STORY, DAILY),
           {mode: (STUCK_STOP,) for mode in (CHAOS, SORTIE, STORY, DAILY)}),
     Guard("Game Language check", language_check.__name__, (CHAOS, SORTIE, STORY),

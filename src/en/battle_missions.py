@@ -8,18 +8,23 @@ and the label left of it names it. Each mission is started at most twice a run, 
 never forever. A list or a mission's detail on any tab but NORMAL, a card Story cannot name, a lock, the growth tutorial
 and a list with nothing open stop the run with nothing pressed. Where a detail's panel covers the tabs, its Enter is
 pressed only on a detail Story opened from a list it read on NORMAL; any other such detail is closed by its X so the
-list's tab can read.
+list's tab can read. The Promotion Mission's detail is closed the same way whatever its tab reads, and Story's own play
+arrow tap is never let loose on the list or a detail, so it never opens that card.
 """
 
 import functools
+import json
 import re
 import time
+from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 
+import cv2
 import numpy as np
 from ok import Logger
 
-from src.en.handlers import HANDLER_LIST, insert_before, loaded, register
+from src.en.handlers import HANDLER_LIST, WRAPS, insert_before, loaded, register
 from src.en.runs import forgetting, stop
 from src.en.screen import centre_of, frame_of, in_region, text_in_region
 from src.en.story import find_icon, grey, tap
@@ -58,6 +63,8 @@ TAB_LIT = 20
 TAB_UNLIT = -10
 DETAIL_ENTER = "进入"
 DETAIL_ENTER_REGION = (0.60, 0.85, 1.0, 1.0)
+# What upstream's `handle_enter` strips from a box before it asks for Enter exactly, so `进·入` is pressed as Enter too.
+ENTER_NOISE = re.compile(r"[^\u4e00-\u9fff\w]")
 # A detail's panel covers Chapter 4's tabs, which read again once its X at (0.963, 0.045) closes it. Closed at most this
 # often between two reads of the list.
 PANEL_CLOSE = (0.963, 0.045)
@@ -96,6 +103,11 @@ PROMOTION = "promotion"
 PROMOTION_DONE = "complete"
 PROMOTION_REGION = (0.0, 0.38, 1.0, 0.60)
 REQUIREMENT = re.compile(r"requires\s*lv\.?\s*\d+")
+# A detail moves the card it opened to the left of its panel: a mission's label reads at x 0.445-0.449, and Chapter 3's
+# Promotion Mission detail reads its card's "Promotion Missions" at (0.474, 0.415) and `Requires Lv.3` at (0.573, 0.529)
+# over the same title, NORMAL tab and Enter as a mission's. The next card along starts under the panel's edge, its
+# caption read at x 0.59, so no line of it counts here.
+PROMOTION_CARD_REGION = (0.0, 0.38, 0.58, 0.56)
 # That right-edge callout stays put while the cards scroll under it, its left edge at x 0.776 on Chapter 4's list with
 # either B1 or B2 next, so it hides the label and arrow of a card whose caption sits between about 0.67 and 0.75. Each
 # card's caption reads above it at y 0.436, with the label 0.108 to its right (B1 at 0.573 under 0.465) and the card's
@@ -132,23 +144,29 @@ SETTLE = 2.0
 GAP = 5.0
 
 # Parked on Story: how often each mission was started, how often the hub was tapped since the list last showed, the
-# reading of the list waiting to settle, whether the last card Story tapped was on a list that read NORMAL, and how often
-# a detail's panel was closed since the list last showed. Any disable drops them, so every run starts afresh.
+# reading of the list waiting to settle, whether the last card Story tapped was on a list that read NORMAL, how often a
+# detail's panel was closed since the list last showed, and whether a detail since then read as the Promotion Mission's.
+# Any disable drops them, so every run starts afresh.
 STARTS = "_en_mission_starts"
 HUB_TAPPED = "_en_mission_hub_taps"
 PENDING = "_en_mission_pending"
 OPENED_ON_NORMAL = "_en_mission_opened_on_normal"
 PANEL_CLOSED = "_en_mission_panel_closes"
-MARKS = (STARTS, HUB_TAPPED, PENDING, OPENED_ON_NORMAL, PANEL_CLOSED)
-# Story's own entrance tap, and what marks the wrapper that spends the mark when it taps off NORMAL.
+PROMOTION_OPEN = "_en_mission_promotion_open"
+MARKS = (STARTS, HUB_TAPPED, PENDING, OPENED_ON_NORMAL, PANEL_CLOSED, PROMOTION_OPEN)
+# Story's own entrance tap, and the change its wrapper records, which keeps it off the list and spends the mark.
 ENTRANCE = "handle_enter_story_or_battle"
-SPENDS_MARK = "_en_spends_mission_mark"
+ENTRANCE_TAG = "no play arrow tapped on Battle Missions"
+# Where the frame and OCR of a stop no saved capture explains go, beside the screens Daily does not know.
+SAVED_FOLDER = Path("logs") / "unknown"
 
 GROWTH_STOP = ("Story stopped: the game wants a combatant levelled up first (Some Combatants do not meet the recommended "
                "level). Level the team up, then start Story again.")
 HUB_STOP = "Story tapped Battle Missions on the Story hub {taps} times and the list did not open. Check the game, then start Story again."
 LONE_ENTER_STOP = ("Story stopped: it could read nothing on the screen but Enter, so it could not tell what Enter would start "
                    "and did not press it. Check the game, then start Story again.")
+PROMOTION_STOP = ("Battle Missions: the Promotion Mission's detail stayed open after Story closed it. Story never plays the "
+                  "Promotion Mission, so it is left to you. Story stopped.")
 
 _patched = False
 
@@ -167,6 +185,25 @@ def on_hub(task):
     return text_in_region(task, HUB_CARD, HUB_CARD_REGION)
 
 
+def is_enter(name):
+    """Say whether a box reads Enter as upstream's `handle_enter` matches it, once OCR's stray marks are stripped."""
+    return ENTER_NOISE.sub("", name) == DETAIL_ENTER
+
+
+def enter_in(task, region):
+    """Say whether Enter reads in a part of the screen, as the caption match or upstream's exact match finds it.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+        region: A `(left, top, right, bottom)` tuple in screen fractions.
+
+    Returns:
+        True when a box there holds Enter.
+    """
+    return text_in_region(task, DETAIL_ENTER, region) is not None or any(
+        is_enter(box.name) and in_region(box, region, task.width, task.height) for box in getattr(task, "all_texts", None) or [])
+
+
 def on_list(task):
     """Say whether the screen is the Battle Missions list with no mission's detail open over it.
 
@@ -178,7 +215,7 @@ def on_list(task):
     """
     return (text_in_region(task, LIST_TITLE, LIST_TITLE_REGION) is not None
             and text_in_region(task, LIST_TAB, TAB_ROW) is not None
-            and text_in_region(task, DETAIL_ENTER, DETAIL_ENTER_REGION) is None)
+            and not enter_in(task, DETAIL_ENTER_REGION))
 
 
 def tab_word(box):
@@ -289,6 +326,95 @@ def promotion_line(name):
     """Say whether a line belongs to the Promotion Mission's card: its caption or its level requirement."""
     folded = name.strip().casefold()
     return PROMOTION in folded or REQUIREMENT.fullmatch(folded) is not None
+
+
+def lone_enter(task):
+    """Say whether Enter reads where a detail, formation or chapter node puts it with no other line read.
+
+    Such a pass says nothing about whose Enter it is. A fight's enemy card shows its key hint "进入" at (0.499, 0.980)
+    with as little read, and is left as it was.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+
+    Returns:
+        True on such a pass.
+    """
+    return enter_in(task, DETAIL_ENTER_REGION) and not any(
+        worded(box) and not is_enter(box.name) for box in getattr(task, "all_texts", None) or [])
+
+
+def forget_lone(task):
+    """Drop a lone Enter's reading on any other pass, so only an unbroken run of them stops Story."""
+    if vars(task).get(PENDING, ((None,),))[0] == ("lone",) and not lone_enter(task):
+        vars(task).pop(PENDING)
+
+
+def promotion_detail(task):
+    """Say whether the detail open over the list is the Promotion Mission's, from its card left of the panel.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+
+    Returns:
+        True when a line of the Promotion Mission's card reads where a detail puts the card it opened.
+    """
+    return any(in_region(box, PROMOTION_CARD_REGION, task.width, task.height) and promotion_line(box.name)
+               for box in getattr(task, "all_texts", None) or [])
+
+
+def missions_shown(task, frame):
+    """Say whether the screen is the Battle Missions list or a mission's detail, whatever its tab reads.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+        frame: The current capture, or None when there is none.
+
+    Returns:
+        True when the list's title, a tab's caption, the title's image or a detail's panel header shows, none of which
+        Story's hub or chapter map shows.
+    """
+    return text_in_region(task, PANEL_HEADER, PANEL_HEADER_REGION) is not None or mission_screen(task, frame, None)
+
+
+def save_screen(task, name):
+    """Save the frame and its OCR behind a stop no saved capture shows, as Daily's `save_unknown_frame` saves a frame.
+
+    The PNG is encoded in memory and written as bytes, since `cv2.imwrite` reports a failed write only by returning False.
+    The OCR goes beside it as `.texts.json`, one `{text, x, y}` per box at its centre. A failure is logged, leaves no
+    part of a file behind and changes nothing else.
+
+    Args:
+        task: Story mode.
+        name: What the files are named by after the time, such as "story_lone_enter".
+
+    Returns:
+        The paths written, empty when nothing was saved.
+    """
+    stem = f"{datetime.now():%Y-%m-%d_%H%M%S}_{name}"
+    texts = [{"text": box.name, "x": round(x, 3), "y": round(y, 3)} for box in getattr(task, "all_texts", None) or []
+             for x, y in (centre_of(box, task.width, task.height),)]
+    frame = frame_of(task)
+    files = {}
+    try:
+        files[SAVED_FOLDER / f"{stem}.texts.json"] = json.dumps(texts, ensure_ascii=False, indent=1).encode("utf-8")
+        if frame is not None:
+            encoded, png = cv2.imencode(".png", frame)
+            if not encoded:
+                raise ValueError("the PNG encoder returned nothing")
+            files[SAVED_FOLDER / f"{stem}.png"] = png.tobytes()
+        SAVED_FOLDER.mkdir(parents=True, exist_ok=True)
+        for path, data in files.items():
+            path.write_bytes(data)
+    except Exception as error:
+        logger.warning(f"could not save the screen behind the stop to {SAVED_FOLDER / stem}: {error}")
+        for path in files:
+            with suppress(OSError):
+                path.unlink(missing_ok=True)
+        return []
+    shown = "" if frame is not None else ", OCR only: there is no frame"
+    logger.info(f"saved the screen behind the stop to {SAVED_FOLDER / stem}{shown}")
+    return list(files)
 
 
 def popup_over(task):
@@ -494,6 +620,8 @@ def handle_mission_stop(task):
     Returns:
         True when Story has been stopped, which claims the frame.
     """
+    # Ahead of upstream's handlers, so a pass one of them claims still breaks a run of lone Enters.
+    forget_lone(task)
     if text_in_region(task, LOCKED, LOCKED_REGION) is not None:
         lines = sorted((box for box in task.all_texts
                         if in_region(box, UNLOCK_REGION, task.width, task.height) and worded(box)),
@@ -538,7 +666,10 @@ def handle_mission_list(task):
     if not on_list(task):
         return False
     vars(task).pop(HUB_TAPPED, None)
-    vars(task).pop(PANEL_CLOSED, None)
+    # A detail's header still reading means only its Enter was missed, so its closes and Promotion reading still count.
+    if text_in_region(task, PANEL_HEADER, PANEL_HEADER_REGION) is None:
+        vars(task).pop(PANEL_CLOSED, None)
+        vars(task).pop(PROMOTION_OPEN, None)
     frame = frame_of(task)
     tab = selected_tab(task, frame)
     if tab is not None and tab != LIST_TAB:
@@ -603,14 +734,14 @@ def handle_list_off_normal(task):
     """Hold Story on the list or a mission's detail whose tab does not read NORMAL, and stop it once that reading holds.
 
     Keeps Story's own arrow tap off the list unless its NORMAL tab is selected. `handle_mission_list` takes only a pass
-    where OCR reads the list's title and NORMAL caption. Any other pass reaches `handle_enter_story_or_battle`, whose
-    template matches the arrow even on a list still fading in, and it taps at once; `spending_the_mark` then drops the
-    mark unless that pass read NORMAL.
+    where OCR reads the list's title and NORMAL caption, and `entering` keeps the entrance's template tap off every other
+    pass it can tell is Battle Missions; `spending_the_mark` drops the mark when that tap takes a pass not read on NORMAL.
 
     A detail whose panel hides the tabs counts as NORMAL once, for its Enter, when Story opened it from a list it read on
     NORMAL. Any other detail whose tab does not read is closed by its X, up to `PANEL_CLOSES` times before the list reads
-    again, so the list under it decides. Its panel's header marks it where its title missed. An Enter read where a detail
-    puts it, with nothing else on a screen with no tab read, is held until more reads, and stops Story once that holds.
+    again, so the list under it decides. Its panel's header marks it where its title missed. The Promotion Mission's
+    detail is closed the same way on any tab, and stops Story when it stays. An Enter read where a detail puts it, with
+    nothing else on a screen with no tab read, is held until more reads, and stops Story once that holds.
 
     Args:
         task: Story mode, whose `all_texts` and `frame` hold the current screen.
@@ -621,41 +752,53 @@ def handle_list_off_normal(task):
     """
     frame = frame_of(task)
     tab = selected_tab(task, frame)
-    detail = text_in_region(task, DETAIL_ENTER, DETAIL_ENTER_REGION) is not None
-    # Enter where a detail, formation or chapter node puts it, with no other line read, says nothing about whose Enter it
-    # is. A fight's enemy card shows its key hint "进入" at (0.499, 0.980) with as little read, and is left as it was.
-    lone = detail and not any(worded(box) for box in getattr(task, "all_texts", None) or [])
-    if not lone and vars(task).get(PENDING, ((None,),))[0] == ("lone",):
-        # Only an unbroken run of such passes stops Story.
-        vars(task).pop(PENDING)
-    if tab == LIST_TAB or (tab is None and detail and not lone and vars(task).get(OPENED_ON_NORMAL)):
+    detail = enter_in(task, DETAIL_ENTER_REGION)
+    lone = lone_enter(task)
+    # Its card left of the panel reads where any mission's detail reads its own, NORMAL tab and Enter included. Once read,
+    # it holds until the list reads again, so a later pass that misses the card's lines is closed all the same.
+    promotion = detail and (promotion_detail(task) or vars(task).get(PROMOTION_OPEN, False))
+    if promotion:
+        setattr(task, PROMOTION_OPEN, True)
+    forget_lone(task)
+    if not promotion and (tab == LIST_TAB or (tab is None and detail and not lone and vars(task).get(OPENED_ON_NORMAL))):
         # A reading of another tab that did not hold, as on a screen still fading in, must not count towards a later stop.
         pending = vars(task).get(PENDING)
-        if pending is not None and pending[0][0] in ("tab", "panel", "lone"):
+        if pending is not None and pending[0][0] in ("tab", "panel", "lone", "promotion"):
             vars(task).pop(PENDING)
-        if tab is None:
-            # One open from a NORMAL list buys one Enter: a detail still showing after it is closed and read afresh.
+        if detail:
+            # One open from a NORMAL list buys one Enter: a detail still showing after it, or another one opened
+            # without the list read again, is closed and read afresh unless its own tab reads NORMAL.
             vars(task).pop(OPENED_ON_NORMAL, None)
         return False
-    if tab is not None:
+    if tab is not None or promotion:
         # Ahead of the screen test, which a list still fading in can miss: a lost mark costs only a close and a reopen.
         vars(task).pop(OPENED_ON_NORMAL, None)
-    screen = text_in_region(task, PANEL_HEADER, PANEL_HEADER_REGION) is not None or mission_screen(task, frame, tab)
-    if tab is None and lone and (vars(task).get(OPENED_ON_NORMAL) or not screen):
+    screen = (promotion or text_in_region(task, PANEL_HEADER, PANEL_HEADER_REGION) is not None
+              or mission_screen(task, frame, tab))
+    if tab is None and lone:
         # Held, mark and all, until a pass reads more: Story's own detail then gets its Enter, any other screen its rule.
+        # One reading whatever the title's image says, so a flickering image can never hold Story for good.
         if not settled(task, ("lone",)):
             return True
+        save_screen(task, "story_lone_enter")
         return stop(task, LONE_ENTER_STOP)
     if not screen:
         return False
     closes = vars(task).get(PANEL_CLOSED, 0)
-    if tab is None and detail and closes < PANEL_CLOSES:
+    if (tab is None or promotion) and detail and closes < PANEL_CLOSES:
         if not settled(task, ("panel",)):
             return True
         setattr(task, PANEL_CLOSED, closes + 1)
-        task.log_info("Battle Missions: a mission's detail covers the difficulty tabs, closing it to read the tab on the list")
+        if promotion:
+            task.log_info("Battle Missions: the Promotion Mission's detail is open and Story never plays it, closing it")
+        else:
+            task.log_info("Battle Missions: a mission's detail covers the difficulty tabs, closing it to read the tab on the list")
         tap(task, PANEL_CLOSE)
         return True
+    if promotion:
+        if not settled(task, ("promotion",)):
+            return True
+        return stop(task, PROMOTION_STOP)
     if not settled(task, ("tab", tab)):
         return True
     return stop_off_normal(task, tab)
@@ -670,7 +813,7 @@ def handle_detail_off_normal(task):
     Returns:
         True when Story was held or stopped, which claims the frame.
     """
-    if text_in_region(task, DETAIL_ENTER, ENTER_REGION) is None:
+    if not enter_in(task, ENTER_REGION):
         return False
     return handle_list_off_normal(task)
 
@@ -697,11 +840,13 @@ def entrance_under_callout(task):
 
 
 def spending_the_mark(entrance):
-    """Wrap Story's entrance tap so a tap on a pass whose tab did not read NORMAL spends the mark of a card opened on NORMAL.
+    """Wrap Story's entrance tap so it never taps on Battle Missions, and a tap off NORMAL spends the mark of a NORMAL open.
 
-    The tap takes whatever play arrow its template finds, also on a list still fading in whose tab reads nothing yet. The
-    detail that tap opens could be on any tab, so it is closed and read again rather than entered. An arrow under the
-    Promotion Missions callout is never tapped, since no card's arrow shows there, and the mark goes with it.
+    The tap takes the leftmost play arrow its template finds with no label read, the Promotion card's included, so on
+    the list or a detail it is declined: `handle_mission_list` already takes every pass it can name a card on. An arrow
+    under the Promotion Missions callout is never tapped, since no card's arrow shows there, and the mark goes with it.
+    The tap still takes a pass whose tab, title and captions all miss, as on a list still fading in. The detail that tap
+    opens could be on any tab, so it is closed and read again rather than entered.
 
     Args:
         entrance: Story's entrance tap as its handler list holds it.
@@ -714,15 +859,18 @@ def spending_the_mark(entrance):
         if entrance_under_callout(task):
             vars(task).pop(OPENED_ON_NORMAL, None)
             return False
+        frame = frame_of(task)
+        if missions_shown(task, frame):
+            return False
         if not vars(task).get(OPENED_ON_NORMAL):
             return entrance(task)
-        normal = selected_tab(task, frame_of(task)) == LIST_TAB
+        normal = selected_tab(task, frame) == LIST_TAB
         tapped = entrance(task)
         if tapped and not normal:
             vars(task).pop(OPENED_ON_NORMAL, None)
         return tapped
 
-    setattr(entering, SPENDS_MARK, True)
+    setattr(entering, WRAPS, (*getattr(entrance, WRAPS, ()), ENTRANCE_TAG))
     return entering
 
 
@@ -740,7 +888,7 @@ def install():
     handlers = getattr(loaded("utils_story"), HANDLER_LIST, None) or []
     for index, handler in enumerate(handlers):
         if getattr(handler, "__name__", None) == ENTRANCE:
-            if not getattr(handler, SPENDS_MARK, False):
+            if ENTRANCE_TAG not in getattr(handler, WRAPS, ()):
                 handlers[index] = spending_the_mark(handler)
             break
 
