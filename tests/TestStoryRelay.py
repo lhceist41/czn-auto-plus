@@ -81,6 +81,22 @@ BATTLE_MISSIONS = (("Chapter1", 0.603, 0.04), ("B1", 0.25, 0.5), ("B2", 0.5, 0.5
 # The lobby, whose Story button upstream's stop reads.
 LOBBY = (("等级", 0.054, 0.049), ("故事", 0.884, 0.156), ("Act 1-Chapter 1, Episode 7", 0.824, 0.194))
 
+# The Chaos Exploration popup on the chapter map after a hand-back, as `(name, x, y, width in pixels)`: settled, and dimmed a
+# moment earlier, when OCR missed its Confirm. The bot must press Confirm and never Head to Chaos, which starts a Chaos run.
+EXPLORATION_POPUP = (
+    ("Chaos Exploration", 0.5, 0.098, 270), ("Swamp of Judgment", 0.501, 0.145, 370),
+    ("You can explore 'Swamp of Judgment' in [Chaos Manifestation].", 0.5, 0.825, 943), ("确认", 0.44, 0.925, 131), ("D", 0.529, 0.922, 20),
+    ("Head to Chaos", 0.677, 0.924, 240),
+)
+EXPLORATION_POPUP_DIMMED = (
+    ("Chaos Exploration", 0.5, 0.098, 270), ("Swamp of Judgment", 0.501, 0.147, 370), ("7", 0.301, 0.497, 20),
+    ("You can explore'Swamp of Judgment' in [Chaos Manifestation].", 0.5, 0.824, 943), ("Head to Chaos", 0.676, 0.922, 240),
+)
+# The popup's buttons as pixel `(left, top, right, bottom)`: Confirm, and Head to Chaos.
+CONFIRM_BUTTON = (462, 957, 946, 1038)
+HEAD_TO_CHAOS_BUTTON = (970, 957, 1462, 1038)
+# Where the popup's button crops in `tests/images/` were cut from, as the pixel at their top left.
+BUTTON_BAND_CORNER = (440, 940)
 # Where the slot bands in `tests/images/` were cut from, as the pixel row at their top. Both span x 0-1114.
 BANDS = {"team_chaos_dimmed": 798, "team_battle_dimmed": 625}
 # Each slot's column in those bands, as pixel x ranges, for blanking one out.
@@ -960,6 +976,199 @@ class TestStoryStopsOffTheStory(Relay):
         self.assertTrue(utils.handle_non_battle_page(self.story.show(LOBBY)))
         self.assertEqual([("disable", "StoryMode")], self.journal)
         self.assertFalse(utils.handle_non_battle_page(self.story.show(MAP_AT_START)))
+
+
+def button_frame(band):
+    """Put a capture's crop of the popup's buttons back into an otherwise black frame.
+
+    Args:
+        band: The base name of the crop in `tests/images/`.
+
+    Returns:
+        A `(height, width, 3)` BGR array.
+    """
+    frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+    patch = cv2.imread(str(REPO_ROOT / "tests" / "images" / f"{band}.png"))
+    left, top = BUTTON_BAND_CORNER
+    frame[top:top + patch.shape[0], left:left + patch.shape[1]] = patch
+    return frame
+
+
+def popup_box(name, x, y, width):
+    """Place an OCR box on whole pixels, as OCR returns them and upstream's button check slices the frame by them.
+
+    Args:
+        name: The text read.
+        x: The centre across the screen, as a fraction.
+        y: The centre down the screen, as a fraction.
+        width: The width in pixels.
+
+    Returns:
+        The box.
+    """
+    box = FakeBox(name, x, y, width=width)
+    box.x, box.y = round(box.x), round(box.y)
+    return box
+
+
+def inside_button(press, button):
+    """Say whether a press landed on a button.
+
+    Args:
+        press: `(x, y)` in pixels.
+        button: Pixel `(left, top, right, bottom)`.
+
+    Returns:
+        True when it landed there.
+    """
+    return button[0] <= press[0] <= button[2] and button[1] <= press[1] <= button[3]
+
+
+class TestExplorationPopup(Relay):
+
+    def setUp(self):
+        super().setUp()
+        self.presses = []
+        self.story.click_box = self.press
+        self.now = [START]
+        clock = mock.patch.object(story_relay, "time", types.SimpleNamespace(monotonic=lambda: self.now[0]))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def press(self, box, *args, **kwargs):
+        self.presses.append((box.x + box.width / 2, box.y + box.height / 2))
+
+    def show(self, texts, band):
+        self.story.all_texts = [popup_box(*text) for text in texts]
+        self.story.frame = button_frame(band)
+        return self.story
+
+    def test_the_settled_popup_gets_one_press_on_confirm_and_none_on_head_to_chaos(self):
+        for _ in range(3):
+            self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+            self.now[0] += 1
+        self.assertEqual(1, len(self.presses))
+        self.assertTrue(inside_button(self.presses[0], CONFIRM_BUTTON))
+        self.assertFalse(any(inside_button(press, HEAD_TO_CHAOS_BUTTON) for press in self.presses))
+        self.assertEqual([], self.journal)
+
+    def test_a_popup_still_up_half_a_minute_later_is_pressed_on_confirm_again(self):
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.now[0] += 30
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.assertEqual(2, len(self.presses))
+        self.assertTrue(all(inside_button(press, CONFIRM_BUTTON) for press in self.presses))
+
+    def test_a_popup_still_up_is_pressed_again_ten_seconds_after_the_press_and_not_before(self):
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.now[0] = START + 9.9
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.assertEqual(1, len(self.presses))
+        self.now[0] = START + 10.1
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.assertEqual(2, len(self.presses))
+
+    def test_the_ten_seconds_count_from_when_the_press_returns(self):
+        def slow_press(box, *args, **kwargs):
+            self.press(box)
+            self.now[0] += 2
+
+        self.story.click_box = slow_press
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.now[0] = START + 2 + 9.9
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.assertEqual(1, len(self.presses))
+
+    def test_a_frame_without_the_popup_between_two_with_it_still_gives_one_press(self):
+        """OCR can miss the popup for a frame while it closes; a second press then could land on the map behind."""
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.now[0] += 1
+        self.assertFalse(story_relay.handle_exploration_popup(self.show((), "chaos_exploration_buttons")))
+        self.now[0] += 1
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.assertEqual(1, len(self.presses))
+
+    def test_a_stop_forgets_the_wait_and_the_press(self):
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP_DIMMED, "chaos_exploration_buttons_dimmed")))
+        self.story.disable()
+        self.story.enable()
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP_DIMMED, "chaos_exploration_buttons_dimmed")))
+        self.assertEqual(2, sum("waiting for its Confirm" in line for line in self.story.logged))
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.story.disable()
+        self.story.enable()
+        self.now[0] += 1
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.assertEqual(2, len(self.presses))
+
+    def test_a_confirm_box_reaching_past_its_button_is_waited_for_and_never_pressed(self):
+        """A press lands anywhere in the box read, so a wide box centred on Confirm could reach Head to Chaos at x 970."""
+        without = tuple(text for text in EXPLORATION_POPUP if text[0] != "确认")
+        for name, x in (("past the right edge", 0.484), ("past the left edge", 0.26)):
+            with self.subTest(name):
+                self.reset_modes()
+                self.story.click_box = self.press
+                self.assertTrue(story_relay.handle_exploration_popup(self.show(without + (("确认", x, 0.925, 132),), "chaos_exploration_buttons")))
+                self.assertEqual([], self.presses)
+                self.assertEqual(1, sum("waiting for its Confirm" in line for line in self.story.logged))
+
+    def test_the_dimmed_popup_with_confirm_unread_is_held_with_nothing_pressed(self):
+        """Head to Chaos reads where Confirm does not: nothing is tapped, and the stuck stop ends a wait that never settles."""
+        for _ in range(3):
+            self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP_DIMMED, "chaos_exploration_buttons_dimmed")))
+            self.now[0] += story_relay.CONFIRM_RETRY
+        self.assertEqual([], self.presses)
+        self.assertEqual(1, sum("waiting for its Confirm" in line for line in self.story.logged))
+
+    def test_a_confirm_read_on_the_dimmed_popup_waits_until_it_lights_up(self):
+        dimmed = EXPLORATION_POPUP_DIMMED + (("确认", 0.44, 0.925, 131),)
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(dimmed, "chaos_exploration_buttons_dimmed")))
+        self.assertEqual([], self.presses)
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(EXPLORATION_POPUP, "chaos_exploration_buttons")))
+        self.assertEqual(1, len(self.presses))
+        self.assertTrue(inside_button(self.presses[0], CONFIRM_BUTTON))
+
+    def test_a_confirm_read_on_head_to_chaos_is_never_pressed(self):
+        misread = tuple(text for text in EXPLORATION_POPUP if text[0] != "确认") + (("确认", 0.677, 0.924, 131),)
+        self.assertTrue(story_relay.handle_exploration_popup(self.show(misread, "chaos_exploration_buttons")))
+        self.assertEqual([], self.presses)
+
+    def test_the_popup_is_told_by_its_title_and_either_head_to_chaos_or_its_line(self):
+        title, line, head = EXPLORATION_POPUP[0], EXPLORATION_POPUP[2], EXPLORATION_POPUP[5]
+        cases = {
+            (title, line, head): True,
+            (title, head): True,
+            (title, line): True,
+            (title,): False,
+            (line, head): False,
+        }
+        for texts, popup in cases.items():
+            with self.subTest(texts=[text[0] for text in texts]):
+                self.assertIs(popup, story_relay.exploration_popup(self.show(texts, "chaos_exploration_buttons")))
+
+    def test_other_screens_are_left_to_the_handlers_behind(self):
+        for name, texts in (("map after chaos", MAP_AFTER_CHAOS), ("map at start", MAP_AT_START), ("chaos formation", CHAOS_FORMATION),
+                            ("lobby", LOBBY)):
+            with self.subTest(name):
+                self.assertFalse(story_relay.handle_exploration_popup(self.story.show(texts)))
+        self.assertEqual([], self.presses)
+
+    def test_the_popup_goes_ahead_of_upstreams_confirm_in_story_only(self):
+        modules = Modules(
+            utils_story=module("utils_story", [named("handle_center_confirm"), named("handle_confirm"), named("handle_enter"), named("handle_event_task")]),
+            utils_chaos=module("utils_chaos", [named("handle_auto_stop"), named("handle_confirm"), named("handle_event_task")],
+                               _get_config_value=utils._get_config_value),
+            utils=module("utils", [named("handle_confirm")], _get_config_value=utils._get_config_value),
+            utils_sortie=module("utils_sortie", [named("handle_auto_stop"), named("handle_confirm"), named("handle_event_task")]),
+        )
+        with modules as loaded:
+            for _ in range(INSTALLS):
+                story_relay.install()
+        self.assertEqual(["handle_center_confirm", "handle_exploration_popup", "handle_confirm", "handle_story_chaos_stage", "handle_enter",
+                          "handle_event_task"], names(loaded["utils_story"]))
+        for name in ("utils_chaos", "utils_sortie"):
+            with self.subTest(name):
+                self.assertNotIn("handle_exploration_popup", names(loaded[name]))
 
 
 class TestInstall(unittest.TestCase):

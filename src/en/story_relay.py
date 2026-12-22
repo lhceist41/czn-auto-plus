@@ -6,9 +6,11 @@ Formation and Chaos returns to Story on the chapter map. Only a run Story starte
 or deletes anything its settings would, whatever the saved Chaos settings say. A stage Story reaches again straight after
 a hand-back was not cleared, so Story stops there rather than hand it over in a loop. With a Daily Chaos Run Limit set, Story
 stops on the stage instead once that many Chaos runs have finished since the daily reset, since the hand-over starts another.
+Story closes the Chaos Exploration popup a stage can open on the chapter map with its Confirm, never its Head to Chaos.
 """
 
 import re
+import time
 
 from ok import Logger
 
@@ -36,8 +38,12 @@ CARRIED = "_en_story_relay_clock"
 # The stage the Chaos task was handed, and on Story the stage the last relayed run came back from.
 STAGE = "_en_story_relay_stage"
 RETURNED = "_en_story_relay_returned"
+# Set on Story: when it last pressed the Chaos Exploration popup's Confirm, and while it waits for that Confirm to read and
+# light up, so the wait is logged once rather than every frame.
+CONFIRMED = "_en_story_relay_exploration_confirmed"
+CONFIRM_WAITING = "_en_story_relay_exploration_waiting"
 # What a disable drops: every mark the relay leaves on a mode, so a stop for any reason starts the next run afresh.
-MARKS = (RELAYED, CARRIED, STAGE, RETURNED)
+MARKS = (RELAYED, CARRIED, STAGE, RETURNED, CONFIRMED, CONFIRM_WAITING)
 # What a Chaos stage's Team Formation shows on its right and a battle's does not, as `(left, top, right, bottom)` screen
 # fractions. They read at (0.741, 0.139) and (0.789, 0.815); a Battle Missions formation shows `#B1 Battle Missions` and no
 # Save Data line. A stage with Save Data to carry shows its limit there, and a stage that grants none says so instead.
@@ -56,6 +62,23 @@ CHAPTER_REGION = (0.35, 0.0, 0.65, 0.09)
 CHAPTER = re.compile(r"chapter\d+")
 NODE_REGION = (0.0, 0.40, 1.0, 0.60)
 NODE = re.compile(r"#\d{2}(?!\d)")
+# The popup a chapter's Chaos stage opens once it can be explored: the title read at (0.500, 0.098), the line saying where at
+# (0.500, 0.824), and two buttons, Confirm read at (0.440, 0.925) on a button spanning x 0.241-0.493, Head to Chaos at
+# (0.676, 0.922) on one from x 0.505. Its line sits in the narration band, so without this the dialogue tap claims it.
+EXPLORATION_TITLE = "Chaos Exploration"
+EXPLORATION_TITLE_REGION = (0.35, 0.06, 0.65, 0.13)
+EXPLORATION_LINE = "Chaos Manifestation"
+EXPLORATION_LINE_REGION = (0.20, 0.78, 0.80, 0.87)
+HEAD_TO_CHAOS = "Head to Chaos"
+HEAD_TO_CHAOS_REGION = (0.50, 0.88, 0.80, 0.97)
+EXPLORATION_CONFIRM = "确认"
+EXPLORATION_CONFIRM_REGION = (0.24, 0.88, 0.49, 0.97)
+# The Confirm button's left and right edge. A press lands anywhere in the box read, so only a box lying wholly on the
+# button is pressed: a wide one centred on it could reach Head to Chaos.
+EXPLORATION_CONFIRM_SPAN = (0.241, 0.493)
+# The popup closes within a second of a press of its Confirm, so it is pressed again only if it is still up this many
+# seconds later.
+CONFIRM_RETRY = 10
 # How a relayed run reads these Chaos settings, whatever the player saved. Re-observing pays the season's Chaos currency, and the
 # Storage Limit minimum re-observes on its own (the story Chaos offered 110 against the default 120). Additional Loot uses
 # weekly Loot Certification Cards, healing a Mental Breakdown pays a Communication Pass or gold, a Zero System merge pays
@@ -246,6 +269,53 @@ def handle_story_chapter_map(task):
     return True
 
 
+def exploration_popup(task):
+    """Say whether the screen is the popup a chapter's Chaos stage opens once it can be explored.
+
+    Args:
+        task: The running task, whose `all_texts` holds the current OCR pass.
+
+    Returns:
+        True when the title and either Head to Chaos or the line naming Chaos Manifestation are on screen.
+    """
+    return (text_in_region(task, EXPLORATION_TITLE, EXPLORATION_TITLE_REGION) is not None
+            and (text_in_region(task, HEAD_TO_CHAOS, HEAD_TO_CHAOS_REGION) is not None
+                 or text_in_region(task, EXPLORATION_LINE, EXPLORATION_LINE_REGION) is not None))
+
+
+def handle_exploration_popup(task):
+    """Close the Chaos Exploration popup with its Confirm, never its Head to Chaos, which would start a Chaos run nobody asked for.
+
+    Args:
+        task: Story mode, whose `all_texts` and `frame` hold the current screen.
+
+    Returns:
+        True on the popup, pressed or not, so the dialogue tap behind never takes its line. A Confirm that has not read,
+        reads past its button's edges or has not lit up yet is waited for with nothing pressed, and the stuck stop ends a
+        wait that never settles.
+    """
+    if not exploration_popup(task):
+        vars(task).pop(CONFIRM_WAITING, None)
+        return False
+    confirm = text_in_region(task, EXPLORATION_CONFIRM, EXPLORATION_CONFIRM_REGION)
+    left, right = EXPLORATION_CONFIRM_SPAN
+    if confirm is not None and not left <= confirm.x / task.width <= (confirm.x + confirm.width) / task.width <= right:
+        confirm = None
+    utils = loaded("utils")
+    if confirm is None or (utils is not None and not utils.is_button_active(task, confirm)):
+        if not vars(task).get(CONFIRM_WAITING):
+            setattr(task, CONFIRM_WAITING, True)
+            task.log_info("Chaos Exploration popup, waiting for its Confirm")
+        return True
+    if time.monotonic() - vars(task).get(CONFIRMED, float("-inf")) < CONFIRM_RETRY:
+        return True
+    vars(task).pop(CONFIRM_WAITING, None)
+    task.log_info("Chaos Exploration popup, pressing Confirm")
+    task.click_box(confirm)
+    setattr(task, CONFIRMED, time.monotonic())
+    return True
+
+
 def relayed_settings(read):
     """Wrap a module's `_get_config_value` so a relayed run reads `RELAYED_SETTINGS` instead of the saved values.
 
@@ -274,10 +344,12 @@ def missing_settings():
 
 
 def install():
-    """Put the hand-over in Story's list, the hand-back at the head of Chaos's, and the relayed settings on the readers."""
+    """Put the hand-over and the popup's Confirm in Story's list, the hand-back at the head of Chaos's, and the relayed settings on the readers."""
     # The stuck stop is in place by now: `stuck_stop.apply` registers its install before this one (`src/globals.py`).
     insert_before("stop_when_stuck", restore_stuck_clock, only=("utils_story", "utils_chaos"))
     insert_before("handle_enter", handle_story_chaos_stage, only=("utils_story",))
+    # Ahead of upstream's Confirm, which presses any lit Confirm in the button row but leaves an unread one to the dialogue tap.
+    insert_before("handle_confirm", handle_exploration_popup, only=("utils_story",))
     insert_before("handle_auto_stop", handle_story_chapter_map, only=("utils_chaos",))
     for name in READERS:
         module = loaded(name)

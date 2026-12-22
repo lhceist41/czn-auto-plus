@@ -46,6 +46,7 @@ The first release of CZN Auto+, with an installer: it does your daily chores and
 - **Story:** when the "Promotion Missions" sign at the right edge of the Battle Missions list covers the next open mission, Story now finds that mission and plays it on NORMAL instead of stopping with "no open mission is left". If it cannot tell which mission that is, it stops and says so instead of reporting the list as done. It still never plays the Promotion Mission itself.
 - **Story:** Battle Missions never presses Enter on a mission it cannot place on NORMAL: a mission's detail whose title did not read is now known by its panel and closed so the list decides, and a screen where only Enter reads is waited out and stops Story if nothing more reads. Story also never taps a play arrow under the "Promotion Missions" sign.
 - **Story:** never starts the Promotion Mission, even when the screen reads poorly: if its detail opens, Story closes it and stops so you can play it yourself. When Story stops because it can read nothing but Enter, it saves that screen and the text it read to `logs/unknown` for a bug report.
+- **Story:** after a Chaos stage, Story closes the "Chaos Exploration" popup with Confirm and plays on, instead of tapping the middle of the screen. It never presses Head to Chaos.
 
 ### From steve's version
 

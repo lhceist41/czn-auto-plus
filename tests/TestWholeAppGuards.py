@@ -29,6 +29,7 @@ from tests.TestDialogTicks import LOOT, RESCUE  # noqa: E402
 from tests.TestShopRefresh import CREDIT_X, CREDIT_Y, SHELF_ICON_XS, SHELF_ICON_Y, BADGE_Y, SOLD_OUT_X, SOLD_OUT_Y, CardAndGearShelfTask  # noqa: E402
 from src.en.spend_guard import LEAVE_SETTINGS  # noqa: E402
 from tests.TestSpendGuard import MENU_BUTTON_COLOUR, MENU_ESCAPE, MENUS, RUN_MENU_BUTTON  # noqa: E402
+from tests.TestStoryRelay import BUTTON_BAND_CORNER, EXPLORATION_POPUP, EXPLORATION_POPUP_DIMMED  # noqa: E402
 
 # The run menu button upstream's farm reroll taps "to restart".
 RESTART_TAP = (0.959, 0.053)
@@ -85,6 +86,7 @@ def replay(spec):
     import tempfile
     from pathlib import Path
 
+    import cv2
     import numpy as np
 
     root = Path(spec["root"])
@@ -154,6 +156,10 @@ def replay(spec):
             if case.get("zone"):
                 x1, y1, x2, y2 = case["zone"]
                 self.frame[int(y1 * height):int(y2 * height), int(x1 * width):int(x2 * width)] = case["colour"]
+            if case.get("band"):
+                band, left, top = case["band"]
+                patch = cv2.imread(str(root / "tests" / "images" / f"{band}.png"))
+                self.frame[top:top + patch.shape[0], left:left + patch.shape[1]] = patch
             self.config = {"游戏语言": "English", **case.get("config", {})}
             self.default_config = {}
             self.node_status = {**utils._initial_node_status(), **case.get("status", {})}
@@ -457,6 +463,11 @@ def whole_app(*cases_only):
         "chaos entry guide": {"kind": "list", "mode": "ChaosMode", "frames": 2, "texts": ENTRY_GUIDE},
         **{f"{label} in {mode}": {"kind": "list", "mode": mode, "frames": 2, "texts": texts}
            for label, texts in (("rescue", RESCUE), ("loot", LOOT)) for mode in ("ChaosMode", "SortieMode", "StoryMode")},
+        **{f"{label} in {mode}": {"kind": "list", "mode": mode, "frames": 2, "texts": [list(text) for text in texts],
+                                  "band": [band, *BUTTON_BAND_CORNER]}
+           for label, texts, band in (("chaos exploration popup", EXPLORATION_POPUP, "chaos_exploration_buttons"),
+                                      ("dimmed chaos exploration popup", EXPLORATION_POPUP_DIMMED, "chaos_exploration_buttons_dimmed"))
+           for mode in ("StoryMode", "ChaosMode")},
         "save storage full in ChaosMode": {
             "kind": "list", "mode": "ChaosMode", "expect_raise": "StorageFull",
             "texts": [
@@ -693,6 +704,25 @@ class TestWholeAppGuards(unittest.TestCase):
         self.assertEqual([None, None, None, "handle_chapter_map_idle"], result["claims"])
         self.assertEqual([[None, None, "swipe"]], result["inputs"])
         self.assertIs(False, result["disabled"])
+
+    def test_story_presses_the_exploration_popups_confirm_once_and_never_head_to_chaos_or_the_dialogue_tap(self):
+        confirm, head_to_chaos = (0.241, 0.886, 0.493, 0.961), (0.505, 0.886, 0.761, 0.961)
+        settled, dimmed = self.results["chaos exploration popup in StoryMode"], self.results["dimmed chaos exploration popup in StoryMode"]
+        self.assertEqual(["handle_exploration_popup"] * 2, settled["claims"])
+        self.assertEqual(1, len(settled["inputs"]))
+        self.assertTrue(inside(settled["inputs"][0], confirm))
+        self.assertEqual(["handle_exploration_popup"] * 2, dimmed["claims"])
+        self.assertEqual([], dimmed["inputs"])
+        for result in (settled, dimmed):
+            self.assertFalse(any(inside(press, head_to_chaos) for press in result["inputs"]))
+            self.assertFalse(any(line.startswith("dialogue") for line in result["logged"]))
+            self.assertIs(False, result["disabled"])
+
+    def test_chaos_keeps_its_own_confirm_on_the_exploration_popup(self):
+        self.assertEqual(["handle_confirm"] * 2, self.results["chaos exploration popup in ChaosMode"]["claims"])
+        self.assertNotIn("handle_exploration_popup", self.results["dimmed chaos exploration popup in ChaosMode"]["claims"])
+        self.assertNotIn("handle_exploration_popup", self.shown["names"]["ChaosMode"])
+        self.assertNotIn("handle_exploration_popup", self.shown["names"]["SortieMode"])
 
     def test_upstreams_delegate_notice_ticks_and_shorter_pauses_install_nothing(self):
         """Each comes in as a file only: its install would skip a run's fights, drop a warning or cut every wait after a tap."""

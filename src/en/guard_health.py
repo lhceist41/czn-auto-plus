@@ -205,6 +205,8 @@ GUARDS = (
     Guard("story relay hand-over", "src.en.story_relay", (STORY,), {STORY: (
         Need("story relay hand-over (handle_story_chaos_stage ahead of handle_enter)", "handle_story_chaos_stage",
              before="handle_enter"),
+        Need("Chaos Exploration popup (handle_exploration_popup ahead of handle_confirm)", "handle_exploration_popup",
+             before="handle_confirm"),
     )}),
     # Without them Story's own arrow tap takes the Promotion card's arrow, and its Enter starts a mission on any tab.
     Guard("Battle Missions stops", battle_missions.__name__, (STORY,), {STORY: BATTLE_MISSIONS}),

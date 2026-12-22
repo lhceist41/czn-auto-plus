@@ -109,6 +109,8 @@ PINS = {
     "StoryMode": ("utils_story", dict([
         *spend_pins(("handle_next_step", "handle_close_page"), taps_and_escape=False),
         ("story relay hand-over (handle_story_chaos_stage ahead of handle_enter)", ("before", "handle_story_chaos_stage", "handle_enter")),
+        ("Chaos Exploration popup (handle_exploration_popup ahead of handle_confirm)",
+         ("before", "handle_exploration_popup", "handle_confirm")),
         *BATTLE_MISSIONS, STUCK_STOP, LANGUAGE_CHECK])),
     "DailyMode": ("src.en.daily", dict([("Rescue stop (handle_rescue_screen)", ("name", "handle_rescue_screen", None)),
                                          ("Recharge Aether stop (handle_daily_sim_recharge ahead of handle_daily_sim_formation)", ("before", "handle_daily_sim_recharge", "handle_daily_sim_formation")),
@@ -664,7 +666,7 @@ class TestGuardHealth(unittest.TestCase):
     def test_the_real_install_refuses_each_need_undone_alone_and_each_guard_install_raising(self):
         result, stderr = real_install()
         self.assertIsNotNone(result, stderr)
-        self.assertEqual({"ChaosMode": 38, "SortieMode": 33, "StoryMode": 14, "DailyMode": 3},
+        self.assertEqual({"ChaosMode": 38, "SortieMode": 33, "StoryMode": 15, "DailyMode": 3},
                          {name: len(needs) for name, (_, needs) in PINS.items()})
         for name, (_, needs) in PINS.items():
             with self.subTest(mode=name):
@@ -754,6 +756,37 @@ class TestGuardHealth(unittest.TestCase):
 
         with self.subTest(case="install raised"):
             entries[:] = [entry for entry in whole if entry.__name__ != "handle_story_chaos_stage"]
+
+            def failing():
+                raise RuntimeError("relay install failed")
+
+            handlers.run_installs([from_module("src.en.story_relay", failing)])
+            self.assert_refused(STORY, "story relay hand-over (its install raised)", label)
+            handlers.failed.clear()
+
+        entries[:] = whole
+        self.assert_started(STORY)
+
+    def test_story_without_the_exploration_popup_ahead_of_confirm_refuses(self):
+        """Without it a Chaos Exploration popup whose Confirm has not read goes to the dialogue tap."""
+        label = "Chaos Exploration popup (handle_exploration_popup ahead of handle_confirm)"
+        entries = self.modules[STORY].PAGE_HANDLERS
+        whole = list(entries)
+        self.assert_started(STORY)
+
+        with self.subTest(case="removed"):
+            entries[:] = [entry for entry in whole if entry.__name__ != "handle_exploration_popup"]
+            self.assert_refused(STORY, label)
+            self.assert_started(CHAOS)
+
+        with self.subTest(case="behind handle_confirm"):
+            popup = next(entry for entry in whole if entry.__name__ == "handle_exploration_popup")
+            entries[:] = [entry for entry in whole if entry.__name__ != "handle_exploration_popup"]
+            entries.append(popup)
+            self.assert_refused(STORY, label)
+
+        with self.subTest(case="install raised"):
+            entries[:] = [entry for entry in whole if entry.__name__ != "handle_exploration_popup"]
 
             def failing():
                 raise RuntimeError("relay install failed")
