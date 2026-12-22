@@ -8,8 +8,12 @@ Templates are matched for real, by ok-script's own `FeatureSet` on the frame's p
 images drawn where the asset file records them. Text arrives as the handlers receive it: already through the catalog
 (`ocr.po`) and simplified, so "CLEAR" reads 完成 and "Observe" reads 观测.
 
-The spend, purchase and rescue screens come from captures of the Global client, as other tests already read them.
-None of Story's own handlers may act on them; a handler that did would tap past the spend guard.
+Observe is read off two captured chapter maps of the Global client, their pixels and the text the app's OCR read on
+them. No capture of the Global client shows CLEAR or 入场 on a Story screen, so those two cues are set by hand.
+
+The recharge, rescue, carnival and lobby screens come from captures of the Global client, as other tests already read
+them; the purchase dialog is set by hand after them. None of Story's own handlers may act on them; a handler that did
+would tap past the spend guard.
 """
 
 import gettext
@@ -51,6 +55,18 @@ PRIORITY = ("handle_center_confirm", "handle_story_complete", "handle_skip_story
 MINUS_CROP = (0.680, 0.805, 0.712, 0.860)
 SCENE_REGION = (0.0, 0.02, 0.23, 0.28)
 CARNIVAL_CROP = (0.20, 0.85, 1.0, 0.93)
+
+# Chapter 3's map with its cleared episodes on the left and stage #05's Observe on the right.
+OBSERVE_MAP = (
+    ("N", 0.519, 0.023), ("N", 0.972, 0.028), ("4", 0.261, 0.041), ("Chapter 3", 0.476, 0.040), ("D", 0.746, 0.043), ("故事", 0.106, 0.048),
+    ("Wolf in Sheep's Clothing", 0.192, 0.282), ("#04-1", 0.233, 0.345), ("is' In", 0.013, 0.436), ("#05", 0.696, 0.505), ("观测", 0.783, 0.503),
+    ("A Sword for One", 0.168, 0.590), ("#04-2", 0.231, 0.656),
+)
+# Chapter 1's map centred on stage #05's Observe, with the stage's tip open below it.
+OBSERVE_TIP = (
+    ("N", 0.504, 0.022), ("Chapter1", 0.459, 0.041), ("兴Return", 0.965, 0.436), ("#5", 0.466, 0.505), ("观测", 0.553, 0.503),
+    ("Discover which Chaos the next story", 0.593, 0.659), ("unfolds in.", 0.501, 0.694),
+)
 
 # The Recharge Aether dialog, its slider preselected at 99 units; its Confirm spends Cells.
 RECHARGE_AETHER = (
@@ -181,6 +197,18 @@ def labels(rows):
         A list of `Box`.
     """
     return [label(text, x, y, width=max(40, 18 * len(text))) for text, x, y in rows]
+
+
+def observe_screens():
+    """Give the two captured chapter maps that offer a Chaos stage's Observe.
+
+    Returns:
+        `(name, rows, frame)` triples: the text OCR read on the capture, and its pixels.
+    """
+    return (
+        ("chapter map", OBSERVE_MAP, cv2.imread(str(IMAGES / "story_map_observe.png"))),
+        ("chapter map with the stage's tip", OBSERVE_TIP, cv2.imread(str(IMAGES / "story_map_observe_tip.png"))),
+    )
 
 
 class Screen:
@@ -438,19 +466,22 @@ class TestEnterStoryOrBattle(TappingTest):
 
 
 class TestObserve(TappingTest):
-    """A Chaos stage's Observe button, inside the stage panel, is tapped."""
+    """A Chaos stage's Observe button on a chapter map is tapped."""
 
-    def test_taps_observe_in_the_panel(self):
-        button = label("观测", 0.75, 0.70)
-        screen = Screen([label("Stage Info", 0.20, 0.06), button])
+    def observed(self, rows, frame):
+        screen = Screen(labels(rows), frame)
         self.assertTrue(utils_story.handle_observe(screen))
-        self.assertTappedLabel(screen, button)
+        self.assertTappedLabel(screen, next(box for box in screen.all_texts if box.name.strip() == "观测"))
+
+    def test_taps_observe_on_a_chapter_map(self):
+        for name, rows, frame in observe_screens():
+            with self.subTest(screen=name):
+                self.observed(rows, frame)
 
     def test_reads_observe_with_stray_spaces(self):
-        button = label(" 观测", 0.40, 0.40)
-        screen = Screen([button])
-        self.assertTrue(utils_story.handle_observe(screen))
-        self.assertTappedLabel(screen, button)
+        for name, rows, frame in observe_screens():
+            with self.subTest(screen=name):
+                self.observed(tuple((" 观测 " if text == "观测" else text, x, y) for text, x, y in rows), frame)
 
     def test_observe_in_the_title_bar_is_left_alone(self):
         self.assertIgnored(utils_story.handle_observe, Screen([label("观测", 0.50, 0.05)]))
@@ -510,7 +541,7 @@ class TestSpendScreens(unittest.TestCase):
 
 
 def story_screens():
-    """Give one screen per own handler, each showing only that handler's cue.
+    """Give the screens each own handler answers, each showing only that handler's cue.
 
     Returns:
         `(expected handler name, Screen factory)` pairs.
@@ -518,13 +549,14 @@ def story_screens():
     close, _ = drawn("close_dialog")
     check, _ = drawn("check")
     entrance, _ = drawn("enterstory")
+    observe = [("handle_observe", lambda rows=rows, frame=frame: Screen(labels(rows), frame)) for _, rows, frame in observe_screens()]
     return (
         ("handle_story_complete", lambda: Screen([label("完成", 0.88, 0.935)])),
         ("handle_close_dialog", lambda: Screen([], close)),
         ("handle_view_event", lambda: Screen([], check)),
         ("handle_enter_stage", lambda: Screen([label("入场", 0.825, 0.931, width=160, height=50)])),
         ("handle_enter_story_or_battle", lambda: Screen([], entrance)),
-        ("handle_observe", lambda: Screen([label("观测", 0.75, 0.70)])),
+        *observe,
     )
 
 
