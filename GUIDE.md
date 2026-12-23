@@ -1,5 +1,8 @@
 # CZN Auto+ guide
 
+> [!CAUTION]
+> **CZN Auto+ is paused and outdated. Do not use it.** The game's PC client detects the bot since the update of 23 December 2026, and using it puts your account at risk of a ban. See the notice at the top of the [README](README.md).
+
 The full detail behind the [README](README.md): every mode, every limit and every setting that matters. Skim the headings and open what you need.
 
 Contents:
