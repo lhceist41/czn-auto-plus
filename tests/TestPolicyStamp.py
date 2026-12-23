@@ -22,7 +22,7 @@ from src.en import daily, remote, skip_tutorial  # noqa: E402
 from ok.task.exceptions import TaskDisabledException  # noqa: E402
 from ok.task.task import ExecutorOperation  # noqa: E402
 from tests.fakes import FakeBox  # noqa: E402
-from tests.TestDailyMode import Daily, Task, run_pass  # noqa: E402
+from tests.TestDailyMode import MENU, Daily, Task, run_pass  # noqa: E402
 
 # The Lobby with three policies waiting under Ark City.
 LOBBY_POLICIES = (
@@ -310,6 +310,43 @@ def left_pays_twenty(texts, label="Obtain Policy Point"):
 MISREAD_OBTAIN = ("Obtaln Policy Point", "0btain Policy Point")
 # The stamp's drag as `swipe_relative` gets it: from, to, seconds.
 STAMP = daily.STAMP_FROM + daily.STAMP_TO_RIGHT + (daily.DRAG_DURATION,)
+
+# The card a Chaos energy storm raises over the Policy Office.
+STORM = (
+    ("Detecting a Chaos energy storm", 0.353, 0.443), ("Happiness", 0.737, 0.423), ("V6 25/100", 0.923, 0.424),
+    ("An unexpected Chaos energy storm has been detected on a", 0.384, 0.500), ("planet near our flight path", 0.254, 0.535),
+    ("Administrative Index", 0.766, 0.502), ("31", 0.895, 0.504), ("25/100", 0.942, 0.505),
+    ("The influence of the Chaos energy has caused abnormalities in", 0.396, 0.575), ("Ark City's systems", 0.226, 0.612),
+    ("Economic Activity", 0.764, 0.584), ("30/100", 0.943, 0.586),
+    ("To defend against further threats, the extent of the damage must", 0.405, 0.649),
+    ("be assessed and the systems brought back online.", 0.347, 0.688), ("Public Order Index", 0.765, 0.662), ("2625/100", 0.920, 0.665),
+    ("点击屏幕关闭窗口", 0.501, 0.939),
+)
+# Calamity Relief Operations, which the closed card leads to, before an objective is chosen.
+RELIEF = (
+    ("Calamity Relief Operations", 0.201, 0.045), ("Begin Calamity Relief Operations", 0.334, 0.143), ("D-26", 0.192, 0.246),
+    ("Time remaining until operations review", 0.297, 0.192), ("Electromagnetic Field", 0.138, 0.334), ("Stabilization", 0.101, 0.371),
+    ("Chaos Energy Absorption and", 0.491, 0.331), ("Conversion", 0.417, 0.372), ("Dimension Distortion Research", 0.813, 0.369),
+    ("Retain Happiness 55 or higher", 0.176, 0.443), ("25/55", 0.096, 0.473), ("Retain Happiness 50 or higher", 0.494, 0.442),
+    ("25/50", 0.414, 0.474), ("Retain Happiness 55 or higher", 0.813, 0.460), ("25/50", 0.096, 0.562),
+    ("Retain Administrative Index 55 or higher", 0.512, 0.530), ("25/55", 0.733, 0.492),
+    ("Retain Administrative Index 50 or higher", 0.195, 0.531), ("25/55", 0.415, 0.562),
+    ("Retain Administrative Index 55 or higher", 0.832, 0.550), ("25/55", 0.733, 0.582),
+    ("Retain Public Order Index 55 or higher", 0.195, 0.620), ("25/55", 0.096, 0.652), ("25/55", 0.415, 0.652),
+    ("Retain Public Order Index 55 or higher", 0.514, 0.620), ("Retain Public Order Index 50 or higher", 0.832, 0.638),
+    ("Achievement Reward", 0.122, 0.705), ("Achievement Reward", 0.441, 0.705), ("25/50", 0.734, 0.670), ("B", 0.122, 0.752),
+    ("A", 0.192, 0.751), ("B", 0.441, 0.752), ("A", 0.510, 0.751), ("S", 0.579, 0.751), ("Achievement Reward", 0.759, 0.722),
+    ("S", 0.260, 0.752), ("B", 0.760, 0.770), ("60", 0.098, 0.831), ("11", 0.168, 0.833), ("11", 0.236, 0.831), ("11", 0.305, 0.833),
+    ("60", 0.415, 0.831), ("64,000", 0.473, 0.832), ("64,000", 0.542, 0.832), ("64,000", 0.610, 0.832), ("60", 0.735, 0.852),
+    ("10", 0.804, 0.851), ("10", 0.872, 0.851), ("10", 0.941, 0.850),
+)
+# Ark City's overview, where the choice's back arrow leads.
+OVERVIEW_AFTER = (
+    ("方舟城市", 0.123, 0.047), ("?", 0.170, 0.045), ("N", 0.972, 0.031), ("Main Street", 0.309, 0.246), ("Academy", 0.692, 0.231),
+    ("Vacation Spot", 0.223, 0.480), ("Administrative District", 0.805, 0.454), ("Policy Office+Starshine Diner", 0.288, 0.922),
+    ("Garden Cafe", 0.444, 0.922), ("Research", 0.668, 0.907), ("m", 0.781, 0.863), ("创伤中心", 0.555, 0.924), ("Facility", 0.668, 0.938),
+    ("Nono's Shop", 0.781, 0.923),
+)
 
 
 class Policies(Daily):
@@ -892,6 +929,122 @@ class TestWay(Policies):
             self.assertEqual(3, daily.TAP_LIMITS[target])
         self.assertEqual(2, daily.TAP_LIMITS[daily.POLICY_RESULT_CLOSE])
         self.assertEqual((3, 2, 6), (daily.APPROVAL_CAP, daily.DOCUMENT_DRAGS, daily.STAMP_CAP))
+
+
+class TestStormAndRelief(Policies):
+    """The storm card closes on its caption, and the objective it leads to is left for the player while the run goes on."""
+
+    LINE = "Calamity Relief Operations waits for an objective in the Policy Office, choose one there"
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(daily, "logger")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def to_card(self):
+        """Walk from the Lobby into the Policy Office, where the card shows."""
+        self.passes(LOBBY_POLICIES)
+        self.passes(OVERVIEW)
+        self.passes(STORM)
+
+    def test_the_card_is_closed_by_one_press_on_its_caption(self):
+        self.to_card()
+        self.passes((), count=2)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.STORM_CLOSE)
+        self.assertEqual([], self.task.keys)
+        self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
+
+    def test_a_card_still_closing_gets_no_second_press(self):
+        self.entered()
+        self.passes(STORM, count=daily.NAV_WAIT)
+        self.assertPressed(daily.STORM_CLOSE)
+
+    def test_the_card_needs_its_title_and_its_caption_in_their_places(self):
+        """Without the caption nothing is pressed either, the office reading under the card included."""
+        no_caption = tuple(box for box in STORM if box[0] != "点击屏幕关闭窗口")
+        no_title = tuple(box for box in STORM if box[0] != "Detecting a Chaos energy storm")
+        for name, texts in (("no caption", no_caption), ("no title", no_title), ("no caption, over the office", no_caption + OFFICE),
+                            ("title elsewhere", no_title + (("Detecting a Chaos energy storm", 0.353, 0.700),)),
+                            ("caption elsewhere", no_caption + (("点击屏幕关闭窗口", 0.501, 0.700),))):
+            with self.subTest(screen=name):
+                self.task = Task()
+                self.before_policies()
+                self.entered()
+                self.passes(texts, count=daily.UNKNOWN_SECONDS)
+                self.assertEqual([], self.task.clicks)
+                self.assertEqual([], self.task.keys)
+
+    def test_once_the_lobby_has_read_neither_screen_is_dailys(self):
+        self.state()["steps"][daily.POLICIES] = daily.DONE
+        self.state()["policies"]["home"] = True
+        self.assertFalse(daily.handle_daily_storm_card(self.task.show(STORM)))
+        self.assertFalse(daily.handle_daily_relief_choice(self.task.show(RELIEF)))
+        self.assertEqual([], self.task.clicks)
+
+    def test_the_choice_gets_only_its_back_arrow_and_one_line_and_the_late_claims_start(self):
+        self.state()["sim"]["today"]["entries"].append({"stage": "Combatant Promotion Materials - Striker"})
+        self.to_card()
+        self.passes(())
+        self.passes(RELIEF, count=daily.SETTLE)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.STORM_CLOSE)
+        self.passes(RELIEF)
+        self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+        self.passes(OVERVIEW_AFTER)
+        self.passes(LOBBY_POLICIES)
+        self.passes(MENU)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.STORM_CLOSE, daily.RELIEF_BACK, daily.ARK_BACK, daily.MENU, daily.ACTIVITY)
+        self.assertEqual(daily.LATE, self.state()["entered"])
+        self.assertEqual(1, self.task.logged.count(self.LINE))
+        self.assertEqual(f"policies approved: 0; {self.LINE}", daily.policies_summary(self.state()))
+        self.assertEqual([], self.state()["skips"])
+        self.assertEqual(([], 0), (self.task.keys, self.task.disabled))
+
+    def test_a_run_with_nothing_else_to_do_finishes_naming_the_objective(self):
+        self.to_card()
+        self.passes(RELIEF, count=daily.SETTLE + 1)
+        self.passes(OVERVIEW_AFTER)
+        self.state()["steps"][daily.EXPLORATION] = daily.DONE
+        self.passes(LOBBY_POLICIES)
+        self.assertStopped("Daily finished: mail claimed; ")
+        self.assertIn(self.LINE, self.task.notifications[0])
+
+    def test_a_choice_that_comes_back_gets_one_more_back_arrow_and_never_an_objective(self):
+        self.to_card()
+        for _ in range(2):
+            self.passes(RELIEF, count=daily.SETTLE + 1)
+            self.passes(OVERVIEW_AFTER)
+        self.assertEqual(daily.DONE, self.state()["steps"][daily.POLICIES])
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.STORM_CLOSE, daily.RELIEF_BACK, daily.ARK_BACK, daily.RELIEF_BACK, daily.ARK_BACK)
+        self.assertEqual([self.LINE], self.state()["policies"]["notes"])
+        self.assertEqual(0, self.task.disabled)
+        self.passes(RELIEF, count=daily.UNKNOWN_SECONDS)
+        self.assertEqual((7, 0), (len(self.task.clicks), self.task.disabled))
+        self.passes(RELIEF)
+        self.assertEqual(7, len(self.task.clicks))
+        self.assertStopped(f"{daily.RELIEF_BACK} was pressed 2 times")
+
+    def test_a_choice_slow_to_leave_is_waited_out_after_its_two_presses(self):
+        self.to_card()
+        self.passes(RELIEF, count=daily.UNKNOWN_SECONDS - 1)
+        self.passes(OVERVIEW_AFTER)
+        self.assertPressed(daily.ARK_ENTRY, daily.OFFICE_ENTRY, daily.STORM_CLOSE, daily.RELIEF_BACK, daily.RELIEF_BACK, daily.ARK_BACK)
+        self.assertEqual(0, self.task.disabled)
+
+    def test_the_operations_screen_without_its_begin_line_is_no_choice(self):
+        """As it may show once an objective is chosen, which no capture shows."""
+        self.entered()
+        for missing in ("Begin Calamity Relief Operations", "Calamity Relief Operations"):
+            with self.subTest(missing=missing):
+                texts = tuple(box for box in RELIEF if box[0] != missing)
+                self.assertFalse(daily.handle_daily_relief_choice(self.task.show(texts)))
+        self.assertEqual(daily.PENDING, self.state()["steps"][daily.POLICIES])
+
+    def test_an_approval_made_before_the_choice_stays_named(self):
+        self.entered()
+        self.state()["policies"]["approved"].append(("Crisis Management Countermeasure", "10 Policy Points"))
+        self.passes(RELIEF, count=daily.SETTLE + 1)
+        self.assertEqual(f"policies approved: 1 (Crisis Management Countermeasure for 10 Policy Points); {self.LINE}", daily.policies_summary(self.state()))
 
 
 class TestAnyGrade(Policies):

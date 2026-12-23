@@ -595,6 +595,27 @@ RANK8_READY = (
     ('nplete', 0.041, 0.901), ('Achievement Complete', 0.253, 0.900), ('Rank Up', 0.504, 0.900),
 )
 
+# The Rank screen at Rank 18 with Rank 19 earned, half faded in: Rank Up on the Rank 19 card, still too pale to read as blue.
+RANK19_READY = (
+    ("△", 0.041, 0.044), ("18The Superstar of the Amusement Park World", 0.305, 0.044), ("96.72M", 0.955, 0.046),
+    ("Amusement Park Rank", 0.499, 0.135), ("×", 0.978, 0.135), ("★★★★★★★", 0.090, 0.256), ("AnAm", 0.966, 0.258),
+    ("RANK20", 0.691, 0.345), ("'RANK 18", 0.186, 0.349), ("RANK 19", 0.439, 0.347), ("RANK2", 0.955, 0.349),
+    ("oObjective", 0.184, 0.408), ("oObjective", 0.435, 0.408), ("。Objective", 0.687, 0.408), ("oObjectivi", 0.955, 0.410),
+    ("193 / 193", 0.076, 0.463), ("Thrilll", 0.185, 0.463), ("214/214", 0.325, 0.463), ("•Thrill", 0.437, 0.464),
+    ("236/236", 0.577, 0.464), ("·Thrill", 0.689, 0.464), ("240/257", 0.828, 0.464), ("·Thrill", 0.959, 0.463),
+    ("193 /193", 0.075, 0.513), ("• Comfort", 0.198, 0.513), ("214/214", 0.325, 0.512), ("•Comfort", 0.447, 0.512),
+    ("236/236", 0.576, 0.514), ("• Comfort", 0.700, 0.513), ("237/257", 0.829, 0.514), ("•@comf", 0.961, 0.510),
+    ("193/193", 0.075, 0.563), ("• Happiness", 0.203, 0.564), ("214/214", 0.326, 0.563), ("· Happiness", 0.454, 0.562),
+    ("236/236", 0.576, 0.563), ("• Happiness", 0.708, 0.564), ("236/257", 0.828, 0.563), ("• Happ", 0.961, 0.565),
+    ("o Rank Up Benefits", 0.210, 0.624), ("o Rank Up Benefits", 0.462, 0.624), ("o Rank Up Benefits", 0.714, 0.625),
+    ("o Rank Up", 0.955, 0.623), ("10 min", 0.041, 0.677), ("· Max Offline Time +10 min", 0.234, 0.678),
+    ("· Max Offline Time + 10 min", 0.486, 0.679), ("· Max Offline Time +10 min", 0.736, 0.678), ("· Max Offlir", 0.961, 0.678),
+    ("ked", 0.034, 0.708), ("·[Bumper Cars] unlocked", 0.734, 0.707), ("· [Large-Sc", 0.960, 0.709),
+    ("·[Social Etiquette] Skill expanded", 0.758, 0.737), ("expanded", 0.958, 0.737), ("·[Tenebria", 0.960, 0.767),
+    ("assigned a", 0.959, 0.796), ("New", 0.977, 0.861), ("Complete", 0.056, 0.902), ("Achievement Complete", 0.257, 0.901),
+    ("Rank Up", 0.508, 0.902),
+)
+
 
 RANK_UP_CROP = (0.06, 0.025)
 # Where the story's bar and the skip dialog's box were cut from the same captures.
@@ -618,6 +639,10 @@ GREY_RANK1 = rank_frame("dream_park_rank_up_grey", (0.152, 0.902))
 GREY_AFTER = rank_frame("dream_park_rank_up_grey_after", (0.503, 0.902))
 LIVE_RANK8 = rank_frame("dream_park_rank_up_live_rank8", (0.504, 0.900))
 LIVE_RANK18 = rank_frame("dream_park_rank_up_live_rank18", (0.502, 0.900))
+FADING_RANK19 = rank_frame("dream_park_rank_up_fading", (0.508, 0.902))
+# The same card once drawn, with the pill as the Rank 18 card drew it live and as a card not earned draws it.
+LIVE_RANK19 = rank_frame("dream_park_rank_up_live_rank18", (0.508, 0.902))
+GREY_RANK19 = rank_frame("dream_park_rank_up_grey_after", (0.508, 0.902))
 
 
 def claim_frame(*rows):
@@ -1067,7 +1092,7 @@ class TestRankUp(Park):
 
     def test_only_the_blue_pill_is_live(self):
         for screen, frame, live in ((RANK3_READY, LIVE_RANK3, True), (RANK_READY, LIVE_RANK6, True), (RANK_UNEARNED, GREY_RANK1, False),
-                                    (RANK_AFTER, GREY_AFTER, False), (RANK_READY, None, False)):
+                                    (RANK_AFTER, GREY_AFTER, False), (RANK19_READY, FADING_RANK19, False), (RANK_READY, None, False)):
             with self.subTest(live=live, frame=frame is not None):
                 box = dream_park.rank_up_button(Task().show(screen))
                 self.assertEqual(live, dream_park.rank_up_live(frame, box, WIDTH, HEIGHT))
@@ -1076,7 +1101,7 @@ class TestRankUp(Park):
         self.show(RANK18_READY, LIVE_RANK18)
         self.assertPressed(daily.RANK_UP)
         self.fresh()
-        self.show(RANK18_READY, GREY_AFTER)
+        self.settled(RANK18_READY, GREY_AFTER)
         self.assertPressed(daily.RANK_CLOSE)
         for price in (("1,000", 0.502, 0.862), ("85.44M", 0.540, 0.900), ("x100", 0.470, 0.930), ("Crystals", 0.502, 0.862)):
             with self.subTest(price=price[0]):
@@ -1116,10 +1141,11 @@ class TestRankUp(Park):
                 self.assertPressed(daily.RANK_CLOSE)
 
     def test_a_number_beside_a_grey_pill_is_not_logged_as_a_price(self):
-        self.show(RANK18_READY + (("1,000", 0.502, 0.862),), GREY_AFTER)
+        """It still counts for the visit, since the pill could be one that has not finished fading in."""
+        self.settled(RANK18_READY + (("1,000", 0.502, 0.862),), GREY_AFTER)
         self.assertPressed(daily.RANK_CLOSE)
         self.assertFalse(any("reads by its pill" in line or "reads on its pill" in line for line in self.task.logged), self.task.logged)
-        self.assertFalse(self.park()["rank_priced"])
+        self.assertTrue(self.park()["rank_priced"])
 
     def test_negative_control_without_the_price_check_a_priced_rank_up_is_pressed(self):
         """Proves the test above bites: with the price check gone, the blue pill under a price is pressed."""
@@ -1131,13 +1157,13 @@ class TestRankUp(Park):
         self.show(RANK_READY, LIVE_RANK6)
         self.assertPressed(daily.RANK_UP)
         self.fresh()
-        self.show(RANK_UNEARNED, GREY_RANK1)
+        self.settled(RANK_UNEARNED, GREY_RANK1)
         self.assertPressed(daily.RANK_CLOSE)
 
     def test_the_grey_rank_up_left_after_a_rank_up_is_never_pressed(self):
         """The caption stays on the next card after a rank up."""
         self.park()["emotions"] = ((61, 36, 36), 36)
-        self.show(RANK_AFTER, GREY_AFTER)
+        self.settled(RANK_AFTER, GREY_AFTER)
         self.assertPressed(daily.RANK_CLOSE)
         self.assertEqual(36, self.park()["rank_checked"])
 
@@ -1194,7 +1220,64 @@ class TestRankUp(Park):
                     self.fresh()
                     self.park()["rank_pressed"] = None if stamp == "dropped" else self.clock.now - daily.RANK_WAIT
                     self.show(screen, frame)
+                    if target == daily.RANK_CLOSE:
+                        self.tick(daily.SETTLE)
+                        self.show(screen, frame)
                     self.assertPressed(target)
+
+    def test_a_pill_still_fading_in_is_waited_for_and_pressed_once_it_is_blue(self):
+        self.park()["emotions"] = ((240, 237, 236), 236)
+        self.assertTrue(self.show(RANK19_READY, FADING_RANK19))
+        self.assertEqual([], self.task.clicks)
+        self.assertIsNone(self.park()["rank_checked"])
+        self.tick()
+        self.show(RANK19_READY, LIVE_RANK19)
+        self.assertEqual(1, len(self.task.clicks))
+        self.assertTrue(self.pressed_at((0.508, 0.902)), self.task.clicks)
+        self.assertIsNotNone(self.park()["rank_pressed"])
+
+    def test_a_pill_that_is_not_blue_closes_the_screen_only_once_it_has_shown_for_the_settle_time(self):
+        for name, frame in (("grey", GREY_RANK19), ("pale", FADING_RANK19), ("no frame", None)):
+            with self.subTest(pill=name):
+                self.fresh()
+                self.park()["emotions"] = ((240, 237, 236), 236)
+                for _ in range(daily.SETTLE):
+                    self.assertTrue(self.show(RANK19_READY, frame))
+                    self.assertEqual([], self.task.clicks)
+                    self.assertIsNone(self.park()["rank_checked"])
+                    self.tick()
+                self.show(RANK19_READY, frame)
+                self.assertPressed(daily.RANK_CLOSE)
+                self.assertEqual(236, self.park()["rank_checked"])
+
+    def test_each_visit_to_the_screen_settles_afresh(self):
+        self.settled(RANK19_READY, GREY_RANK19)
+        self.tick(daily.NAV_WAIT)
+        self.show(MANAGE_RANK17)
+        self.tick(daily.NAV_WAIT)
+        self.show(RANK19_READY, FADING_RANK19)
+        self.assertPressed(daily.RANK_CLOSE, daily.PARK_RANK)
+        self.tick()
+        self.show(RANK19_READY, LIVE_RANK19)
+        self.assertTrue(self.pressed_at((0.508, 0.902)), self.task.clicks)
+
+    def test_a_price_read_while_the_pill_fades_in_blocks_the_press_for_the_visit(self):
+        """The pale pill's frame reads a price and the blue one's misses it: the X, and one line that says why."""
+        for price in (("1,000", 0.508, 0.864), ("x100", 0.470, 0.930), ("Crystals", 0.508, 0.864)):
+            with self.subTest(price=price[0]):
+                self.fresh()
+                self.show(RANK19_READY + (price,), FADING_RANK19)
+                self.assertEqual([], self.task.clicks)
+                for _ in range(daily.NAV_WAIT + 1):
+                    self.tick()
+                    self.show(RANK19_READY, LIVE_RANK19)
+                self.assertPressed(daily.RANK_CLOSE, daily.RANK_CLOSE)
+                self.assertEqual(1, sum("reads by its pill" in line for line in self.task.logged), self.task.logged)
+
+    def test_off_the_park_step_the_screen_closes_at_once(self):
+        self.state()["steps"][daily.PARK] = daily.DONE
+        self.show(RANK19_READY, FADING_RANK19)
+        self.assertPressed(daily.RANK_CLOSE)
 
 
 class TestManageAndFacilities(Park):
@@ -1870,8 +1953,8 @@ class TestWholeVisit(Park):
         merry = edited(targets, ("Lv.36/50", "Lv.37/50", 0.934), ("36/43", "37/43", 0.803), ("17.44K", "10.75K"), ("6.69K", "8.03K"))
         self.park()["phase"] = daily.TO_OPERATE
         self.skill_trip_made()
-        self.run_screens([FACILITIES_DONE, MANAGE, (RANK_READY, LIVE_RANK6), RANK_RESULT, (RANK_AFTER, GREY_AFTER), MANAGE_RANK6, targets]
-                         + [merry] * (daily.NAV_WAIT + 1))
+        self.run_screens([FACILITIES_DONE, MANAGE, (RANK_READY, LIVE_RANK6), RANK_RESULT] + [(RANK_AFTER, GREY_AFTER)] * (daily.SETTLE + 1)
+                         + [MANAGE_RANK6, targets] + [merry] * (daily.NAV_WAIT + 1))
         merry_upgrade = (0.772, 0.456)
         expected = [POINTS[target] for target in (daily.PARK_MANAGE, daily.PARK_RANK, daily.RANK_UP, daily.RANK_RESULT_CLOSE, daily.RANK_CLOSE,
                                                   daily.PARK_OPERATE)] + [merry_upgrade, POINTS[daily.PANEL_CLOSE]]

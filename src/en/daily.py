@@ -39,7 +39,8 @@ than the entry's cost went.
 While the Lobby shows waiting policies, the Policy Office's documents are stamped when the choice rule picks the right
 option (`policy_choice`), each on a fresh read whole for 2 seconds with nothing `press` refuses on the screen but an
 option's `Obtain Crystals x<number>`, a reward. A document the rule decides for the left option is left pending: no drop on
-the left document has worked on the live client. Nono's greeting on the day's first Ark City visit gets up to 3 taps.
+the left document has worked on the live client. Nono's greeting on the day's first Ark City visit gets up to 3 taps. The
+objective a Chaos energy storm asks for there is never chosen: its screen gets the back arrow, and the policies end.
 Last, The Blue Pot's Reward Info is opened from the Lobby's Chaos to claim the Exploration Record's ready rewards. The
 detail's Enter is never pressed, and on the prompt to resume an open run nothing is pressed and no key is sent.
 
@@ -203,6 +204,8 @@ DOCUMENT_BACK = "the policy document's back arrow"
 OFFICE_BACK = "the Policy Office's back arrow"
 ARK_BACK = "Ark City's back arrow"
 GREETING_NEXT = "Nono's greeting"
+STORM_CLOSE = "the Chaos energy storm card's caption"
+RELIEF_BACK = "the relief choice's back arrow"
 # Every Dream Park screen draws its back arrow at the same place, and each press of it takes one screen back. The
 # Achievement screen draws its own there too.
 BACK = (0.041, 0.046)
@@ -346,6 +349,8 @@ TARGETS = {
     # Each tap on the greeting's lower middle shows its next line, and the one after its last opens the overview. Esc
     # does nothing there.
     GREETING_NEXT: (0.500, 0.820),
+    STORM_CLOSE: None,
+    RELIEF_BACK: BACK,
 }
 # How many upgrades one park visit may press, one level each, so the cap only bounds a loop that has gone wrong, and how
 # many achievement claims: the event has 23 achievements.
@@ -374,7 +379,8 @@ DRAG_DURATION = 0.2
 # of a skip count afresh for each skip, so each is made once a skip at most. The unlock banner's caption counts afresh
 # for each banner, told by its line, since one level can raise two banners in a row. A Simulation entry's presses count
 # afresh for each entry, and the Difficulty steps for each formation visit; Recharge Aether's X goes once a run.
-# Reward Info and the Exploration Record's claim get one retry, the stamp's result two closes for each approval.
+# Reward Info, the Exploration Record's claim and the relief choice's back arrow get one retry, the stamp's result two
+# closes for each approval.
 TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE: 3, MAIL_CLOSE: 3, WAKE: 2, CLAIM_ALL: 2, ITEMS_CLOSE: 3,
               EVENT: 3, DREAM_PARK: 3, EVENT_LEAVE: 3, ENTER_PARK: 3, PARK_ACHIEVEMENTS: 3, PAGE_LEAVE: 3, PARK_MANAGE: 3, PARK_OPERATE: 3,
               PANEL_CLOSE: 3, PARK_LEAVE: 3, PARK_RANK: 3, RANK_UP: 2, RANK_CLOSE: 3, RANK_RESULT_CLOSE: 3, UPGRADE: UPGRADE_CAP, BUILD: 3,
@@ -392,7 +398,7 @@ TAP_LIMITS = {BANNER_CLOSE: 3, NOTICE_CLOSE: 3, MENU: 3, ENVELOPE: 3, MENU_CLOSE
               RESULT_CONFIRM: 2, RECHARGE_CLOSE: 1, FORMATION_BACK: 3, LIST_BACK: 3, HUB_BACK: 3, CHAOS_ENTRY: 3, CHAOS_CARD: 3, PLANET: 3,
               REWARD_INFO: 2, RECORD_CLAIM: 2, RECORD_CLOSE: 3, DETAIL_BACK: 3, MAP_BACK: 3, CHAOS_BACK: 3, ARK_ENTRY: 3, OFFICE_ENTRY: 3,
               POLICY_CARD: 3, POLICY_RESULT_CLOSE: 2, UNLOCK_POPUP_CANCEL: 3, CHAIN_CARD_CONFIRM: 1, DOCUMENT_BACK: 3, OFFICE_BACK: 3, ARK_BACK: 3,
-              GREETING_NEXT: 3, CHAOS_FORMATION_BACK: 3}
+              GREETING_NEXT: 3, STORM_CLOSE: 3, RELIEF_BACK: 2, CHAOS_FORMATION_BACK: 3}
 # What one goal unit may spend in a run: one Promotion for the Combatant and one for its Partner, three Level Up presses
 # on each of their panels, and ten node levels in all.
 LEVEL_CYCLES = 3
@@ -712,6 +718,13 @@ UNLOCK_POPUP_GO = ("Go Now", (0.58, 0.60, 0.75, 0.66))
 CHAIN_CARD_DONE = ("Completed", (0.55, 0.37, 0.98, 0.42))
 CHAIN_CARD_REWARD = ("Achievement Reward", (0.58, 0.68, 0.72, 0.73))
 CHAIN_CARD_BUTTON = ("确认", (0.87, 0.89, 0.96, 0.95))
+# The card a Chaos energy storm raises on the way into the Policy Office: its title at (0.353, 0.443), four city indexes and
+# the caption where Items Obtained draws its own. Esc does nothing on it. Closed, it leads to Calamity Relief Operations,
+# titled at (0.201, 0.045) over `Begin Calamity Relief Operations` at (0.334, 0.143) and three objectives to choose from,
+# whose back arrow leads to Ark City's overview.
+STORM_TITLE = ("Detecting a Chaos energy storm", (0.20, 0.41, 0.52, 0.48))
+RELIEF_TITLE = ("Calamity Relief Operations", (0.06, 0.02, 0.36, 0.08))
+RELIEF_BEGIN = ("Begin Calamity Relief Operations", (0.20, 0.11, 0.50, 0.18))
 
 # How long the screen may stay one Daily does not know before it stops, and how long a Lobby read stays good for a
 # Lobby whose UI has faded out after a few idle seconds, which OCR reads as nothing but the odd low-confidence scrap:
@@ -1058,9 +1071,9 @@ def new_park():
         pressed, the last emotions read off the Manage panel and how many upgrades had been pressed then, what one
         offline stretch earns, the Rank target whose Rank Up was found grey or could not be checked, the target the
         Operate header sent the visit to the Manage panel for, every one it has sent it there for and those the panel
-        then read below, the targets whose Rank Up was taken, when Rank Up was pressed, the press whose level rise is
-        awaited and what it was, presses without a rise per ride, how many times the Facilities list was dragged, when
-        last and the ride names it showed before that drag, whether the achievements were visited, when a claim ring was
+        then read below, the targets whose Rank Up was taken, when Rank Up was pressed, whether a price read by its pill
+        and whether that was logged, the press whose level rise is awaited and what it was, presses without a rise per
+        ride, how many times the Facilities list was dragged, when last and the ride names it showed before that drag, whether the achievements were visited, when a claim ring was
         pressed and how many claims in a row opened nothing, the counts for the finish line and why the upgrades ended.
         Then the Profit Status rate, whether the Skill tab trip is done, the skill press whose level rise is awaited,
         presses without a rise, AI Automation presses made, the levels bought and why the trip ended; Another Happy
@@ -1072,7 +1085,7 @@ def new_park():
             "skill_levels": [], "skill_note": None, "happy_presses": 0, "happy_levels": [], "happy_need": None,
             "skill_scrolls": 0, "skill_scrolled": None, "skill_scroll_names": None,
             "rank_checked": None, "rank_wanted": None, "rank_sent": set(), "rank_unmet": set(),
-            "ranked": set(), "rank_pressed": None, "rank_priced": False, "pending": None, "no_rise": Counter(),
+            "ranked": set(), "rank_pressed": None, "rank_priced": False, "rank_price_told": False, "pending": None, "no_rise": Counter(),
             "scrolls": 0, "opening_scrolls": 0, "scrolled": None, "scroll_names": None,
             "claims_done": False, "claim_pressed": None, "claim_misses": 0, "ranks": [], "rank_ups": 0,
             "upgrades": 0, "builds": [], "claims": 0, "note": None, "result": None}
@@ -2343,27 +2356,33 @@ def handle_daily_rank_screen(task):
 
     The caption is drawn on the next Rank's card whether or not it is earned, and stays on the next, grey card after a rank
     up, so the caption alone would press it again and again. A price once read keeps the pill unpressed until the screen
-    is reached again, also on a later pass whose read misses it.
+    is reached again, also on a later pass whose read misses it. The screen fades in, and a live pill half drawn is too pale
+    to read as blue, so any other pill closes the screen only once it has shown for `SETTLE` seconds.
     """
     if showing(task, RANK_TITLE) is None:
         return False
     park = park_state(task)
     if park["screen"] != "rank":
-        park["rank_priced"] = False
-    arrive(task, "rank")
+        park["rank_priced"] = park["rank_price_told"] = False
+    shown_for = arrive(task, "rank")
     now = time.monotonic()
     pressed = park["rank_pressed"]
     if pressed is not None and now - pressed < RANK_WAIT:
         return True
-    button = dream_park.rank_up_button(task)
-    if park_active(task) and button is not None and dream_park.rank_up_live(frame_of(task), button, task.width, task.height):
-        price = rank_price(task, button)
-        if price is not None and not park["rank_priced"]:
-            park["rank_priced"] = True
-            task.log_info(f"not pressing {RANK_UP}: {price.name.strip()!r} reads by its pill, and Daily pays no price for a Rank Up")
+    button = dream_park.rank_up_button(task) if park_active(task) else None
+    price = rank_price(task, button) if button is not None else None
+    if price is not None:
+        park["rank_priced"] = True
+    if button is not None and dream_park.rank_up_live(frame_of(task), button, task.width, task.height):
         if not park["rank_priced"]:
             park["rank_pressed"] = now
             return press(task, RANK_UP, button)
+        if not park["rank_price_told"]:
+            park["rank_price_told"] = True
+            seen = repr(price.name.strip()) if price is not None else "a price"
+            task.log_info(f"not pressing {RANK_UP}: {seen} reads by its pill, and Daily pays no price for a Rank Up")
+    elif park_active(task) and shown_for < SETTLE:
+        return True
     if park["emotions"] is not None:
         park["rank_checked"] = park["emotions"][1]
     # Past `RANK_WAIT` the stamp no longer holds a press back, so dropping it here changes nothing on this screen; kept,
@@ -5319,6 +5338,37 @@ def handle_daily_chain_card(task):
     return press_settled(task, CHAIN_CARD_CONFIRM, button)
 
 
+def handle_daily_storm_card(task):
+    """Close the card a Chaos energy storm raises over the Policy Office, on its own caption.
+
+    While its caption does not read it is a screen Daily does not know, so no handler below reads the office under it.
+    """
+    if showing(task, STORM_TITLE) is None or not chore_in_play(task, POLICIES):
+        return False
+    caption = showing(task, ITEMS_CAPTION)
+    if caption is None:
+        return handle_daily_unknown_screen(task)
+    chore_arrive(task, POLICIES, "storm card")
+    return press_settled(task, STORM_CLOSE, caption)
+
+
+def handle_daily_relief_choice(task):
+    """Leave Calamity Relief Operations by its back arrow and end the policy chore, its objective left for the player to choose.
+
+    Ending the chore at once keeps Daily from opening the Policy Office into the same choice again. A choice that comes back
+    gets the arrow once more; after that it has `UNKNOWN_SECONDS` to go away before Daily stops.
+    """
+    if showing(task, RELIEF_TITLE) is None or showing(task, RELIEF_BEGIN) is None or not chore_in_play(task, POLICIES):
+        return False
+    shown_for = chore_arrive(task, POLICIES, "relief choice")
+    spent = run_state(task)["taps"][RELIEF_BACK] >= TAP_LIMITS[RELIEF_BACK]
+    if shown_for < (UNKNOWN_SECONDS if spent else SETTLE):
+        return True
+    if chore_active(task, POLICIES):
+        end_policies(task, "Calamity Relief Operations waits for an objective in the Policy Office, choose one there")
+    return press_settled(task, RELIEF_BACK)
+
+
 def handle_daily_policy_result(task):
     """Close the screen an approval opens, counting the approval, with one tap on the open middle of the screen; it has no caption to tap."""
     if showing(task, POLICY_RESULT) is None or showing(task, OFFICE_TITLE) is None or not chore_in_play(task, POLICIES):
@@ -5939,7 +5989,8 @@ def save_unknown_frame(task, chore=None):
 # that presses; the Simulation's dialogs come before the screens under them, and while an entry is under way its last
 # handler takes every frame the others do not know, so nothing below presses on a loading frame or the victory scene.
 # The mission unlock popup and the prompt to resume a Chaos run come right behind the unlock banner, ahead of everything that
-# presses. The policy result comes before the document it covers, the Exploration Record before The Blue Pot's detail under it.
+# presses. The storm card comes before the Policy Office it covers, the policy result before the document, the Exploration
+# Record before The Blue Pot's detail under it.
 # The title screen comes after every known screen, so its tap goes only where none of them reads.
 # None of upstream's generic handlers is here: its Lobby stop would end Daily on its first frame, and its blind
 # taps and centred Confirm press what Daily never reads.
@@ -5993,6 +6044,8 @@ PAGE_HANDLERS = [
     handle_daily_sim_list,
     handle_daily_sim_hub,
     handle_daily_sim_in_entry,
+    handle_daily_storm_card,
+    handle_daily_relief_choice,
     handle_daily_chain_card,
     handle_daily_policy_result,
     handle_daily_policy_document,

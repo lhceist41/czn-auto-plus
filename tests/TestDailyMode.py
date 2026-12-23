@@ -517,6 +517,8 @@ LOG_ROW = 0.15
 
 # Where each target sits, written out here rather than read from the module, so a point drifting there fails a test.
 POINTS = {
+    daily.STORM_CLOSE: (0.501, 0.939),
+    daily.RELIEF_BACK: (0.041, 0.046),
     daily.BANNER_CLOSE: (0.968, 0.049),
     daily.NOTICE_CLOSE: (0.911, 0.120),
     daily.MENU: (0.959, 0.046),
@@ -745,6 +747,8 @@ OWN = (
     daily.handle_daily_sim_list,
     daily.handle_daily_sim_hub,
     daily.handle_daily_sim_in_entry,
+    daily.handle_daily_storm_card,
+    daily.handle_daily_relief_choice,
     daily.handle_daily_chain_card,
     daily.handle_daily_policy_result,
     daily.handle_daily_policy_document,
@@ -1921,7 +1925,7 @@ class TestStops(Daily):
                    daily.ESCAPE_BACK: 1, daily.POPUP_CLOSE: 1, daily.GRAPHICS_CLOSE: 1, daily.LOCKED_CLOSE: 2, daily.EFF_MINUS: 10, daily.EFF_PLUS: 10,
                    daily.SIM_ENTER: 2, daily.HIGHER_ENTER: 1, daily.PREP_TICK: 1, daily.PREP_ENTER: 2, daily.AUTO: 2, daily.RESULT_CONFIRM: 2,
                    daily.RECHARGE_CLOSE: 1, daily.REWARD_INFO: 2, daily.RECORD_CLAIM: 2, daily.POLICY_RESULT_CLOSE: 2,
-                   daily.CHAIN_CARD_CONFIRM: 1}
+                   daily.CHAIN_CARD_CONFIRM: 1, daily.RELIEF_BACK: 2}
         self.assertEqual({target: special.get(target, 3) for target in POINTS}, daily.TAP_LIMITS)
         self.assertEqual(set(POINTS), set(daily.TARGETS))
 
