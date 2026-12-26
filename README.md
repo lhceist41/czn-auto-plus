@@ -1,9 +1,9 @@
-<h1 align="center">&#128721; PAUSED AND OUTDATED: DO NOT USE &#128721;</h1>
+<h1 align="center">&#128721; DISCONTINUED: PLEASE DO NOT USE &#128721;</h1>
 
 > [!CAUTION]
-> **Do not run CZN Auto+ with the PC client of Chaos Zero Nightmare.** Since the game update of 23 December 2026, the game detects the bot, shows an `uncheater@` notice and closes. Using it puts your account at risk of a ban.
+> **Do not run CZN Auto+ with the PC client of Chaos Zero Nightmare.** Since the game update of 23 December 2026, the game detects the bot, shows an `uncheater@` notice and closes.
 >
-> - **Paused:** development stopped on 23 December 2026. There are no updates, fixes or releases until further notice.
+> - **Discontinued:** I am not developing it further. There will be no more updates, fixes or releases. The code stays public.
 > - **Outdated:** everything below and in the [guide](GUIDE.md) describes the app as it was before that update. Please do not follow the install or setup steps.
 > - **Already have it?** Keep it closed while the game is running.
 
